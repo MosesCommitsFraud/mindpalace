@@ -80,6 +80,9 @@ export function baseEntries(data: MindpalaceData, d: Derived, v: ViewState, stal
     case "assignee":
       list = d.active.filter((e) => e.kind === "aufgabe" && e.assignee === sel.code);
       break;
+    case "people":
+      list = d.active.filter((e) => e.kind === "aufgabe");
+      break;
     case "archive": {
       const archivedAll = data.entries.filter((e) => e.archived || d.archivedTopic(e.topicId));
       if (!sel.topicId) list = archivedAll;

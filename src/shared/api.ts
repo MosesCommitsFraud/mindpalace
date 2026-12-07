@@ -77,6 +77,8 @@ export interface Topic {
   archivedAt: number | null;
   defaultAssignee: string | null;
   summary: TopicSummary | null;
+  /** Icon name from TOPIC_ICONS (renderer), null = folder. */
+  icon?: string | null;
   createdAt: number;
 }
 
@@ -97,6 +99,8 @@ export interface MindpalaceData {
   entries: Entry[];
   trash: TrashItem[];
   assignees: string[];
+  /** Chosen color (hue 0-359) per assignee code; others get one derived from the code. */
+  assigneeColors?: Record<string, number>;
   /** Hints dismissed per topic ("Nicht jetzt"): topicId|"all" -> until timestamp. */
   snoozedStaleHint: Record<string, number>;
   assigneeAdoptionDismissed: boolean;
