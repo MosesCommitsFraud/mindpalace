@@ -1,0 +1,113 @@
+// People (assignee short codes): colored pill/avatar and the editor (rename, color, delete).
+import { CheckIcon, Trash2Icon, UserRoundXIcon } from "lucide-react";
+import { useState } from "react";
+import { removeAssignee, renameAssignee, setAssigneeColor } from "../lib/actions";
+import { cn } from "../lib/cn";
+import { ASSIGNEE_HUES, assigneeHue } from "../lib/model";
+import { useStore } from "../lib/store";
+import { Button } from "./db/button";
+import { Input } from "./db/input";
+
+const TINT =
+  "bg-[oklch(0.94_0.04_var(--hue))] text-[oklch(0.45_0.12_var(--hue))] dark:bg-[oklch(0.32_0.07_var(--hue))] dark:text-[oklch(0.86_0.08_var(--hue))]";
+
+export function useAssigneeHue(code: string): number {
+  const colors = useStore((s) => s.data.assigneeColors);
+  return assigneeHue(code, colors);
+}
+
+export function AssigneePill({ code, className }: { code: string; className?: string }) {
+  const hue = useAssigneeHue(code);
+  return (
+    <span className={cn("inline-flex h-5 shrink-0 items-center rounded-sm px-1.5 text-2xs font-semibold tracking-wide", TINT, className)} style={{ ["--hue" as string]: hue }}>
+      {code}
+    </span>
+  );
+}
+
+/** Round avatar with the code (Linear-style assignee in a row). */
+export function AssigneeAvatar({ code, className }: { code: string; className?: string }) {
+  const hue = useAssigneeHue(code);
+  return (
+    <span
+      className={cn("inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[0.625rem] leading-none font-semibold tracking-tight", TINT, className)}
+      style={{ ["--hue" as string]: hue }}
+      title={code}
+    >
+      {code.length > 3 ? code.slice(0, 3) : code}
+    </span>
+  );
+}
+
+/** Rename, recolor or delete one person. Used in a popover (sidebar list, people overview). */
+export function AssigneeEditor({ code, onDone }: { code: string; onDone?: () => void }) {
+  const hue = useAssigneeHue(code);
+  const openTasks = useStore((s) => s.data.entries.filter((e) => e.kind === "aufgabe" && !e.done && e.assignee === code).length);
+  const [name, setName] = useState(code);
+  const [confirm, setConfirm] = useState(false);
+  const save = () => {
+    if (renameAssignee(code, name)) onDone?.();
+  };
+  return (
+    <div className="flex w-72 flex-col gap-3 p-3">
+      <div className="flex items-center gap-2">
+        <AssigneeAvatar code={code} className="size-7 text-xs" />
+        <Input
+          size="sm"
+          value={name}
+          maxLength={8}
+          aria-label="Kürzel"
+          onChange={(e) => setName(e.target.value.toUpperCase())}
+          onKeyDown={(e) => e.key === "Enter" && save()}
+          className="flex-1 font-medium"
+        />
+        <Button size="sm" disabled={!name.trim() || name.trim() === code} onClick={save}>
+          Umbenennen
+        </Button>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs font-medium text-muted-foreground">Farbe</span>
+        <div className="flex flex-wrap gap-1.5">
+          {ASSIGNEE_HUES.map((h) => (
+            <button
+              key={h.hue}
+              type="button"
+              title={h.label}
+              aria-label={h.label}
+              aria-pressed={hue === h.hue}
+              onClick={() => setAssigneeColor(code, h.hue)}
+              className="relative grid size-6 cursor-pointer place-items-center rounded-full bg-[oklch(0.7_0.14_var(--hue))] ring-offset-2 ring-offset-popover outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-foreground/60"
+              style={{ ["--hue" as string]: h.hue }}
+            >
+              {hue === h.hue && <CheckIcon className="size-3.5 text-white" />}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="border-t border-border/60 pt-3">
+        {confirm ? (
+          <div className="flex flex-col gap-2">
+            <p className="text-xs text-muted-foreground">
+              {openTasks ? `${code} hat ${openTasks} offene ${openTasks === 1 ? "Aufgabe" : "Aufgaben"}.` : `${code} hat keine offenen Aufgaben.`} Was soll mit den Aufgaben passieren?
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              <Button size="xs" variant="destructive" onClick={() => (removeAssignee(code, true), onDone?.())}>
+                <UserRoundXIcon /> Löschen, Aufgaben freigeben
+              </Button>
+              <Button size="xs" variant="outline" onClick={() => (removeAssignee(code, false), onDone?.())}>
+                Nur aus der Liste
+              </Button>
+              <Button size="xs" variant="ghost-muted" onClick={() => setConfirm(false)}>
+                Abbrechen
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button size="xs" variant="ghost" className="text-destructive-foreground" onClick={() => setConfirm(true)}>
+            <Trash2Icon /> {code} löschen …
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}

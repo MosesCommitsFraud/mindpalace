@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { MindpalaceData, Settings } from "../../shared/api";
 import { DAY, TRASH_DAYS, emptyData, normalizeData, type TaskSort, type ThoughtSort } from "./model";
 import { buildMarkdownFiles } from "./markdown";
+import { applyAppTheme } from "../theme/themePalette";
 
 /* ------------------------------------------------------------------ */
 /* UI preferences (per machine, localStorage)                          */
@@ -50,8 +51,10 @@ export interface StoreState {
   dataPath: string | null;
   saveState: { status: "idle" | "saving" | "saved" | "error"; at?: number; error?: string };
   undo: UndoStep[];
+  /** Steps undone in this session; cleared by any new change. */
+  redo: UndoStep[];
   ui: UiPrefs;
-  toast: { id: number; text: string; undo?: boolean; action?: { label: string; run: () => void } } | null;
+  toast: { id: number; text: string; undo?: boolean; redo?: boolean; action?: { label: string; run: () => void } } | null;
 }
 
 const listeners = new Set<() => void>();
@@ -62,6 +65,7 @@ let state: StoreState = {
   dataPath: null,
   saveState: { status: "idle" },
   undo: [],
+  redo: [],
   ui: readLs<UiPrefs>(UI_KEY, {
     sidebarWidth: DEFAULT_SIDEBAR,
     treeOpen: {},
@@ -151,7 +155,7 @@ export function setUi(patch: Partial<UiPrefs> | ((ui: UiPrefs) => Partial<UiPref
 export async function boot() {
   const settings = await window.mindpalace.settings.get();
   setState({ settings });
-  applyTheme(settings.theme);
+  applyTheme(settings);
   if (!settings.dataDir) {
     setState({ ready: true });
     return;
@@ -172,23 +176,29 @@ export async function loadFromDisk() {
   } catch {
     undo = [];
   }
-  setState({ ready: true, data, dataPath: res.path, undo });
+  setState({ ready: true, data, dataPath: res.path, undo, redo: [] });
   if (!res.data || before !== data.trash.length) scheduleSave();
+}
+
+/** Quick-capture window: show data (topics) without ever writing it; the main window owns saving. */
+export function setDataReadOnly(data: MindpalaceData | null, settings: Settings) {
+  setState({ ready: true, settings, data: data ? normalizeData(data) : emptyData() });
+  applyTheme(settings);
 }
 
 export async function updateSettings(patch: Partial<Settings>) {
   const settings = await window.mindpalace.settings.update(patch);
   setState({ settings });
-  if (patch.theme) applyTheme(settings.theme);
+  if (patch.theme || patch.themeId || patch.themeHalves) applyTheme(settings);
   return settings;
 }
 
-export function applyTheme(mode: Settings["theme"]) {
-  const dark = mode === "dark" || (mode === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-  document.documentElement.classList.toggle("dark", dark);
+/** Applies the appearance mode and the DevBench theme (themeId + per-appearance halves) to <html>. */
+export function applyTheme(s: Pick<Settings, "theme" | "themeId" | "themeHalves">) {
+  applyAppTheme(s.themeId ?? "default", s.theme, s.themeHalves);
 }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-  if (state.settings?.theme === "system") applyTheme("system");
+  if (state.settings?.theme === "system") applyTheme(state.settings);
 });
 
 /* ---------------- mutations with undo ---------------- */
@@ -201,7 +211,7 @@ export function commit(label: string, mutate: (d: MindpalaceData) => void, opts:
   const next = structuredClone(prev);
   mutate(next);
   const undo = [...state.undo, { label, at: Date.now(), snapshot: prev }].slice(-MAX_UNDO);
-  setState({ data: next, undo });
+  setState({ data: next, undo, redo: [] });
   persistUndo(undo);
   scheduleSave();
   if (opts.toast) showToast(label, { undo: true });
@@ -211,10 +221,22 @@ export function undoLast() {
   const step = state.undo[state.undo.length - 1];
   if (!step) return;
   const undo = state.undo.slice(0, -1);
-  setState({ data: step.snapshot, undo });
+  const redo = [...state.redo, { label: step.label, at: Date.now(), snapshot: state.data }].slice(-MAX_UNDO);
+  setState({ data: step.snapshot, undo, redo });
   persistUndo(undo);
   scheduleSave();
-  showToast(`Rückgängig: ${step.label}`);
+  showToast(`Rückgängig: ${step.label}`, { redo: true });
+}
+
+export function redoLast() {
+  const step = state.redo[state.redo.length - 1];
+  if (!step) return;
+  const redo = state.redo.slice(0, -1);
+  const undo = [...state.undo, { label: step.label, at: Date.now(), snapshot: state.data }].slice(-MAX_UNDO);
+  setState({ data: step.snapshot, undo, redo });
+  persistUndo(undo);
+  scheduleSave();
+  showToast(`Wiederholt: ${step.label}`, { undo: true });
 }
 
 /** Replace data wholesale (import). Undoable. */
@@ -228,9 +250,9 @@ export function replaceData(label: string, data: MindpalaceData) {
 
 let toastSeq = 0;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
-export function showToast(text: string, opts: { undo?: boolean; action?: { label: string; run: () => void }; ms?: number } = {}) {
+export function showToast(text: string, opts: { undo?: boolean; redo?: boolean; action?: { label: string; run: () => void }; ms?: number } = {}) {
   const id = ++toastSeq;
-  setState({ toast: { id, text, undo: opts.undo, action: opts.action } });
+  setState({ toast: { id, text, undo: opts.undo, redo: opts.redo, action: opts.action } });
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     if (state.toast?.id === id) setState({ toast: null });

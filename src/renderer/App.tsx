@@ -1,52 +1,112 @@
+import { WindowControls } from "./components/WindowControls";
+import { ImportDialog } from "./components/ImportDialog";
 import { useEffect, useState } from "react";
-import { DownloadIcon, FolderOpenIcon, LogInIcon, Undo2Icon, XIcon } from "lucide-react";
+import { DownloadIcon, FolderOpenIcon, LogInIcon, Redo2Icon, Undo2Icon, XIcon } from "lucide-react";
 import type { ProviderId } from "../shared/api";
 import { Button } from "./components/db/button";
 import { Spinner } from "./components/db/spinner";
 import { AppLogo } from "./components/Logo";
+import { ChatView } from "./components/ChatView";
 import { MainView } from "./components/MainView";
 import { ProviderIcon } from "./components/ProviderIcon";
 import { ErrorBoundary, SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
+import { TopicSettingsDialog } from "./components/TopicSettingsDialog";
 import { GROUP } from "./components/styles";
-import { derived } from "./lib/derive";
-import { installCli, PROVIDER_LABEL, refreshStatus, startProviderWatch, useProviders } from "./lib/providers";
-import { boot, hideToast, loadFromDisk, undoLast, updateSettings, useStore } from "./lib/store";
-import { focusCapture } from "./lib/view";
+import { installCli, PROVIDER_LABEL, providerLabel, refreshStatus, startProviderWatch, useProviders } from "./lib/providers";
+import { boot, getState, hideToast, loadFromDisk, redoLast, undoLast, updateSettings, useStore } from "./lib/store";
+import { DraftInput } from "./components/providers/DraftInput";
+import { focusCapture, setView, useNarrow, useView } from "./lib/view";
+import { startQuickCaptureListener } from "./lib/quickCapture";
+import { importFromClipboard, importFromDrop, isImportDrag } from "./lib/importer";
+import { CustomReminderDialogHost, useReminderSync } from "./components/Reminders";
+import { MailIcon } from "lucide-react";
 import { TooltipProvider } from "./components/db/tooltip";
 
 export function App() {
   const ready = useStore((s) => s.ready);
   const settings = useStore((s) => s.settings);
+  const chatOpen = useView((v) => v.chatOpen);
 
   useEffect(() => {
     void boot();
     startProviderWatch();
-    return window.mindpalace.window.onQuickCapture(() => focusCapture());
+    return window.mindpalace.window.onQuickCapture(() => openCapture());
   }, []);
 
   useGlobalKeys();
   useTaskbarBadge();
+  useReminderSync();
 
-  if (!ready || !settings) return <div className="h-dvh bg-background" />;
+  // Captures from the quick-capture window, once data is loaded (earlier ones wait in the main process).
+  const hasData = ready && !!settings?.dataDir;
+  useEffect(() => {
+    if (hasData) return startQuickCaptureListener();
+  }, [hasData]);
+
+  if (!ready || !settings)
+    return (
+      <div className="drag-region h-dvh bg-background">
+        <WindowControls />
+      </div>
+    );
   return (
     <TooltipProvider>
+      <WindowControls />
       {!settings.dataDir ? (
         <Onboarding />
       ) : (
         <div className="flex h-dvh overflow-hidden bg-background text-foreground">
           <ErrorBoundary>
-            <Sidebar />
+            <ResponsiveSidebar />
           </ErrorBoundary>
-          <ErrorBoundary>
-            <MainView />
-          </ErrorBoundary>
+          <ErrorBoundary>{chatOpen ? <ChatView /> : <MainView />}</ErrorBoundary>
           <SettingsDialog />
+          <TopicSettingsDialog />
+          <ImportDialog />
+          <CustomReminderDialogHost />
+          <ImportDropZone />
           <Toast />
         </div>
       )}
     </TooltipProvider>
   );
+}
+
+/** Wide windows: sidebar beside the content. Narrow windows: hidden, slides in over the content. */
+function ResponsiveSidebar() {
+  const narrow = useNarrow();
+  const open = useView((v) => v.sidebarOpen);
+  useEffect(() => {
+    if (!narrow && open) setView({ sidebarOpen: false });
+  }, [narrow, open]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setView({ sidebarOpen: false });
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  if (!narrow) return <Sidebar />;
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-40 flex">
+      <div className="h-full max-w-[85vw] shadow-2xl animate-in slide-in-from-left-4 fade-in duration-150">
+        <Sidebar />
+      </div>
+      <button
+        type="button"
+        aria-label="Seitenleiste schließen"
+        className="min-w-0 flex-1 cursor-default bg-black/30 animate-in fade-in"
+        onClick={() => setView({ sidebarOpen: false })}
+      />
+    </div>
+  );
+}
+
+/** Leaves "Fragen" if needed, then focuses the note composer once the list is mounted. */
+function openCapture() {
+  setView({ chatOpen: false });
+  setTimeout(focusCapture, 0);
 }
 
 function isTyping(e: KeyboardEvent) {
@@ -58,12 +118,20 @@ function useGlobalKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e) || document.querySelector('[role="dialog"]')) return;
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+      const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+      const k = e.key.toLowerCase();
+      if (mod && e.shiftKey && k === "v") {
+        e.preventDefault();
+        void importFromClipboard();
+      } else if (mod && !e.shiftKey && k === "z") {
         e.preventDefault();
         undoLast();
+      } else if (mod && ((e.shiftKey && k === "z") || (!e.shiftKey && k === "y"))) {
+        e.preventDefault();
+        redoLast();
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "n") {
         e.preventDefault();
-        focusCapture();
+        openCapture();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -71,25 +139,68 @@ function useGlobalKeys() {
   }, []);
 }
 
+/** No taskbar notification badge for now: clear any overlay a previous version set. */
 function useTaskbarBadge() {
-  const data = useStore((s) => s.data);
-  const open = derived(data).active.filter((e) => e.kind === "aufgabe" && !e.done).length;
   useEffect(() => {
-    if (!open) return window.mindpalace.window.setBadge(0, null);
-    const c = document.createElement("canvas");
-    c.width = c.height = 32;
-    const g = c.getContext("2d")!;
-    g.fillStyle = "#e5484d";
-    g.beginPath();
-    g.arc(16, 16, 16, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = "#fff";
-    g.font = `600 ${open > 99 ? 13 : open > 9 ? 16 : 19}px "Segoe UI", sans-serif`;
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.fillText(open > 99 ? "99+" : String(open), 16, 17);
-    window.mindpalace.window.setBadge(open, c.toDataURL());
-  }, [open]);
+    window.mindpalace.window.setBadge(0, null);
+  }, []);
+}
+
+/** Window-wide drop target for Outlook mails (.msg/.eml), Teams text, plain text and links. */
+function ImportDropZone() {
+  const [active, setActive] = useState(false);
+  useEffect(() => {
+    let depth = 0;
+    const onEnter = (e: DragEvent) => {
+      if (!isImportDrag(e.dataTransfer)) return;
+      depth++;
+      setActive(true);
+    };
+    const onOver = (e: DragEvent) => {
+      if (!isImportDrag(e.dataTransfer)) return;
+      // Text dropped into an input / the composer stays a normal text drop.
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT") && ![...(e.dataTransfer?.types ?? [])].includes("Files")) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    };
+    const onLeave = (e: DragEvent) => {
+      if (!isImportDrag(e.dataTransfer)) return;
+      depth = Math.max(0, depth - 1);
+      if (!depth) setActive(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      depth = 0;
+      setActive(false);
+      if (!e.dataTransfer || !isImportDrag(e.dataTransfer) || e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT") && !e.dataTransfer.files.length) return;
+      e.preventDefault();
+      void importFromDrop(e.dataTransfer);
+    };
+    window.addEventListener("dragenter", onEnter);
+    window.addEventListener("dragover", onOver);
+    window.addEventListener("dragleave", onLeave);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragenter", onEnter);
+      window.removeEventListener("dragover", onOver);
+      window.removeEventListener("dragleave", onLeave);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, []);
+  if (!active) return null;
+  return (
+    <div className="pointer-events-none fixed inset-2 z-50 flex items-center justify-center rounded-2xl border-2 border-dashed border-primary/50 bg-background/70 backdrop-blur-[2px]">
+      <div className="dialog-glass flex items-center gap-3 rounded-xl border px-4 py-3 text-sm shadow-lg/5">
+        <MailIcon className="size-4 text-muted-foreground" />
+        <div>
+          <div className="font-medium text-foreground">Zum Importieren loslassen</div>
+          <div className="text-xs text-muted-foreground">Outlook-Mail (.msg, .eml), Teams-Nachricht, Text oder Link</div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /** Toast in DevBench's look: glass card bottom-right. */
@@ -113,6 +224,11 @@ function Toast() {
           <Undo2Icon /> Rückgängig
         </Button>
       )}
+      {toast.redo && (
+        <Button size="xs" variant="outline" onClick={() => (redoLast(), hideToast())}>
+          <Redo2Icon /> Wiederholen
+        </Button>
+      )}
       <Button size="icon-xs" variant="ghost-muted" aria-label="Schließen" onClick={hideToast}>
         <XIcon />
       </Button>
@@ -133,7 +249,7 @@ function Onboarding() {
 
   return (
     <div className="flex h-dvh flex-col overflow-y-auto bg-background text-foreground">
-      <div className="drag h-(--workspace-topbar-height) shrink-0" />
+      <div className="drag-region h-(--workspace-topbar-height) shrink-0" />
       <div className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center gap-6 px-6 pb-16">
         <div className="flex flex-col items-start gap-3">
           <AppLogo size={40} />
@@ -194,6 +310,7 @@ function Onboarding() {
                 </div>
               );
             })}
+            <OnboardingLocalRow />
           </div>
           <Button size="xs" variant="ghost-muted" className="self-start" onClick={() => void refreshStatus()}>
             Erneut prüfen
@@ -212,6 +329,52 @@ function Onboarding() {
           Los geht's
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** Optional third provider in onboarding: an OpenAI-compatible server (e.g. Talos) by URL. */
+function OnboardingLocalRow() {
+  const settings = useStore((s) => s.settings);
+  const statusList = useProviders((p) => p.status);
+  const st = statusList?.find((s) => s.id === "local");
+  if (!settings) return null;
+  const local = settings.providers.local;
+  const configured = !!local.baseUrl;
+  return (
+    <div className="flex min-h-12 items-center gap-3 px-4 py-2">
+      <ProviderIcon id="local" size={16} className="text-foreground/80" />
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-medium">{providerLabel("local", settings)}</div>
+        <div className="truncate text-xs text-muted-foreground">
+          {!configured
+            ? "Optional · eigener OpenAI-kompatibler Server"
+            : !st
+              ? "Prüfe …"
+              : st.installed
+                ? `Verbunden · ${st.version}`
+                : `Nicht erreichbar${st.message ? ` · ${st.message}` : ""}`}
+        </div>
+      </div>
+      <DraftInput
+        size="sm"
+        className="w-56"
+        value={local.baseUrl}
+        placeholder="http://server:8000/v1"
+        aria-label="Server-URL"
+        spellCheck={false}
+        onCommit={(next) => {
+          const baseUrl = next.trim();
+          const current = getState().settings ?? settings;
+          const activeStatus = statusList?.find((s) => s.id === current.activeProvider);
+          const cliReady = current.activeProvider !== "local" && !!activeStatus?.installed && activeStatus.auth.status === "authenticated";
+          void updateSettings({
+            providers: { ...current.providers, local: { ...current.providers.local, baseUrl, enabled: !!baseUrl || current.providers.local.enabled } },
+            // Without a ready CLI the local server becomes the active provider.
+            ...(baseUrl && !cliReady ? { activeProvider: "local" as const } : {}),
+          }).then(() => refreshStatus());
+        }}
+      />
     </div>
   );
 }

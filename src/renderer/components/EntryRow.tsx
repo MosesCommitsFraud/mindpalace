@@ -3,97 +3,121 @@ import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   ArrowRightLeftIcon,
+  BellIcon,
+  CalendarIcon,
+  CheckIcon,
+  FolderIcon,
+  LightbulbIcon,
   CornerDownRightIcon,
-  FlameIcon,
   GripVerticalIcon,
+  Link2Icon,
   ListTreeIcon,
   MoreHorizontalIcon,
   PencilIcon,
   PinIcon,
   PlusIcon,
-  SparklesIcon,
   Trash2Icon,
   UserRoundIcon,
+  UserRoundPlusIcon,
   XIcon,
 } from "lucide-react";
-import type { Entry } from "../../shared/api";
+import type { Entry, Priority } from "../../shared/api";
 import {
   addSubtask,
   addSubtasks,
   archiveEntries,
   deleteSubtask,
+  linkEntries,
   moveEntry,
+  setPriority,
   toggleDone,
   toggleSubtask,
   trashEntry,
   unarchiveEntry,
+  unlinkEntries,
   updateEntry,
   updateSubtask,
 } from "../lib/actions";
 import { buildStepsPrompt, buildStructurePrompt, runAi, STEPS_SCHEMA, STRUCTURE_SCHEMA } from "../lib/ai";
 import { cn } from "../lib/cn";
 import { derived } from "../lib/derive";
-import { assigneeHue, displayTitle, formatDate, formatDue, isOverdue, parseAssigneeTag, pathLabel, topicPath } from "../lib/model";
+import { assigneeHue, displayTitle, priorityFields, todayIso, formatDate, formatDue, isOverdue, parseAssigneeTag, pathLabel, topicPath } from "../lib/model";
 import { commit, showToast, useStore } from "../lib/store";
 import { setView, useView } from "../lib/view";
 import { Badge } from "./db/badge";
 import { Button } from "./db/button";
 import { Input } from "./db/input";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger, MenuGroupLabel } from "./db/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger, MenuTrigger, MenuGroupLabel } from "./db/menu";
+import { defaultRemindAt, formatReminder, isoOf, parseRecurrence, recurrenceLabel, recurrenceToString, timeOf } from "../../shared/reminders";
+import { defaultReminderTime } from "../lib/actions";
+import { RecurrenceMark, ReminderBell, ReminderMenuItems, SourceBadge } from "./Reminders";
 import { Popover, PopoverPopup, PopoverTrigger } from "./db/popover";
 import { Spinner } from "./db/spinner";
 import { Textarea } from "./db/textarea";
+import { AiIcon } from "./AiIcon";
 import { Hint } from "./Hint";
 import { SimpleSelect } from "./SimpleSelect";
 import { TaskCheck } from "./TaskCheck";
+import { PriorityIcon, PriorityOptions, PrioritySelect, priorityLabel } from "./PriorityIcon";
+import { AssigneeAvatar } from "./Assignee";
 import { TopicPickerList } from "./TopicPicker";
+import { EntryPickerList, LinkChip } from "./EntryChip";
 
-export function AssigneePill({ code, className }: { code: string; className?: string }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex h-5 shrink-0 items-center rounded-sm px-1.5 text-2xs font-semibold tracking-wide",
-        "bg-[oklch(0.95_0.035_var(--hue))] text-[oklch(0.45_0.12_var(--hue))] dark:bg-[oklch(0.3_0.06_var(--hue))] dark:text-[oklch(0.85_0.08_var(--hue))]",
-        className,
-      )}
-      style={{ ["--hue" as string]: assigneeHue(code) }}
-    >
-      {code}
-    </span>
-  );
-}
+export { AssigneePill } from "./Assignee";
 
-function AssigneePicker({ entry }: { entry: Entry }) {
+/** Avatar of the assignee (click = change). Without one, a "+ person" icon for the hover slot. */
+function AssigneePicker({ entry, empty }: { entry: Entry; empty?: boolean }) {
   const assignees = useStore((s) => s.data.assignees);
   return (
     <Menu>
-      <MenuTrigger
-        className={cn("inline-flex h-5 cursor-pointer items-center rounded-sm outline-none", !entry.assignee && "opacity-0 group-hover/entry:opacity-100 data-popup-open:opacity-100")}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {entry.assignee ? (
-          <AssigneePill code={entry.assignee} />
+      <Hint label={entry.assignee ? `Bearbeiter: ${entry.assignee}` : "Bearbeiter zuweisen"}>
+        {empty ? (
+          <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label="Bearbeiter zuweisen" />} onClick={(e) => e.stopPropagation()}>
+            <UserRoundPlusIcon />
+          </MenuTrigger>
         ) : (
-          <span className="inline-flex h-5 items-center rounded-sm border border-dashed border-input px-1.5 text-2xs text-muted-foreground">+ Bearbeiter</span>
+          <MenuTrigger className="inline-flex h-5 cursor-pointer items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={(e) => e.stopPropagation()}>
+            <AssigneeAvatar code={entry.assignee!} />
+          </MenuTrigger>
         )}
-      </MenuTrigger>
+      </Hint>
       <MenuPopup align="end">
         <MenuGroupLabel>Bearbeiter</MenuGroupLabel>
+        {assignees.length === 0 && <div className="px-2 py-1.5 text-xs text-muted-foreground">Noch keine Mitarbeiter angelegt.</div>}
         {assignees.map((a) => (
           <MenuItem key={a} onClick={() => updateEntry(entry.id, { assignee: a }, `Bearbeiter ${a}`)}>
-            <UserRoundIcon />
-            {a}
+            <AssigneeAvatar code={a} />
+            <span className="min-w-0 flex-1">{a}</span>
+            {entry.assignee === a && <CheckIcon className="ms-auto size-3.5" />}
           </MenuItem>
         ))}
-        <MenuSeparator />
-        <MenuItem disabled={!entry.assignee} onClick={() => updateEntry(entry.id, { assignee: null }, "Bearbeiter entfernt")}>
-          <XIcon />
-          Ohne Bearbeiter
-        </MenuItem>
+        {entry.assignee && (
+          <>
+            <MenuSeparator />
+            <MenuItem onClick={() => updateEntry(entry.id, { assignee: null }, "Bearbeiter entfernt")}>
+              <XIcon />
+              Ohne Bearbeiter
+            </MenuItem>
+          </>
+        )}
       </MenuPopup>
     </Menu>
   );
 }
+
+/** Small ring that fills with the done share of the subtasks. */
+function ProgressRing({ done, total }: { done: number; total: number }) {
+  const r = 5;
+  const c = 2 * Math.PI * r;
+  return (
+    <svg viewBox="0 0 14 14" className="size-3.5 shrink-0 -rotate-90" aria-hidden>
+      <circle cx="7" cy="7" r={r} fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2" />
+      <circle cx="7" cy="7" r={r} fill="none" stroke="var(--primary)" strokeWidth="2" strokeLinecap="round" strokeDasharray={`${(done / total) * c} ${c}`} />
+    </svg>
+  );
+}
+
+const CHIP = "inline-flex h-5 shrink-0 items-center gap-1 rounded-md border border-border/70 bg-background/60 px-1.5 text-xs whitespace-nowrap text-muted-foreground [&_svg]:size-3 [&_svg]:shrink-0";
 
 /** "Stichwort: Inhalt" gets a bold keyword. */
 export function Bullet({ text }: { text: string }) {
@@ -138,6 +162,8 @@ export function EntryRow({
   const [busy, setBusy] = useState<null | "steps" | "structure">(null);
   const [addingSub, setAddingSub] = useState(false);
   const [askComplete, setAskComplete] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const aiAvailable = useStore((s) => !!s.settings?.providers[s.settings.activeProvider]?.enabled);
 
@@ -201,7 +227,7 @@ export function EntryRow({
       onDragOver={onDragOverRow}
       onDrop={onDropRow}
       className={cn(
-        "group/entry relative flex items-start gap-2.5 px-3 py-2.5 transition-colors hover:bg-accent/40 sm:px-4",
+        "group/entry @container/entry relative flex items-start gap-2.5 px-3 py-2.5 transition-colors hover:bg-accent/40 sm:px-4",
         focus && "animate-[pulse_1.2s_ease-out_1] bg-primary/6",
         dropIndicator === "before" && "shadow-[inset_0_2px_0_var(--primary)]",
         dropIndicator === "after" && "shadow-[inset_0_-2px_0_var(--primary)]",
@@ -226,50 +252,66 @@ export function EntryRow({
       </span>
       <span className="flex h-5 shrink-0 items-center">
         {isTask ? (
-          <TaskCheck checked={entry.done} urgent={entry.urgent} onChange={() => toggleDone(entry.id)} />
+          <TaskCheck checked={entry.done} urgent={entry.priority === 4} onChange={() => toggleDone(entry.id)} />
         ) : entry.pinned ? (
           <PinIcon className="size-3.5 text-primary" />
         ) : (
-          <span className="mx-[5px] size-1.5 rounded-full bg-muted-foreground/35" />
+          <LightbulbIcon className="size-3.5 text-muted-foreground/55" aria-label="Gedanke" />
         )}
       </span>
 
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-start gap-2">
+          {isTask && !entry.done && entry.priority > 0 && (
+            <span className="flex h-5 shrink-0 items-center">{archiveView ? <PriorityMark entry={entry} /> : <PriorityPicker entry={entry} />}</span>
+          )}
           <button
-            onClick={() => expand()}
+            // Title text stays copyable: a drag that selects text does not toggle the entry.
+            onClick={() => !window.getSelection()?.toString() && expand()}
             onDoubleClick={() => setEditing(true)}
             className={cn(
-              "min-w-0 flex-1 cursor-pointer text-left text-sm leading-5 font-medium text-foreground [overflow-wrap:anywhere] outline-none",
+              "min-w-0 flex-1 cursor-pointer text-left text-sm leading-5 font-medium text-foreground select-text [overflow-wrap:anywhere] outline-none",
               entry.done && "font-normal text-muted-foreground line-through",
             )}
           >
             {title || <span className="text-muted-foreground italic">Ohne Titel</span>}
           </button>
-          <div className="flex h-5 shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+          {/* Meta as compact chips; fewer and smaller on narrow rows (container queries), never wrapped. */}
+          <div className="flex h-5 shrink-0 items-center gap-1.5">
             {relPath && (
               <Hint label={pathLabel(d.idx, entry.topicId)}>
-                <Badge variant="outline" className="max-w-48 truncate font-normal text-muted-foreground">
-                  {relPath}
-                </Badge>
+                <span className={cn(CHIP, "hidden max-w-44 @xl/entry:inline-flex")}>
+                  <FolderIcon />
+                  <span className="truncate">{relPath}</span>
+                </span>
               </Hint>
             )}
-            {entry.urgent && !entry.done && (
-              <Badge variant="error" className="font-medium">
-                Dringend
-              </Badge>
-            )}
             {entry.subtasks.length > 0 && (
-              <span className="inline-flex items-center gap-1.5 tabular-nums">
-                <span className="h-1 w-8 overflow-hidden rounded-full bg-muted">
-                  <span className="block h-full rounded-full bg-primary" style={{ width: `${(subDone / entry.subtasks.length) * 100}%` }} />
+              <Hint label={`${subDone} von ${entry.subtasks.length} Unteraufgaben erledigt`}>
+                <span className={cn(CHIP, "tabular-nums")}>
+                  <ProgressRing done={subDone} total={entry.subtasks.length} />
+                  {subDone}/{entry.subtasks.length}
                 </span>
-                {subDone}/{entry.subtasks.length}
+              </Hint>
+            )}
+            <span className="hidden items-center gap-1.5 text-muted-foreground empty:hidden @md/entry:inline-flex">
+              <SourceBadge entry={entry} />
+              {!archiveView && <ReminderBell entry={entry} />}
+              <RecurrenceMark entry={entry} />
+            </span>
+            {entry.due && !entry.done && (
+              <span
+                className={cn(
+                  CHIP,
+                  "tabular-nums",
+                  isOverdue(entry) ? "border-destructive/30 bg-destructive/8 font-medium text-destructive" : entry.due === todayIso() ? "border-warning/40 bg-warning/10 text-warning-foreground" : "text-foreground/75",
+                )}
+              >
+                <CalendarIcon />
+                {formatDue(entry.due)}
               </span>
             )}
-            {entry.due && !entry.done && <span className={cn("whitespace-nowrap tabular-nums", isOverdue(entry) ? "font-medium text-destructive" : "text-foreground/70")}>{formatDue(entry.due)}</span>}
-            {isTask && !archiveView && <AssigneePicker entry={entry} />}
-            {isTask && archiveView && entry.assignee && <AssigneePill code={entry.assignee} />}
+            {isTask && entry.assignee && (archiveView ? <AssigneeAvatar code={entry.assignee} /> : <AssigneePicker entry={entry} />)}
           </div>
         </div>
 
@@ -289,6 +331,18 @@ export function EntryRow({
                 ))}
               </ul>
             )}
+          </div>
+        )}
+
+        {(entry.links ?? []).length > 0 && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+            <Link2Icon className="size-3 shrink-0 text-muted-foreground" aria-label="Verknüpft mit" />
+            {(entry.links ?? [])
+              .map((id) => data.entries.find((x) => x.id === id))
+              .filter((x): x is Entry => !!x)
+              .map((x) => (
+                <LinkChip key={x.id} entry={x} onUnlink={archiveView ? undefined : () => unlinkEntries(entry.id, x.id)} />
+              ))}
           </div>
         )}
 
@@ -320,67 +374,112 @@ export function EntryRow({
         )}
       </div>
 
-      {/* Hover actions: a small glass toolbar like DevBench's row actions. */}
+      {/* Hover actions: an in-flow slot at the end of the row, so they never cover the meta. Narrow rows keep only "Mehr". */}
       <div
         className={cn(
-          "dropdown-glass absolute top-1.5 right-2 z-10 hidden items-center gap-0.5 rounded-lg p-0.5 group-hover/entry:flex has-data-popup-open:flex",
-          busy && "flex",
+          // Takes no room until the row is hovered, then slides open and pushes the meta aside.
+          "flex h-5 max-w-0 shrink-0 items-center gap-0.5 overflow-hidden opacity-0 transition-[max-width,opacity,margin] duration-200 ease-out -ms-2",
+          "group-hover/entry:ms-0 group-hover/entry:max-w-32 group-hover/entry:opacity-100 group-focus-within/entry:ms-0 group-focus-within/entry:max-w-32 group-focus-within/entry:opacity-100 has-data-popup-open:ms-0 has-data-popup-open:max-w-32 has-data-popup-open:opacity-100",
+          busy && "ms-0 max-w-32 opacity-100",
         )}
         onClick={(e) => e.stopPropagation()}
       >
         {busy && (
-          <span className="inline-flex items-center gap-1.5 px-1.5 text-xs text-muted-foreground">
-            <Spinner className="size-3" /> {busy === "steps" ? "Schritte …" : "Strukturiere …"}
+          <span className="inline-flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
+            <Spinner className="size-3" />
+            <span className="hidden @lg/entry:inline">{busy === "steps" ? "Schritte" : "Strukturiere"}</span>
           </span>
         )}
         {archiveView ? (
-          <Button size="xs" variant="ghost" onClick={() => unarchiveEntry(entry.id)}>
-            <ArchiveRestoreIcon /> Zurückholen
-          </Button>
+          <Act label="Zurückholen" onClick={() => unarchiveEntry(entry.id)}>
+            <ArchiveRestoreIcon />
+          </Act>
         ) : (
           <>
+            {isTask && !entry.done && !entry.assignee && (
+              <span className="hidden @md/entry:contents">
+                <AssigneePicker entry={entry} empty />
+              </span>
+            )}
             {isTask && !entry.done && (
-              <Act label="Unteraufgabe" onClick={() => (setAddingSub(true), expand(true))}>
+              <Act label="Unteraufgabe" className="hidden @md/entry:inline-flex" onClick={() => (setAddingSub(true), expand(true))}>
                 <CornerDownRightIcon />
-              </Act>
-            )}
-            {isTask && !entry.done && aiAvailable && (
-              <Act label="Unteraufgaben vorschlagen (KI)" onClick={suggestSteps} disabled={!!busy}>
-                <SparklesIcon />
-              </Act>
-            )}
-            {!isTask && aiAvailable && (entry.body.length > 60 || entry.bullets.length > 0) && (
-              <Act label="Strukturieren (KI)" onClick={structure} disabled={!!busy}>
-                <ListTreeIcon />
-              </Act>
-            )}
-            {isTask && !entry.done && (
-              <Act
-                label={entry.urgent ? "Nicht mehr dringend" : "Dringend"}
-                active={entry.urgent ? "text-destructive" : undefined}
-                onClick={() => updateEntry(entry.id, { urgent: !entry.urgent }, entry.urgent ? "Dringend entfernt" : "Als dringend markiert")}
-              >
-                <FlameIcon />
               </Act>
             )}
             {!isTask && (
               <Act
                 label={entry.pinned ? "Loslösen" : "Anheften"}
+                className="hidden @md/entry:inline-flex"
                 active={entry.pinned ? "text-primary" : undefined}
                 onClick={() => updateEntry(entry.id, { pinned: !entry.pinned }, entry.pinned ? "Losgelöst" : "Angeheftet")}
               >
                 <PinIcon />
               </Act>
             )}
-            <Act label="Bearbeiten" onClick={() => setEditing(true)}>
+            <Act label="Bearbeiten" className="hidden @md/entry:inline-flex" onClick={() => setEditing(true)}>
               <PencilIcon />
             </Act>
-            <MovePopover entry={entry} />
             <Menu>
               <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label="Mehr" />}>
                 <MoreHorizontalIcon />
               </MenuTrigger>
-              <MenuPopup align="end">
+              <MenuPopup align="end" className="min-w-56">
+                {isTask && !entry.done && (
+                  <MenuSub>
+                    <MenuSubTrigger>
+                      <PriorityIcon priority={entry.priority} />
+                      Priorität
+                      <span className="ms-auto ps-3 text-xs text-muted-foreground">{priorityLabel(entry.priority)}</span>
+                    </MenuSubTrigger>
+                    <MenuSubPopup>
+                      <PriorityOptions value={entry.priority} onPick={(p) => setPriority(entry.id, p)} Item={MenuItem} />
+                    </MenuSubPopup>
+                  </MenuSub>
+                )}
+                {!(isTask && entry.done) && (
+                  <MenuSub>
+                    <MenuSubTrigger>
+                      <BellIcon />
+                      Erinnerung
+                      {entry.remindAt != null && entry.remindAt > Date.now() && <span className="ms-auto ps-3 text-xs text-muted-foreground">{formatReminder(entry.remindAt)}</span>}
+                    </MenuSubTrigger>
+                    <MenuSubPopup>
+                      <ReminderMenuItems entry={entry} />
+                    </MenuSubPopup>
+                  </MenuSub>
+                )}
+                <MenuSeparator />
+                {isTask && !entry.done && (
+                  <MenuItem onClick={() => (setAddingSub(true), expand(true))}>
+                    <CornerDownRightIcon />
+                    Unteraufgabe
+                  </MenuItem>
+                )}
+                {isTask && !entry.done && aiAvailable && (
+                  <MenuItem disabled={!!busy} onClick={suggestSteps}>
+                    <AiIcon />
+                    Unteraufgaben vorschlagen
+                  </MenuItem>
+                )}
+                {!isTask && aiAvailable && (entry.body.length > 60 || entry.bullets.length > 0) && (
+                  <MenuItem disabled={!!busy} onClick={structure}>
+                    <ListTreeIcon />
+                    Strukturieren
+                  </MenuItem>
+                )}
+                <MenuItem onClick={() => setEditing(true)}>
+                  <PencilIcon />
+                  Bearbeiten
+                </MenuItem>
+                <MenuItem onClick={() => setMoveOpen(true)}>
+                  <ArrowRightLeftIcon />
+                  Thema ändern …
+                </MenuItem>
+                <MenuItem onClick={() => setLinkOpen(true)}>
+                  <Link2Icon />
+                  Verknüpfen …
+                </MenuItem>
+                <MenuSeparator />
                 {(!isTask || entry.done) && (
                   <MenuItem onClick={() => archiveEntries([entry.id])}>
                     <ArchiveIcon />
@@ -393,6 +492,31 @@ export function EntryRow({
                 </MenuItem>
               </MenuPopup>
             </Menu>
+            {/* Popovers opened from the menu, anchored to the end of the row (zero-size anchor, inside the slot). */}
+            <Popover open={moveOpen} onOpenChange={setMoveOpen}>
+              <PopoverTrigger render={<span aria-hidden className="pointer-events-none size-0" />} />
+              <PopoverPopup align="end" className="w-72 p-0">
+                <TopicPickerList
+                  current={entry.topicId}
+                  onPick={(id) => {
+                    moveEntry(entry.id, id);
+                    setMoveOpen(false);
+                  }}
+                />
+              </PopoverPopup>
+            </Popover>
+            <Popover open={linkOpen} onOpenChange={setLinkOpen}>
+              <PopoverTrigger render={<span aria-hidden className="pointer-events-none size-0" />} />
+              <PopoverPopup align="end" className="w-96 p-0">
+                <EntryPickerList
+                  exclude={[entry.id, ...(entry.links ?? [])]}
+                  onPick={(id) => {
+                    linkEntries(entry.id, id);
+                    setLinkOpen(false);
+                  }}
+                />
+              </PopoverPopup>
+            </Popover>
           </>
         )}
       </div>
@@ -400,35 +524,39 @@ export function EntryRow({
   );
 }
 
-function Act({ label, onClick, children, disabled, active }: { label: string; onClick: () => void; children: React.ReactNode; disabled?: boolean; active?: string }) {
+function Act({ label, onClick, children, disabled, active, className }: { label: string; onClick: () => void; children: React.ReactNode; disabled?: boolean; active?: string; className?: string }) {
   return (
     <Hint label={label}>
-      <Button size="icon-xs" variant="ghost-muted" aria-label={label} disabled={disabled} onClick={onClick} className={active}>
+      <Button size="icon-xs" variant="ghost-muted" aria-label={label} disabled={disabled} onClick={onClick} className={cn(active, className)}>
         {children}
       </Button>
     </Hint>
   );
 }
 
-function MovePopover({ entry }: { entry: Entry }) {
-  const [open, setOpen] = useState(false);
+/** Priority icon in the meta; Dringend also shows its word when the row is wide. Click = change. */
+function PriorityPicker({ entry }: { entry: Entry }) {
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <Hint label="Thema ändern">
-        <PopoverTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label="Thema ändern" />}>
-          <ArrowRightLeftIcon />
-        </PopoverTrigger>
+    <Menu>
+      <Hint label={`Priorität: ${priorityLabel(entry.priority)}`}>
+        <MenuTrigger className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-sm outline-none" onClick={(e) => e.stopPropagation()}>
+          <PriorityMark entry={entry} />
+        </MenuTrigger>
       </Hint>
-      <PopoverPopup align="end" className="w-72 p-0">
-        <TopicPickerList
-          current={entry.topicId}
-          onPick={(id) => {
-            moveEntry(entry.id, id);
-            setOpen(false);
-          }}
-        />
-      </PopoverPopup>
-    </Popover>
+      <MenuPopup align="end">
+        <MenuGroupLabel>Priorität</MenuGroupLabel>
+        <PriorityOptions value={entry.priority} onPick={(p) => setPriority(entry.id, p)} Item={MenuItem} />
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function PriorityMark({ entry }: { entry: Entry }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <PriorityIcon priority={entry.priority} />
+      {entry.priority === 4 && <span className="hidden font-medium text-destructive @2xl/entry:inline">Dringend</span>}
+    </span>
   );
 }
 
@@ -454,7 +582,7 @@ function SubtaskRow({ entryId, sub, onToggle }: { entryId: string; sub: { id: st
           className="h-6 min-w-0 flex-1 bg-transparent outline-none"
         />
       ) : (
-        <span onDoubleClick={() => setEdit(true)} className={cn("min-w-0 flex-1 text-foreground/85", sub.done && "text-muted-foreground line-through")}>
+        <span onDoubleClick={() => setEdit(true)} className={cn("min-w-0 flex-1 text-foreground/85 select-text", sub.done && "text-muted-foreground line-through")}>
           {sub.text}
         </span>
       )}
@@ -500,13 +628,29 @@ function EntryEditor({ entry, onClose }: { entry: Entry; onClose: () => void }) 
   const [body, setBody] = useState(entry.body);
   const [bullets, setBullets] = useState(entry.bullets.join("\n"));
   const [due, setDue] = useState(entry.due ?? "");
-  const [urgent, setUrgent] = useState(entry.urgent);
+  const [priority, setPriorityDraft] = useState<Priority>(entry.priority ?? 0);
   const [assignee, setAssignee] = useState(entry.assignee ?? "");
   const [topicId, setTopicId] = useState(entry.topicId);
+  const [remind, setRemind] = useState(entry.remindAt != null ? toLocalInput(entry.remindAt) : "");
+  const [recurrence, setRecurrence] = useState(recurrenceToString(entry.recurrence));
+
+  /** Changing the due date moves a reminder that still is the default one along. */
+  function changeDue(next: string) {
+    const time = defaultReminderTime();
+    const oldDefault = due ? defaultRemindAt(due, time, 0) : null;
+    const current = remind ? fromLocalInput(remind) : null;
+    if (time && kind === "aufgabe" && (current == null || current === oldDefault)) {
+      const nd = next ? defaultRemindAt(next, time) : null;
+      setRemind(nd ? toLocalInput(nd) : "");
+    }
+    setDue(next);
+  }
   const [pickOpen, setPickOpen] = useState(false);
 
+  const titleOk = !!parseAssigneeTag(title).text.trim();
   function save() {
     const parsed = parseAssigneeTag(title);
+    if (!parsed.text.trim()) return;
     commit(`„${parsed.text || entry.title}“ bearbeitet`, (dd) => {
       const e = dd.entries.find((x) => x.id === entry.id);
       if (!e) return;
@@ -515,11 +659,13 @@ function EntryEditor({ entry, onClose }: { entry: Entry; onClose: () => void }) 
       e.body = body.trim();
       e.bullets = kind === "gedanke" ? bullets.split("\n").map((b) => b.replace(/^[-•*]\s*/, "").trim()).filter(Boolean) : [];
       e.due = kind === "aufgabe" && due ? due : null;
-      e.urgent = kind === "aufgabe" && urgent;
+      Object.assign(e, priorityFields(kind === "aufgabe" ? priority : 0));
       const a = kind === "aufgabe" ? (parsed.assignee ?? assignee) || null : null;
       e.assignee = a;
       if (a && !dd.assignees.includes(a)) dd.assignees.push(a);
       e.topicId = topicId;
+      e.remindAt = remind ? fromLocalInput(remind) : null;
+      e.recurrence = kind === "aufgabe" ? parseRecurrence(recurrence) : null;
       e.updatedAt = Date.now();
     });
     onClose();
@@ -552,27 +698,39 @@ function EntryEditor({ entry, onClose }: { entry: Entry; onClose: () => void }) 
           </PopoverPopup>
         </Popover>
       </div>
-      <Input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Titel" className="font-medium" />
+      <Input autoFocus value={title} aria-invalid={!titleOk || undefined} onChange={(e) => setTitle(e.target.value)} placeholder="Titel (Pflicht)" className="font-medium" />
       <Textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder={kind === "gedanke" ? "Kernsatz" : "Beschreibung"} />
       {kind === "gedanke" && (
         <Textarea value={bullets} onChange={(e) => setBullets(e.target.value)} placeholder="Stichpunkte, einer pro Zeile (z. B. „Offen: Rücksprache mit MS“)" />
       )}
       {kind === "aufgabe" && (
         <div className="flex flex-wrap items-center gap-2">
-          <Input type="date" size="sm" className="w-40" value={due} onChange={(e) => setDue(e.target.value)} />
+          <Input type="date" size="sm" className="w-40" aria-label="Fällig" value={due} onChange={(e) => changeDue(e.target.value)} />
           <SimpleSelect
             className="w-36"
             value={assignee}
             onChange={setAssignee}
             options={[{ value: "", label: "Kein Bearbeiter" }, ...[...new Set([...data.assignees, ...(entry.assignee ? [entry.assignee] : [])])].map((a) => ({ value: a, label: a }))]}
           />
-          <Button size="sm" variant={urgent ? "destructive-outline" : "outline"} onClick={() => setUrgent(!urgent)}>
-            <FlameIcon /> Dringend
-          </Button>
+          <PrioritySelect value={priority} onChange={setPriorityDraft} />
         </div>
       )}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+          <BellIcon className="size-3.5" /> Erinnerung
+        </span>
+        <Input type="datetime-local" size="sm" className="w-52" aria-label="Erinnerung" value={remind} onChange={(e) => setRemind(e.target.value)} />
+        {remind && (
+          <Button size="icon-xs" variant="ghost-muted" aria-label="Erinnerung entfernen" onClick={() => setRemind("")}>
+            <XIcon />
+          </Button>
+        )}
+        {kind === "aufgabe" && (
+          <SimpleSelect className="w-44" ariaLabel="Wiederholung" value={recurrence} onChange={setRecurrence} options={recurrenceOptions(recurrence)} />
+        )}
+      </div>
       <div className="text-xs text-muted-foreground">
-        Erstellt {formatDate(entry.createdAt)} · geändert {formatDate(entry.updatedAt)}
+        Erstellt {formatDate(entry.createdAt)}, geändert {formatDate(entry.updatedAt)}
         {entry.original && (
           <details className="mt-1">
             <summary className="cursor-pointer">Ursprüngliche Notiz</summary>
@@ -584,10 +742,28 @@ function EntryEditor({ entry, onClose }: { entry: Entry; onClose: () => void }) 
         <Button size="sm" variant="ghost" onClick={onClose}>
           Abbrechen
         </Button>
-        <Button size="sm" onClick={save}>
+        <Button size="sm" disabled={!titleOk} onClick={save}>
           Speichern
         </Button>
       </div>
     </div>
   );
+}
+
+/* ---------------- reminder / recurrence helpers for editors ---------------- */
+
+function toLocalInput(ts: number): string {
+  return `${isoOf(new Date(ts))}T${timeOf(ts)}`;
+}
+
+function fromLocalInput(v: string): number | null {
+  const t = new Date(v).getTime();
+  return Number.isFinite(t) ? t : null;
+}
+
+/** Select options for recurrence; keeps an unusual current value (e.g. "weekly:3") selectable. */
+export function recurrenceOptions(current: string) {
+  const base = ["", "daily", "weekdays", "weekly", "weekly:2", "monthly", "monthly:3"];
+  const all = current && !base.includes(current) ? [...base, current] : base;
+  return all.map((v) => ({ value: v, label: v ? recurrenceLabel(parseRecurrence(v)) : "Nicht wiederholen" }));
 }

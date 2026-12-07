@@ -1,16 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArchiveIcon,
+  CheckIcon,
   ChevronDownIcon,
+  ChevronsUpDownIcon,
   CircleUserRoundIcon,
   FolderIcon,
   FolderOpenIcon,
   InboxIcon,
   LayersIcon,
+  MessagesSquareIcon,
   PlusIcon,
   SearchIcon,
+  Settings2Icon,
   SquarePenIcon,
   Trash2Icon,
+  FlameIcon,
+  Redo2Icon,
   Undo2Icon,
   XIcon,
 } from "lucide-react";
@@ -24,6 +30,7 @@ import {
   createTopic,
   moveEntry,
   moveTopic,
+  notifySimilar,
   removeAssignee,
   toggleDone,
   toggleSubtask,
@@ -33,10 +40,15 @@ import {
 import { cn } from "../lib/cn";
 import { archiveTree, derived } from "../lib/derive";
 import { parseAssigneeTag, sortTasks } from "../lib/model";
-import { DEFAULT_SIDEBAR, setUi, undoLast, useStore } from "../lib/store";
+import { DEFAULT_SIDEBAR, redoLast, setUi, undoLast, useStore } from "../lib/store";
 import { focusCapture, sameSel, select, setView, useView, type Selection } from "../lib/view";
 import { Button } from "./db/button";
+import { Input } from "./db/input";
+import { Popover, PopoverPopup, PopoverTrigger } from "./db/popover";
+import { AssigneePill } from "./EntryRow";
 import { AppLogo } from "./Logo";
+import { openTopicSettings } from "./TopicSettingsDialog";
+import { TopicIcon } from "./TopicIcon";
 import { SidebarFooter } from "./SidebarFooter";
 import { TaskCheck } from "./TaskCheck";
 import { Hint } from "./Hint";
@@ -47,7 +59,8 @@ const ME = "application/x-mp-entry";
 /** DevBench sidebar row: h-8, control radius, content inset, muted 80% text. */
 const ROW =
   "group/row relative flex h-8 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left text-sm outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
-const ROW_SELECTED = "bg-sidebar-row-selected text-sidebar-foreground font-medium shadow-xs/5 ring-1 ring-sidebar-border/70";
+/** z-1 + inset ring: neighbouring rows' hover background must not paint over (and visually cut) the selection. */
+const ROW_SELECTED = "row-selected z-1 bg-sidebar-row-selected text-sidebar-foreground font-medium shadow-xs/5 ring-1 ring-inset ring-sidebar-border/70";
 const ROW_DROP = "bg-primary/8 ring-1 ring-inset ring-primary/60";
 const ICON = "size-4 shrink-0 text-(--sidebar-icon-color)";
 const COUNT = "ms-auto shrink-0 text-xs tabular-nums text-sidebar-muted-foreground";
@@ -87,9 +100,11 @@ export function Sidebar() {
   const undo = useStore((s) => s.undo);
   const search = useView((v) => v.search);
   const searchArchive = useView((v) => v.searchArchive);
+  const chatOpen = useView((v) => v.chatOpen);
   const searchRef = useRef<HTMLInputElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const lastUndo = undo[undo.length - 1];
+  const lastRedo = useStore((s) => s.redo[s.redo.length - 1]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -104,25 +119,33 @@ export function Sidebar() {
 
   return (
     <aside
-      className="relative flex h-full shrink-0 flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground"
+      className="relative flex h-full max-w-[85vw] shrink-0 flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground"
       style={{ width }}
     >
       {/* Title row: brand, like DevBench's sidebar chrome. */}
-      <div className="drag flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 px-4">
+      <div className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 px-4">
         <AppLogo size={18} />
         <span className="inline-flex min-w-0 items-center gap-1 text-sm font-medium tracking-tight">Mindpalace</span>
       </div>
 
       <div className="flex shrink-0 flex-col gap-0.5 px-2 pb-2">
-        <div className={cn(ROW, "cursor-text text-sidebar-muted-foreground")} onClick={() => searchRef.current?.focus()}>
-          <SearchIcon className="size-4 shrink-0 text-sidebar-muted-foreground/80" />
+        {/* DevBench SidebarThreadHeader: the field lights up while focused or while a search is active. */}
+        <div
+          className={cn(
+            "flex h-8 min-w-0 cursor-text items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70",
+            search && "bg-sidebar-row-selected text-sidebar-foreground shadow-xs/5 ring-1 ring-inset ring-sidebar-border/70",
+          )}
+          onClick={() => searchRef.current?.focus()}
+        >
+          <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
           <input
             ref={searchRef}
             value={search}
-            onChange={(e) => setView({ search: e.target.value })}
+            onChange={(e) => setView({ search: e.target.value, chatOpen: false })}
             onKeyDown={(e) => e.key === "Escape" && setView({ search: "" })}
             placeholder="Suchen"
-            className="min-w-0 flex-1 bg-transparent text-sm text-sidebar-foreground outline-none placeholder:text-sidebar-muted-foreground"
+            aria-label="Einträge durchsuchen (Ctrl+F)"
+            className="min-w-0 flex-1 bg-transparent text-sm font-normal text-sidebar-foreground outline-none placeholder:font-medium placeholder:text-sidebar-muted-foreground/80"
           />
           {search ? (
             <Button size="icon-micro" variant="ghost-muted" aria-label="Suche leeren" onClick={() => setView({ search: "" })}>
@@ -136,33 +159,52 @@ export function Sidebar() {
             Archiv einbeziehen
           </label>
         )}
-        <button className={cn(ROW, "font-medium text-sidebar-foreground/90")} onClick={() => focusCapture()}>
+        <button
+          className={cn(ROW, "font-medium text-sidebar-foreground/90")}
+          onClick={() => {
+            setView({ chatOpen: false });
+            setTimeout(focusCapture, 0);
+          }}
+        >
           <SquarePenIcon className={ICON} />
           <span className="flex-1 truncate">Neue Notiz</span>
         </button>
-        <Hint label={lastUndo ? `Rückgängig: ${lastUndo.label}` : "Nichts rückgängig zu machen"} side="right">
-          <button className={cn(ROW, "font-medium text-sidebar-muted-foreground/80 disabled:opacity-64")} onClick={undoLast} disabled={!lastUndo}>
-            <Undo2Icon className={ICON} />
-            <span className="flex-1 truncate">Rückgängig</span>
-          </button>
-        </Hint>
+                <div className="flex gap-0.5">
+          <Hint label={lastUndo ? `Rückgängig: ${lastUndo.label} (Ctrl+Z)` : "Nichts rückgängig zu machen"} side="right">
+            <button className={cn(ROW, "flex-1 font-medium text-sidebar-muted-foreground/80 disabled:opacity-64")} onClick={undoLast} disabled={!lastUndo}>
+              <Undo2Icon className={ICON} />
+              <span className="flex-1 truncate">Rückgängig</span>
+            </button>
+          </Hint>
+          <Hint label={lastRedo ? `Wiederholen: ${lastRedo.label} (Ctrl+Y)` : "Nichts zu wiederholen"} side="right">
+            <button
+              aria-label="Wiederholen"
+              className={cn(ROW, "w-8 shrink-0 justify-center px-0 text-sidebar-muted-foreground/80 disabled:opacity-64")}
+              onClick={redoLast}
+              disabled={!lastRedo}
+            >
+              <Redo2Icon className={ICON} />
+            </button>
+          </Hint>
+        </div>
       </div>
 
       <div
         className={cn(
           "min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-3 transition-shadow [scrollbar-width:thin]",
           scrolled && "shadow-[inset_0_8px_8px_-8px_rgb(0_0_0/0.12)]",
+          search && "sidebar-searching",
         )}
         onScroll={(e) => setScrolled((e.target as HTMLElement).scrollTop > 2)}
       >
         <SectionLabel title="Themen" action={<NewTopicButton />} />
         <TopicTree />
         <div className="mt-3 flex flex-col gap-0.5 border-t border-sidebar-border/70 pt-3">
+          <AssigneeDropdown />
           <UnsortedRow />
           <ArchiveSection />
           <TrashRow />
         </div>
-        <AssigneeSection />
       </div>
       <SidebarFooter />
       <Resizer />
@@ -172,7 +214,7 @@ export function Sidebar() {
 
 function SectionLabel({ title, action }: { title: string; action?: React.ReactNode }) {
   return (
-    <div className="group/section flex h-8 items-center gap-2 px-(--sidebar-row-content-inset) text-xs font-medium text-sidebar-muted-foreground">
+    <div className="group/section flex h-8 items-center gap-2 ps-(--sidebar-row-content-inset) pe-1 text-xs font-medium text-sidebar-muted-foreground">
       <span className="flex-1 truncate">{title}</span>
       {action}
     </div>
@@ -198,30 +240,37 @@ function InlineInput({
   children,
 }: {
   placeholder: string;
-  onSubmit: (v: string) => void;
+  /** Return an error text to keep the input open. */
+  onSubmit: (v: string) => void | string;
   onCancel: () => void;
   depth?: number;
   children?: React.ReactNode;
 }) {
   const [v, setV] = useState("");
+  const [error, setError] = useState<string | null>(null);
   return (
     <div className="flex flex-col gap-1.5 py-1" style={{ paddingInlineStart: depth * 14 }}>
       {children}
-      <input
+      <Input
         autoFocus
+        nativeInput
+        size="sm"
         value={v}
         placeholder={placeholder}
-        onChange={(e) => setV(e.target.value)}
+        aria-invalid={error ? true : undefined}
+        onChange={(e) => (setV(e.target.value), setError(null))}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && v.trim()) {
-            onSubmit(v.trim());
+          if (e.key === "Enter") {
+            if (!v.trim()) return setError("Bitte einen Titel eingeben.");
+            const err = onSubmit(v.trim());
+            if (typeof err === "string") return setError(err);
             setV("");
           }
           if (e.key === "Escape") onCancel();
         }}
-        onBlur={() => !v && onCancel()}
-        className="h-8 w-full rounded-(--control-radius) border border-input bg-background px-2.5 text-sm text-foreground shadow-xs/5 outline-none focus:border-ring dark:bg-input/32"
+        onBlur={() => !v.trim() && onCancel()}
       />
+      {error && <p className="px-1 text-xs text-destructive-foreground">{error}</p>}
     </div>
   );
 }
@@ -287,7 +336,6 @@ function TopicNode({ topic, depth }: { topic: Topic; depth: number }) {
   const selected = sameSel(sel, { type: "topic", id: topic.id });
   const drop = useDrop((kind, id) => (kind === "topic" ? moveTopic(id, topic.id) : moveEntry(id, topic.id)));
   const setOpen = (v: boolean) => setUi((ui) => ({ treeOpen: { ...ui.treeOpen, [topic.id]: v } }));
-  const Icon = open && hasKids ? FolderOpenIcon : FolderIcon;
 
   return (
     <div className="relative">
@@ -310,11 +358,22 @@ function TopicNode({ topic, depth }: { topic: Topic; depth: number }) {
         style={{ paddingInlineStart: `calc(var(--sidebar-row-content-inset) + ${depth * 14}px)` }}
         {...drop.props}
       >
-        <Icon className={cn(ICON, depth === 0 && "text-sidebar-foreground/70")} />
+        <TopicIcon topic={topic} open={open && hasKids} className={cn(ICON, depth === 0 && "text-sidebar-foreground/70")} />
         <span className="min-w-0 flex-1 truncate">{topic.name}</span>
-        {agg.urgent > 0 && <span className="size-1.5 shrink-0 rounded-full bg-destructive" title={`${agg.urgent} dringend`} />}
+        {agg.urgent > 0 && <FlameIcon className="size-3 shrink-0 text-destructive" aria-label={`${agg.urgent} dringend`} />}
         {agg.open > 0 && <span className="shrink-0 text-xs tabular-nums text-sidebar-muted-foreground group-hover/row:invisible">{agg.open}</span>}
-        <span className="absolute inset-y-0 right-6 flex items-center opacity-0 group-hover/row:opacity-100">
+        <span className={cn("absolute inset-y-0 flex items-center opacity-0 group-hover/row:opacity-100", hasKids ? "right-6" : "right-1")}>
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label="Einstellungen des Themas"
+            onClick={(e) => {
+              e.stopPropagation();
+              openTopicSettings(topic.id);
+            }}
+          >
+            <Settings2Icon />
+          </Button>
           <Button
             size="icon-xs"
             variant="ghost-muted"
@@ -329,7 +388,7 @@ function TopicNode({ topic, depth }: { topic: Topic; depth: number }) {
         </span>
         <button
           aria-label={open ? "Zuklappen" : "Aufklappen"}
-          className={cn("grid size-4 shrink-0 place-items-center rounded-sm text-sidebar-muted-foreground hover:text-sidebar-foreground", !hasKids && "invisible")}
+          className={cn("grid size-4 shrink-0 place-items-center rounded-sm text-sidebar-muted-foreground hover:text-sidebar-foreground", !hasKids && "hidden")}
           onClick={(e) => {
             e.stopPropagation();
             setOpen(!open);
@@ -347,7 +406,8 @@ function TopicNode({ topic, depth }: { topic: Topic; depth: number }) {
             if (adding === "thema") createTopic(v, topic.id);
             else {
               const { text, assignee } = parseAssigneeTag(v);
-              addEntries([{ kind: "aufgabe", title: text, topicId: topic.id, assignee }]);
+              if (!text.trim()) return "Die Aufgabe braucht einen Titel, nicht nur ein Kürzel.";
+              notifySimilar(addEntries([{ kind: "aufgabe", title: text, topicId: topic.id, assignee }]));
             }
             setOpen(true);
           }}
@@ -400,7 +460,7 @@ function TaskNode({ entry, depth }: { entry: Entry; depth: number }) {
       >
         <TaskCheck size="sm" checked={false} urgent={entry.urgent} onChange={() => toggleDone(entry.id)} />
         <span className="min-w-0 flex-1 truncate">{entry.title}</span>
-        {entry.urgent && <span className="size-1.5 shrink-0 rounded-full bg-destructive" />}
+        {entry.urgent && <FlameIcon className="size-3 shrink-0 text-destructive" aria-label="dringend" />}
         {entry.subtasks.length > 0 && (
           <span className="shrink-0 text-xs tabular-nums text-sidebar-muted-foreground/80 group-hover/row:invisible">
             {entry.subtasks.filter((s) => s.done).length}/{entry.subtasks.length}
@@ -536,7 +596,7 @@ function ArchiveNode({ topic, depth, show, sel }: { topic: Topic; depth: number;
         style={{ paddingInlineStart: `calc(var(--sidebar-row-content-inset) + ${depth * 14}px)` }}
         onClick={() => select({ type: "archive", topicId: topic.id })}
       >
-        <FolderIcon className={cn(ICON, "[stroke-dasharray:3_2]", !archived && "opacity-50")} />
+        <TopicIcon topic={topic} className={cn(ICON, "[stroke-dasharray:3_2]", !archived && "opacity-50")} />
         <span className="min-w-0 flex-1 truncate">{topic.name}</span>
         <button
           className={cn("grid size-4 shrink-0 place-items-center rounded-sm hover:text-sidebar-foreground", !kids.length && "invisible")}
@@ -553,65 +613,135 @@ function ArchiveNode({ topic, depth, show, sel }: { topic: Topic; depth: number;
   );
 }
 
-function AssigneeSection() {
+/** Bearbeiter: a sidebar row that opens a roomy dropdown to filter by, add and remove assignees. */
+function AssigneeDropdown() {
   const data = useStore((s) => s.data);
   const d = derived(data);
   const sel = useView((v) => v.sel);
-  const [adding, setAdding] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const current = sel.type === "assignee" ? sel.code : null;
+  const openCount = (code: string) => d.active.filter((e) => e.kind === "aufgabe" && !e.done && e.assignee === code).length;
+  const query = q.trim().toUpperCase();
+  const list = data.assignees.filter((a) => !query || a.includes(query));
+  const canAdd = !!query && /^[A-Z0-9ÄÖÜ]{1,8}$/.test(query) && !data.assignees.includes(query);
+  const pick = (code: string) => {
+    select({ type: "assignee", code });
+    setOpen(false);
+    setQ("");
+  };
+  const add = () => {
+    if (!canAdd) return;
+    addAssignee(query);
+    setQ("");
+  };
+
   return (
-    <div className="mt-3 border-t border-sidebar-border/70 pt-1">
-      <SectionLabel
-        title="Bearbeiter"
-        action={
-          <Hint label="Kürzel anlegen">
-            <Button size="icon-xs" variant="ghost-muted" aria-label="Kürzel anlegen" onClick={() => setAdding(true)}>
-              <PlusIcon />
-            </Button>
-          </Hint>
+    <Popover open={open} onOpenChange={(o) => (setOpen(o), !o && setQ(""))}>
+      <PopoverTrigger
+        render={
+          <button
+            className={cn(ROW, "font-medium text-sidebar-muted-foreground/80", (current || open || sel.type === "people") && ROW_SELECTED)}
+          />
         }
-      />
-      {data.assignees.map((a) => {
-        const n = d.active.filter((e) => e.kind === "aufgabe" && !e.done && e.assignee === a).length;
-        return (
-          <div
-            key={a}
-            role="button"
-            tabIndex={0}
-            className={cn(ROW, "font-medium text-sidebar-muted-foreground/80", sameSel(sel, { type: "assignee", code: a }) && ROW_SELECTED)}
-            onClick={() => select({ type: "assignee", code: a })}
-          >
-            <CircleUserRoundIcon className={ICON} />
-            <span className="flex-1 truncate">{a}</span>
-            {n > 0 && <span className="shrink-0 text-xs tabular-nums text-sidebar-muted-foreground group-hover/row:invisible">{n}</span>}
-            <span className="absolute inset-y-0 right-1.5 flex items-center opacity-0 group-hover/row:opacity-100">
-              <Hint label={`${a} aus der Liste entfernen (Aufgaben behalten das Kürzel)`}>
-                <Button
-                  size="icon-micro"
-                  variant="ghost-muted"
-                  aria-label={`${a} entfernen`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    removeAssignee(a);
-                  }}
-                >
-                  <XIcon />
-                </Button>
-              </Hint>
-            </span>
+      >
+        <CircleUserRoundIcon className={ICON} />
+        <span className="flex-1 truncate text-left">{current ? `Bearbeiter: ${current}` : "Bearbeiter"}</span>
+        {current && <span className={COUNT}>{openCount(current)}</span>}
+        <ChevronsUpDownIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+      </PopoverTrigger>
+      <PopoverPopup side="right" align="start" sideOffset={8} padding="none" className="w-80">
+        <div className="flex flex-col">
+          <div className="flex items-center justify-between px-3 pt-3 pb-2">
+            <span className="text-sm font-semibold text-foreground">Bearbeiter</span>
+            <span className="text-xs text-muted-foreground">{data.assignees.length} Kürzel</span>
           </div>
-        );
-      })}
-      {adding && (
-        <InlineInput
-          placeholder="Kürzel, z. B. MF"
-          onCancel={() => setAdding(false)}
-          onSubmit={(v) => {
-            addAssignee(v);
-            setAdding(false);
-          }}
-        />
-      )}
-    </div>
+          <div className="px-3 pb-2">
+            <Input
+              autoFocus
+              nativeInput
+              size="sm"
+              value={q}
+              placeholder="Suchen oder neues Kürzel, z. B. MF"
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  if (list.length === 1 && list[0] === query) pick(list[0]);
+                  else add();
+                }
+              }}
+            />
+          </div>
+          <div className="max-h-80 overflow-y-auto border-t border-border/60 p-1">
+            {list.map((a) => {
+              const n = openCount(a);
+              return (
+                <div
+                  key={a}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => pick(a)}
+                  onKeyDown={(e) => e.key === "Enter" && pick(a)}
+                  className="group/assignee flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm text-foreground outline-none hover:bg-accent focus-visible:bg-accent"
+                >
+                  <AssigneePill code={a} className="min-w-9 justify-center" />
+                  <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                    {n ? `${n} offene ${n === 1 ? "Aufgabe" : "Aufgaben"}` : "keine offenen Aufgaben"}
+                  </span>
+                  {current === a && <CheckIcon className="size-4 shrink-0 text-foreground" />}
+                  <Hint label={`${a} aus der Liste entfernen (Aufgaben behalten das Kürzel)`}>
+                    <Button
+                      size="icon-xs"
+                      variant="ghost-muted"
+                      aria-label={`${a} entfernen`}
+                      className="opacity-0 group-hover/assignee:opacity-100"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeAssignee(a);
+                      }}
+                    >
+                      <XIcon />
+                    </Button>
+                  </Hint>
+                </div>
+              );
+            })}
+            {!list.length && !canAdd && <p className="px-2 py-4 text-center text-xs text-muted-foreground">Kein Bearbeiter gefunden</p>}
+            {canAdd && (
+              <button
+                onClick={add}
+                className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2 text-left text-sm text-foreground outline-none hover:bg-accent focus-visible:bg-accent"
+              >
+                <PlusIcon className="size-4 shrink-0 text-muted-foreground" />
+                <span className="flex-1 truncate">
+                  Bearbeiter <span className="font-semibold">{query}</span> anlegen
+                </span>
+              </button>
+            )}
+          </div>
+          <div className="border-t border-border/60 p-1">
+            <button
+              onClick={() => (select({ type: "people" }), setOpen(false), setQ(""))}
+              className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-2 text-left text-sm text-foreground outline-none hover:bg-accent"
+            >
+              <LayersIcon className="size-4 shrink-0 text-muted-foreground" />
+              <span className="flex-1 truncate">Übersicht: alle Aufgaben nach Mitarbeiter</span>
+            </button>
+          </div>
+          {current && (
+            <div className="border-t border-border/60 p-1">
+              <button
+                onClick={() => (select({ type: "all" }), setOpen(false))}
+                className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-2 text-left text-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground"
+              >
+                <XIcon className="size-4 shrink-0" />
+                Filter aufheben
+              </button>
+            </div>
+          )}
+        </div>
+      </PopoverPopup>
+    </Popover>
   );
 }
 
@@ -637,7 +767,7 @@ function Resizer() {
       role="separator"
       aria-orientation="vertical"
       tabIndex={0}
-      title="Ziehen, um die Breite zu ändern · Doppelklick: Standard"
+      title="Ziehen ändert die Breite, Doppelklick setzt sie zurück"
       onMouseDown={(e) => {
         e.preventDefault();
         setDrag(true);

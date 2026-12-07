@@ -7,11 +7,13 @@ import {
   ChevronDownIcon,
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
+  CheckIcon,
   CircleDotIcon,
   FileTextIcon,
   FlameIcon,
   FolderIcon,
   FolderInputIcon,
+  GitMergeIcon,
   InboxIcon,
   LayersIcon,
   LightbulbIcon,
@@ -20,21 +22,28 @@ import {
   PencilIcon,
   RefreshCwIcon,
   SearchIcon,
-  SparklesIcon,
+  Settings2Icon,
   Trash2Icon,
   UserRoundIcon,
   XIcon,
+  PanelLeftIcon,
+  ArrowUpDownIcon,
+  CircleCheckIcon,
+  CircleIcon,
 } from "lucide-react";
 import type { Entry, MindpalaceData } from "../../shared/api";
 import {
   adoptAssignees,
   adoptableAssignees,
+  applyMerge,
   archiveEntries,
   archiveTopic,
   dismissAssigneeAdoption,
   emptyTrash,
   folderHasOpenTasks,
   folderOnlyArchived,
+  ignoreDuplicates,
+  jumpToEntry,
   moveTopic,
   purgeTrash,
   renameTopic,
@@ -42,11 +51,14 @@ import {
   restoreTrash,
   setTopicDefaultAssignee,
   setTopicSummary,
+  setViewSummary,
   snoozeStaleHint,
   trashTopic,
   unarchiveTopic,
 } from "../lib/actions";
-import { buildStructurePrompt, buildSummaryPrompt, isLongThought, runAi, STRUCTURE_SCHEMA, SUMMARY_SCHEMA } from "../lib/ai";
+import { buildEntriesSummaryPrompt, buildMergePrompt, buildStructurePrompt, buildSummaryPrompt, isLongThought, MERGE_SCHEMA, runAi, STRUCTURE_SCHEMA, SUMMARY_SCHEMA } from "../lib/ai";
+import { mergePatch, type MergeAiResult } from "../lib/merge";
+import { findDuplicatePairs, pairKey, type DuplicatePair } from "../lib/search";
 import { cn } from "../lib/cn";
 import { applyFilters, baseEntries, derived, isStale, stats, type Derived } from "../lib/derive";
 import {
@@ -65,19 +77,23 @@ import {
   type ThoughtSort,
 } from "../lib/model";
 import { commit, getState, setUi, showToast, useStore } from "../lib/store";
-import { getView, select, setView, useView, type EntryFilter, type Selection } from "../lib/view";
+import { getView, select, setView, useNarrow, useView, type EntryFilter, type Selection } from "../lib/view";
+import { AiIcon, useAiName } from "./AiIcon";
 import { Capture } from "./Capture";
 import { Button } from "./db/button";
-import { Menu, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger, MenuTrigger } from "./db/menu";
+import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger, MenuTrigger } from "./db/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "./db/popover";
 import { Spinner } from "./db/spinner";
 import { ToggleGroup, ToggleGroupItem } from "./db/toggle-group";
 import { AssigneePill, Bullet, EntryRow } from "./EntryRow";
 import { Hint } from "./Hint";
-import { SaveState } from "./SidebarFooter";
+import { CopyTasksButton, PeopleView } from "./PeopleView";
+import { openTasksOf } from "../lib/exportTasks";
 import { SimpleSelect } from "./SimpleSelect";
 import { DETAILS_CARD, DETAILS_ICON, DETAILS_ROW, GROUP, SECTION_LABEL } from "./styles";
 import { TopicPickerList } from "./TopicPicker";
+import { TopicIcon } from "./TopicIcon";
+import { openTopicSettings } from "./TopicSettingsDialog";
 
 const TWO_COL = 1040;
 
@@ -113,12 +129,19 @@ export function MainView() {
   return (
     <main ref={ref} className="flex min-w-0 flex-1 flex-col bg-background">
       <TopBar sel={v.sel} d={d} search={v.search} />
+      {v.sel.type === "people" && !v.search ? (
+        <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+          <div className="w-full px-5 pt-4 pb-16 sm:px-6">
+            <PeopleView />
+          </div>
+        </div>
+      ) : (
       <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         <div className={cn("flex w-full gap-8 px-5 pt-4 pb-16 sm:px-6", twoCol ? "items-start" : "flex-col")}>
-          <div className={cn("flex min-w-0 flex-1 flex-col gap-6", twoCol ? "max-w-5xl" : "max-w-4xl")}>
-            <PageHeader sel={v.sel} d={d} search={v.search} />
-            {!twoCol && showCapture && <Capture />}
-            {!twoCol && v.sel.type !== "trash" && <DetailsCard st={st} sel={v.sel} inline />}
+          <div className={cn("flex min-w-0 flex-1 flex-col gap-6", twoCol ? "max-w-5xl" : "max-w-7xl")}>
+            <PageHeader sel={v.sel} d={d} search={v.search} base={base} />
+            {showCapture && <Capture />}
+            {!twoCol && v.sel.type !== "trash" && <DetailsCard st={st} sel={v.sel} search={v.search} base={base} inline />}
             {v.sel.type === "trash" ? (
               <TrashList />
             ) : (
@@ -133,12 +156,12 @@ export function MainView() {
           </div>
           {twoCol && (
             <aside className="sticky top-4 flex w-[clamp(20rem,28%,25rem)] shrink-0 flex-col gap-4">
-              {showCapture && <Capture />}
-              <DetailsCard st={st} sel={v.sel} />
+              <DetailsCard st={st} sel={v.sel} search={v.search} base={base} />
             </aside>
           )}
         </div>
       </div>
+      )}
     </main>
   );
 }
@@ -146,17 +169,27 @@ export function MainView() {
 /* ---------------- top bar (DevBench ChatHeader breadcrumb) ---------------- */
 
 function TopBar({ sel, d, search }: { sel: Selection; d: Derived; search: string }) {
+  const narrow = useNarrow();
   const crumbs: { label: string; onClick?: () => void }[] = [];
   if (search) crumbs.push({ label: "Suche" });
   else if (sel.type === "topic") for (const t of topicPath(d.idx, sel.id)) crumbs.push({ label: t.name, onClick: () => select({ type: "topic", id: t.id }) });
   else if (sel.type === "archive") {
     crumbs.push({ label: "Archiv", onClick: () => select({ type: "archive", topicId: null }) });
     if (sel.topicId) for (const t of topicPath(d.idx, sel.topicId)) crumbs.push({ label: t.name, onClick: () => select({ type: "archive", topicId: t.id }) });
-  } else crumbs.push({ label: { all: "Alle Einträge", unsorted: "Unsortiert", trash: "Papierkorb", assignee: "Bearbeiter" }[sel.type] });
+  } else
+    crumbs.push({
+      label: { all: "Alle Einträge", unsorted: "Unsortiert", trash: "Papierkorb", assignee: "Mitarbeiter", people: "Mitarbeiter" }[sel.type],
+      onClick: sel.type === "assignee" ? () => select({ type: "people" }) : undefined,
+    });
   if (sel.type === "assignee") crumbs.push({ label: sel.code });
 
   return (
-    <header className="drag flex h-(--workspace-topbar-height) shrink-0 items-center gap-1.5 ps-5 pe-[calc(var(--workspace-native-controls-inset,0px)+148px)] text-sm">
+    <header className="drag-region flex h-(--workspace-topbar-height) min-w-0 shrink-0 items-center gap-1.5 ps-5 pe-[calc(var(--workspace-native-controls-inset,0px)+0.5rem)] text-sm max-[759px]:ps-2">
+      {narrow && (
+        <Button size="icon-sm" variant="ghost-muted" aria-label="Seitenleiste öffnen" onClick={() => setView({ sidebarOpen: true })}>
+          <PanelLeftIcon />
+        </Button>
+      )}
       <span className="inline-flex shrink-0 items-center gap-1.5 text-muted-foreground">Mindpalace</span>
       {crumbs.map((c, i) => {
         const last = i === crumbs.length - 1;
@@ -173,29 +206,46 @@ function TopBar({ sel, d, search }: { sel: Selection; d: Derived; search: string
           </span>
         );
       })}
-      <span className="ms-auto ps-3">
-        <SaveState />
-      </span>
     </header>
   );
 }
 
 /* ---------------- page header ---------------- */
 
-function PageHeader({ sel, d, search }: { sel: Selection; d: Derived; search: string }) {
+function PageHeader({ sel, d, search, base }: { sel: Selection; d: Derived; search: string; base: Entry[] }) {
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState("");
   const [summarizing, setSummarizing] = useState(false);
   const aiOn = useStore((s) => !!s.settings?.providers[s.settings.activeProvider]?.enabled);
-  const assignees = useStore((s) => s.data.assignees);
+  const modelLabel = useAiName();
   const trashCount = useStore((s) => s.data.trash.length);
+  const sumKey = summaryKey(sel, search);
+
+  const summarizeButton = aiOn && sumKey && (
+    <Hint label={sel.type === "topic" ? "Fasst das Thema mit allen Unterthemen zusammen" : "Fasst die Einträge dieser Ansicht zusammen"}>
+      <Button
+        size="sm"
+        variant="outline"
+        aria-label="Zusammenfassen"
+        disabled={summarizing || !base.some((e) => !e.archived)}
+        onClick={async () => {
+          setSummarizing(true);
+          await summarize(sumKey, base);
+          setSummarizing(false);
+        }}
+      >
+        {summarizing ? <Spinner className="size-3.5" /> : <AiIcon />}
+        <span className="hidden @2xl/page:inline">{summarizing ? `${modelLabel} fasst zusammen …` : `Mit ${modelLabel} zusammenfassen`}</span>
+      </Button>
+    </Hint>
+  );
 
   const Title = ({ icon, children, extra, actions }: { icon: React.ReactNode; children: React.ReactNode; extra?: React.ReactNode; actions?: React.ReactNode }) => (
-    <div className="flex min-h-9 items-center gap-2.5">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-card text-muted-foreground shadow-xs/5 [&_svg]:size-4">{icon}</span>
-      <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight text-foreground">{children}</h1>
+    <div className="@container/page flex min-h-9 min-w-0 items-center gap-2.5">
+      <span className="flex shrink-0 items-center text-muted-foreground [&_svg]:size-5">{icon}</span>
+      <h1 className="min-w-0 max-w-full truncate text-xl font-semibold tracking-tight text-foreground">{children}</h1>
       {extra}
-      <div className="ms-auto flex shrink-0 items-center gap-1">{actions}</div>
+      <div className="ms-auto flex shrink-0 items-center justify-end gap-1">{actions}</div>
     </div>
   );
 
@@ -208,30 +258,26 @@ function PageHeader({ sel, d, search }: { sel: Selection; d: Derived; search: st
     const agg = d.agg.get(t.id);
     return (
       <Title
-        icon={<FolderIcon />}
+        icon={<TopicIcon topic={t} />}
         extra={
           <>
-            {agg && agg.urgent > 0 && <span className="size-2 shrink-0 rounded-full bg-destructive" title={`${agg.urgent} dringend`} />}
+            {agg && agg.urgent > 0 && (
+              <Hint label={`${agg.urgent} dringend`}>
+                <FlameIcon className="size-4 shrink-0 text-destructive" />
+              </Hint>
+            )}
             {t.defaultAssignee && <AssigneePill code={t.defaultAssignee} />}
           </>
         }
         actions={
           <>
-            {aiOn && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={summarizing}
-                onClick={async () => {
-                  setSummarizing(true);
-                  await summarize(t.id);
-                  setSummarizing(false);
-                }}
-              >
-                {summarizing ? <Spinner className="size-3.5" /> : <SparklesIcon />} {summarizing ? "Fasse zusammen …" : "Zusammenfassen"}
+            {summarizeButton}
+            <Hint label="Einstellungen des Themas">
+              <Button size="icon-sm" variant="ghost-muted" aria-label="Einstellungen des Themas" onClick={() => openTopicSettings(t.id)}>
+                <Settings2Icon />
               </Button>
-            )}
-            <TopicMenu topicId={t.id} hasOpen={hasOpen} current={t.defaultAssignee} assignees={assignees} onRename={() => (setName(t.name), setRenaming(true))} />
+            </Hint>
+            <TopicMenu topicId={t.id} hasOpen={hasOpen} onRename={() => (setName(t.name), setRenaming(true))} />
           </>
         }
       >
@@ -289,12 +335,36 @@ function PageHeader({ sel, d, search }: { sel: Selection; d: Derived; search: st
         Papierkorb
       </Title>
     );
-  if (sel.type === "assignee") return <Title icon={<UserRoundIcon />}>Aufgaben von {sel.code}</Title>;
-  if (sel.type === "unsorted") return <Title icon={<InboxIcon />}>Unsortiert</Title>;
-  return <Title icon={<LayersIcon />}>Alle Einträge</Title>;
+  if (sel.type === "assignee")
+    return (
+      <Title
+        icon={<UserRoundIcon />}
+        actions={
+          <>
+            {summarizeButton}
+            <CopyTasksButton blocks={[{ code: sel.code, tasks: openTasksOf(getState().data, sel.code) }]} label="Offene kopieren" size="sm" />
+          </>
+        }
+      >
+        Aufgaben von {sel.code}
+      </Title>
+    );
+  if (sel.type === "unsorted")
+    return (
+      <Title icon={<InboxIcon />} actions={summarizeButton}>
+        Unsortiert
+      </Title>
+    );
+  return (
+    <Title icon={<LayersIcon />} actions={summarizeButton}>
+      Alle Einträge
+    </Title>
+  );
 }
 
-function TopicMenu({ topicId, hasOpen, current, assignees, onRename }: { topicId: string; hasOpen: boolean; current: string | null; assignees: string[]; onRename: () => void }) {
+function TopicMenu({ topicId, hasOpen, onRename }: { topicId: string; hasOpen: boolean; onRename: () => void }) {
+  const current = useStore((s) => s.data.topics.find((t) => t.id === topicId)?.defaultAssignee ?? null);
+  const assignees = useStore((s) => s.data.assignees);
   const [moveOpen, setMoveOpen] = useState(false);
   return (
     <>
@@ -303,6 +373,10 @@ function TopicMenu({ topicId, hasOpen, current, assignees, onRename }: { topicId
           <MoreHorizontalIcon />
         </MenuTrigger>
         <MenuPopup align="end" className="min-w-56">
+          <MenuItem onClick={() => openTopicSettings(topicId)}>
+            <Settings2Icon />
+            Einstellungen …
+          </MenuItem>
           <MenuItem onClick={onRename}>
             <PencilIcon />
             Umbenennen
@@ -318,14 +392,20 @@ function TopicMenu({ topicId, hasOpen, current, assignees, onRename }: { topicId
               <span className="ms-auto text-xs text-muted-foreground">{current ?? "–"}</span>
             </MenuSubTrigger>
             <MenuSubPopup>
-              <MenuGroupLabel>Neue Aufgaben bekommen</MenuGroupLabel>
-              {assignees.map((a) => (
-                <MenuItem key={a} onClick={() => setTopicDefaultAssignee(topicId, a)}>
-                  {a}
-                </MenuItem>
-              ))}
+              <MenuGroup>
+                <MenuGroupLabel>Neue Aufgaben bekommen</MenuGroupLabel>
+                {assignees.map((a) => (
+                  <MenuItem key={a} onClick={() => setTopicDefaultAssignee(topicId, a)}>
+                    {a}
+                    {current === a && <CheckIcon className="ms-auto" />}
+                  </MenuItem>
+                ))}
+              </MenuGroup>
               <MenuSeparator />
-              <MenuItem onClick={() => setTopicDefaultAssignee(topicId, null)}>Keinen</MenuItem>
+              <MenuItem onClick={() => setTopicDefaultAssignee(topicId, null)}>
+                Keinen
+                {!current && <CheckIcon className="ms-auto" />}
+              </MenuItem>
             </MenuSubPopup>
           </MenuSub>
           <MenuSeparator />
@@ -356,12 +436,31 @@ function TopicMenu({ topicId, hasOpen, current, assignees, onRename }: { topicId
   );
 }
 
-async function summarize(topicId: string) {
+/** Where the summary of a view is stored: a topic id, or "all" / "unsorted" / "assignee:MF" (data.viewSummaries). */
+function summaryKey(sel: Selection, search: string): string | null {
+  if (search) return null;
+  if (sel.type === "topic") return sel.id;
+  if (sel.type === "all" || sel.type === "unsorted") return sel.type;
+  if (sel.type === "assignee") return `assignee:${sel.code}`;
+  return null;
+}
+const isViewKey = (key: string) => key === "all" || key === "unsorted" || key.startsWith("assignee:");
+
+function viewLabel(key: string): string {
+  if (key === "all") return "alle Einträge";
+  if (key === "unsorted") return "die unsortierten Einträge";
+  return `die Aufgaben von ${key.slice("assignee:".length)}`;
+}
+
+async function summarize(key: string, base: Entry[]) {
   try {
-    const res = await runAi<{ summary: string; thoughts: string[]; nextSteps: string[] }>("summarize", buildSummaryPrompt(getState().data, topicId), SUMMARY_SCHEMA);
+    const data = getState().data;
+    const prompt = isViewKey(key) ? buildEntriesSummaryPrompt(data, viewLabel(key), base.filter((e) => !e.archived)) : buildSummaryPrompt(data, key);
+    const res = await runAi<{ summary: string; thoughts: string[]; nextSteps: string[] }>("summarize", prompt, SUMMARY_SCHEMA);
     const text = ["Kern", res.summary.trim(), "", "Wichtigste Gedanken", ...res.thoughts.map((s) => `- ${s}`), "", "Offen & nächste Schritte", ...res.nextSteps.map((s) => `- ${s}`)].join("\n");
-    setTopicSummary(topicId, text);
-    setUi((ui) => ({ groupOpen: { ...ui.groupOpen, [`sum:${topicId}`]: true } }));
+    if (isViewKey(key)) setViewSummary(key, text);
+    else setTopicSummary(key, text);
+    setUi((ui) => ({ groupOpen: { ...ui.groupOpen, [`sum:${key}`]: true } }));
   } catch (err) {
     showToast(`Zusammenfassung fehlgeschlagen: ${(err as Error).message}`);
   }
@@ -369,7 +468,8 @@ async function summarize(topicId: string) {
 
 /* ---------------- details card (DevBench thread details panel) ---------------- */
 
-function DetailsCard({ st, sel, inline }: { st: ReturnType<typeof stats>; sel: Selection; inline?: boolean }) {
+function DetailsCard({ st, sel, search, base, inline }: { st: ReturnType<typeof stats>; sel: Selection; search: string; base: Entry[]; inline?: boolean }) {
+  const sumKey = summaryKey(sel, search);
   const rows = [
     { icon: CircleDotIcon, label: "Offene Aufgaben", value: st.open, filter: "offen" as EntryFilter },
     { icon: FlameIcon, label: "Dringend", value: st.urgent, tone: st.urgent ? "text-destructive" : "", filter: "offen" as EntryFilter },
@@ -381,16 +481,23 @@ function DetailsCard({ st, sel, inline }: { st: ReturnType<typeof stats>; sel: S
   ];
   if (inline)
     return (
-      <div className={cn(GROUP, "grid grid-cols-2 overflow-hidden *:not-first:border-t-0 sm:grid-cols-5")}>
+      <div className={cn(GROUP, "@container/stats grid grid-cols-5 overflow-hidden")}>
         {rows.map((r) => (
-          <button key={r.label} onClick={() => setView({ filter: r.filter })} className="flex flex-col gap-0.5 border-border/50 px-4 py-3 text-left hover:bg-accent/40 sm:not-first:border-s">
-            <span className={cn("text-lg font-semibold tabular-nums", r.tone)}>{r.value}</span>
-            <span className="text-xs text-muted-foreground">{r.label}</span>
+          <button
+            key={r.label}
+            title={r.label}
+            onClick={() => setView({ filter: r.filter })}
+            className="flex min-w-0 items-center justify-center gap-1.5 border-border/50 px-2 py-2.5 text-left not-first:border-s hover:bg-accent/40 @2xl/stats:flex-col @2xl/stats:items-start @2xl/stats:gap-0.5 @2xl/stats:px-4 @2xl/stats:py-3"
+          >
+            {/* Narrow: icon + number; wide: number over its label. */}
+            <r.icon className={cn("size-4 shrink-0 text-muted-foreground @2xl/stats:hidden", r.tone)} />
+            <span className={cn("text-base font-semibold tabular-nums @2xl/stats:text-lg", r.tone)}>{r.value}</span>
+            <span className="hidden max-w-full truncate text-xs text-muted-foreground @2xl/stats:block">{r.label}</span>
           </button>
         ))}
-        {sel.type === "topic" && (
-          <div className="col-span-full border-t border-border/50">
-            <SummaryBlock topicId={sel.id} />
+        {sumKey && (
+          <div className="col-span-full border-t border-border/50 empty:hidden">
+            <SummaryBlock sumKey={sumKey} base={base} />
           </div>
         )}
       </div>
@@ -406,29 +513,29 @@ function DetailsCard({ st, sel, inline }: { st: ReturnType<typeof stats>; sel: S
           </button>
         ))}
       </div>
-      {sel.type === "topic" && (
-        <div className="border-t border-border/65">
-          <SummaryBlock topicId={sel.id} />
+      {sumKey && (
+        <div className="border-t border-border/65 empty:hidden">
+          <SummaryBlock sumKey={sumKey} base={base} />
         </div>
       )}
     </div>
   );
 }
 
-function SummaryBlock({ topicId }: { topicId: string }) {
-  const t = useStore((s) => s.data.topics.find((x) => x.id === topicId));
-  const open = useStore((s) => !!s.ui.groupOpen[`sum:${topicId}`]);
+function SummaryBlock({ sumKey, base }: { sumKey: string; base: Entry[] }) {
+  const summary = useStore((s) => (isViewKey(sumKey) ? s.data.viewSummaries?.[sumKey] : s.data.topics.find((x) => x.id === sumKey)?.summary) ?? null);
+  const open = useStore((s) => !!s.ui.groupOpen[`sum:${sumKey}`]);
   const aiOn = useStore((s) => !!s.settings?.providers[s.settings.activeProvider]?.enabled);
   const [busy, setBusy] = useState(false);
-  if (!t?.summary) return null;
-  const blocks = t.summary.text.split(/\n(?=Kern|Wichtigste Gedanken|Offen & nächste Schritte)/);
+  if (!summary) return null;
+  const blocks = summary.text.split(/\n(?=Kern|Wichtigste Gedanken|Offen & nächste Schritte)/);
   return (
     <div className="p-1.5">
       <div className="flex items-center gap-1">
-        <button className={cn(DETAILS_ROW, "flex-1")} onClick={() => setUi((ui) => ({ groupOpen: { ...ui.groupOpen, [`sum:${topicId}`]: !open } }))}>
+        <button className={cn(DETAILS_ROW, "flex-1")} onClick={() => setUi((ui) => ({ groupOpen: { ...ui.groupOpen, [`sum:${sumKey}`]: !open } }))}>
           <FileTextIcon className={DETAILS_ICON} />
           <span className="min-w-0 flex-1 truncate">Zusammenfassung</span>
-          <span className="text-xs font-normal text-muted-foreground">{formatDateTime(t.summary.at)}</span>
+          <span className="text-xs font-normal text-muted-foreground">{formatDateTime(summary.at)}</span>
           <ChevronDownIcon className={cn(DETAILS_ICON, "transition-transform", !open && "-rotate-90")} />
         </button>
         <Menu>
@@ -439,7 +546,7 @@ function SummaryBlock({ topicId }: { topicId: string }) {
                 disabled={busy}
                 onClick={async () => {
                   setBusy(true);
-                  await summarize(topicId);
+                  await summarize(sumKey, base);
                   setBusy(false);
                 }}
               >
@@ -447,7 +554,7 @@ function SummaryBlock({ topicId }: { topicId: string }) {
                 Aktualisieren
               </MenuItem>
             )}
-            <MenuItem variant="destructive" onClick={() => setTopicSummary(topicId, null)}>
+            <MenuItem variant="destructive" onClick={() => (isViewKey(sumKey) ? setViewSummary(sumKey, null) : setTopicSummary(sumKey, null))}>
               <XIcon />
               Entfernen
             </MenuItem>
@@ -504,6 +611,7 @@ function Hints({ data, d, base }: { data: MindpalaceData; d: Derived; base: Entr
   const staleDays = useStore((s) => s.ui.staleDays);
   const aiOn = useStore((s) => !!s.settings?.providers[s.settings.activeProvider]?.enabled);
   const [bulk, setBulk] = useState<{ i: number; n: number } | null>(null);
+  const dups = useMemo(() => (search || sel.type === "archive" ? [] : findDuplicatePairs(base, data)), [base, data, search, sel.type]);
   if (search || sel.type === "archive") return null;
 
   const key = sel.type === "topic" ? sel.id : sel.type;
@@ -512,7 +620,7 @@ function Hints({ data, d, base }: { data: MindpalaceData; d: Derived; base: Entr
   const longs = base.filter(isLongThought);
   const adopt = data.assigneeAdoptionDismissed ? [] : adoptableAssignees(data);
   const onlyArchived = sel.type === "topic" && folderOnlyArchived(sel.id);
-  if (!onlyArchived && !(stale.length && !snoozed) && !staleOnly && !(longs.length && aiOn) && !adopt.length) return null;
+  if (!onlyArchived && !(stale.length && !snoozed) && !staleOnly && !(longs.length && aiOn) && !adopt.length && !dups.length) return null;
 
   async function structureAll() {
     setBulk({ i: 0, n: longs.length });
@@ -608,13 +716,14 @@ function Hints({ data, d, base }: { data: MindpalaceData; d: Derived; base: Entr
           icon={<ListTreeIcon />}
           actions={
             <Button size="xs" variant="outline" disabled={!!bulk} onClick={() => void structureAll()}>
-              {bulk ? <Spinner className="size-3" /> : <SparklesIcon />} Strukturieren
+              {bulk ? <Spinner className="size-3" /> : <AiIcon />} Strukturieren
             </Button>
           }
         >
           {bulk ? `Strukturiere ${bulk.i} von ${bulk.n} …` : `${longs.length} ${longs.length === 1 ? "langer Gedanke" : "lange Gedanken"} als Fließtext`}
         </HintBar>
       )}
+      {dups.length > 0 && <DuplicatesHint pairs={dups} aiOn={aiOn} />}
       {adopt.length > 0 && (
         <HintBar
           icon={<UserRoundIcon />}
@@ -636,6 +745,78 @@ function Hints({ data, d, base }: { data: MindpalaceData; d: Derived; base: Entr
   );
 }
 
+/** "Mögliche Duplikate": candidate pairs in the current view with merge / ignore (ignored pairs are remembered). */
+function DuplicatesHint({ pairs, aiOn }: { pairs: DuplicatePair[]; aiOn: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const idx = derived(getState().data).idx;
+
+  async function merge(p: DuplicatePair) {
+    // The older entry stays (keeps its id, links, history); the newer one is merged in and trashed.
+    const [target, source] = p.a.createdAt <= p.b.createdAt ? [p.a, p.b] : [p.b, p.a];
+    const key = pairKey(p.a.id, p.b.id);
+    setBusy(key);
+    let ai: MergeAiResult | null = null;
+    if (aiOn) {
+      try {
+        ai = await runAi<MergeAiResult>("merge", buildMergePrompt(target, source, pathLabel(idx, target.topicId)), MERGE_SCHEMA);
+      } catch (err) {
+        showToast(`KI-Zusammenführen fehlgeschlagen, Texte wurden aneinandergehängt: ${(err as Error).message}`);
+      }
+    }
+    setBusy(null);
+    const data = getState().data;
+    const t = data.entries.find((e) => e.id === target.id);
+    const src = data.entries.find((e) => e.id === source.id);
+    if (t && src) applyMerge(t.id, mergePatch(t, src, ai), src.id);
+  }
+
+  return (
+    <div className="flex flex-col rounded-xl border border-border/60 bg-card/40 text-sm shadow-xs/5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-2.5 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground">
+        <GitMergeIcon />
+        <span className="min-w-0 flex-1">
+          {pairs.length} {pairs.length === 1 ? "mögliches Duplikat" : "mögliche Duplikate"} in dieser Ansicht
+        </span>
+        <div className="flex flex-wrap items-center gap-1">
+          <Button size="xs" variant="outline" onClick={() => setOpen(!open)}>
+            <ChevronDownIcon className={cn("transition-transform", !open && "-rotate-90")} /> {open ? "Ausblenden" : "Duplikate ansehen"}
+          </Button>
+          <Button size="xs" variant="ghost-muted" onClick={() => ignoreDuplicates(pairs.map((p) => pairKey(p.a.id, p.b.id)))}>
+            Alle ignorieren
+          </Button>
+        </div>
+      </div>
+      {open && (
+        <div className="border-t border-border/50 *:not-first:border-t *:not-first:border-border/50">
+          {pairs.map((p) => {
+            const key = pairKey(p.a.id, p.b.id);
+            return (
+              <div key={key} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3.5 py-2">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-[13px]">
+                  {[p.a, p.b].map((e) => (
+                    <button key={e.id} className="flex min-w-0 cursor-pointer items-baseline gap-2 text-left hover:underline hover:underline-offset-2" onClick={() => jumpToEntry(e.id)}>
+                      <span className="truncate font-medium text-foreground">{e.title}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">{pathLabel(idx, e.topicId)}</span>
+                    </button>
+                  ))}
+                </div>
+                <span className="text-xs text-muted-foreground tabular-nums">{Math.round(p.score * 100)} %</span>
+                <Button size="xs" variant="outline" disabled={!!busy} onClick={() => void merge(p)}>
+                  {busy === key ? <Spinner className="size-3" /> : <GitMergeIcon />} Zusammenführen
+                </Button>
+                <Button size="xs" variant="ghost-muted" disabled={busy === key} onClick={() => ignoreDuplicates([key])}>
+                  Ignorieren
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ---------------- toolbar ---------------- */
 
 function Toolbar({ base }: { base: Entry[] }) {
@@ -646,7 +827,7 @@ function Toolbar({ base }: { base: Entry[] }) {
   const assignees = useStore((s) => s.data.assignees);
   const anyOpen = Object.entries(ui.groupOpen).some(([k, v]) => v && !k.startsWith("sum:")) || Object.values(getView().expanded).some(Boolean);
   const openCount = (code: string | null) => base.filter((e) => isOpenTask(e) && (code === "__none" ? !e.assignee : e.assignee === code)).length;
-  const showAssignees = sel.type !== "assignee" && base.some((e) => e.kind === "aufgabe");
+  const showAssignees = sel.type !== "assignee" && assignees.length > 0 && base.some((e) => e.kind === "aufgabe");
 
   function toggleAll() {
     if (anyOpen) {
@@ -661,54 +842,72 @@ function Toolbar({ base }: { base: Entry[] }) {
   }
 
   return (
-    <div className="sticky top-0 z-20 -mx-1 flex flex-col gap-2 bg-background/90 px-1 py-1.5 backdrop-blur-sm">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        <h2 className="text-base font-semibold text-foreground">Einträge</h2>
-        <Button size="xs" variant="ghost-muted" onClick={toggleAll}>
-          {anyOpen ? <ChevronsDownUpIcon /> : <ChevronsUpDownIcon />} {anyOpen ? "Alle zuklappen" : "Alle aufklappen"}
-        </Button>
-        <div className="ms-auto flex flex-wrap items-center gap-1">
-          {filter !== "gedanken" && filter !== "erledigt" && (
-            <SimpleSelect
-              variant="ghost"
-              className="h-7 px-2 text-xs"
-              ariaLabel="Aufgaben sortieren"
-              value={ui.taskSort}
-              onChange={(v) => setUi({ taskSort: v as TaskSort })}
-              options={Object.entries(TASK_SORT_LABEL).map(([k, l]) => ({ value: k, label: `Aufgaben: ${l}` }))}
-            />
-          )}
-          {(filter === "all" || filter === "gedanken") && (
-            <SimpleSelect
-              variant="ghost"
-              className="h-7 px-2 text-xs"
-              ariaLabel="Gedanken sortieren"
-              value={ui.thoughtSort}
-              onChange={(v) => setUi({ thoughtSort: v as ThoughtSort })}
-              options={Object.entries(THOUGHT_SORT_LABEL).map(([k, l]) => ({ value: k, label: `Gedanken: ${l}` }))}
-            />
-          )}
-          <ToggleGroup
-            value={[filter]}
-            onValueChange={(v: unknown[]) => v[0] && setView({ filter: v[0] as EntryFilter })}
-          >
+    <div className="@container/toolbar sticky top-0 z-20 -mx-1 flex flex-col gap-2 bg-background/90 px-1 py-1.5 backdrop-blur-sm">
+      {/* One row at every width: labels give way to icons instead of wrapping. */}
+      <div className="flex min-w-0 items-center gap-1.5">
+        <h2 className="shrink-0 text-base font-semibold text-foreground">Einträge</h2>
+        <Hint label={anyOpen ? "Alle zuklappen" : "Alle aufklappen"}>
+          <Button size="xs" variant="ghost-muted" aria-label={anyOpen ? "Alle zuklappen" : "Alle aufklappen"} onClick={toggleAll}>
+            {anyOpen ? <ChevronsDownUpIcon /> : <ChevronsUpDownIcon />}
+            <span className="hidden @2xl/toolbar:inline">{anyOpen ? "Alle zuklappen" : "Alle aufklappen"}</span>
+          </Button>
+        </Hint>
+        <div className="ms-auto flex min-w-0 items-center gap-1">
+          <Menu>
+            <Hint label="Sortierung">
+              <MenuTrigger render={<Button size="xs" variant="ghost-muted" aria-label="Sortierung" />}>
+                <ArrowUpDownIcon />
+                <span className="hidden max-w-56 truncate @3xl/toolbar:inline">
+                  {filter === "gedanken" ? THOUGHT_SORT_LABEL[ui.thoughtSort] : TASK_SORT_LABEL[ui.taskSort]}
+                </span>
+              </MenuTrigger>
+            </Hint>
+            <MenuPopup align="end" className="min-w-52">
+              {filter !== "gedanken" && filter !== "erledigt" && (
+                <MenuGroup>
+                  <MenuGroupLabel>Aufgaben</MenuGroupLabel>
+                  <MenuRadioGroup value={ui.taskSort} onValueChange={(v) => setUi({ taskSort: v as TaskSort })}>
+                    {Object.entries(TASK_SORT_LABEL).map(([k, l]) => (
+                      <MenuRadioItem key={k} value={k}>
+                        {l}
+                      </MenuRadioItem>
+                    ))}
+                  </MenuRadioGroup>
+                </MenuGroup>
+              )}
+              {(filter === "all" || filter === "gedanken") && (
+                <MenuGroup>
+                  <MenuGroupLabel>Gedanken</MenuGroupLabel>
+                  <MenuRadioGroup value={ui.thoughtSort} onValueChange={(v) => setUi({ thoughtSort: v as ThoughtSort })}>
+                    {Object.entries(THOUGHT_SORT_LABEL).map(([k, l]) => (
+                      <MenuRadioItem key={k} value={k}>
+                        {l}
+                      </MenuRadioItem>
+                    ))}
+                  </MenuRadioGroup>
+                </MenuGroup>
+              )}
+            </MenuPopup>
+          </Menu>
+          <ToggleGroup value={[filter]} onValueChange={(v: unknown[]) => v[0] && setView({ filter: v[0] as EntryFilter })}>
             {(
               [
-                ["all", "Alle"],
-                ["gedanken", "Gedanken"],
-                ["offen", "Offen"],
-                ["erledigt", "Erledigt"],
+                ["all", "Alle", LayersIcon],
+                ["gedanken", "Gedanken", LightbulbIcon],
+                ["offen", "Offen", CircleIcon],
+                ["erledigt", "Erledigt", CircleCheckIcon],
               ] as const
-            ).map(([v, l]) => (
-              <ToggleGroupItem key={v} value={v}>
-                {l}
+            ).map(([v, l, Icon]) => (
+              <ToggleGroupItem key={v} value={v} aria-label={l} title={l}>
+                <Icon className="@xl/toolbar:hidden" />
+                <span className="hidden @xl/toolbar:inline">{l}</span>
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
         </div>
       </div>
       {showAssignees && (
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
           <span className="me-1 text-xs text-muted-foreground">Bearbeiter</span>
           {[{ code: null as string | null, label: "Alle" }, ...assignees.map((a) => ({ code: a, label: a })), { code: "__none", label: "Ohne" }].map((c) => {
             const on = assignee === c.code;
@@ -772,11 +971,29 @@ function EntryList({ list, base }: { list: Entry[]; base: Entry[] }) {
   }
 
   const rootId = v.sel.type === "topic" ? v.sel.id : null;
+  // Without direct open entries or visible subfolders the group would be an empty, line-thin box.
+  const hasRows =
+    open.some((e) => e.topicId === rootId) ||
+    (d.idx.children.get(rootId) ?? []).some((c) => {
+      if (d.archivedTopic(c.id)) return false;
+      if (!filterActive) return true;
+      const ids = new Set([c.id, ...descendants(d, c.id)]);
+      return open.some((e) => e.topicId && ids.has(e.topicId));
+    });
   return (
     <div className="flex flex-col gap-4">
-      <div className={GROUP}>
-        <FolderLevel topicId={rootId} entries={open} d={d} filterActive={filterActive} depth={0} ui={ui} />
-      </div>
+      {hasRows ? (
+        <div className={GROUP}>
+          <FolderLevel topicId={rootId} entries={open} d={d} filterActive={filterActive} depth={0} ui={ui} />
+        </div>
+      ) : (
+        <div className={cn(GROUP, "flex flex-col items-center gap-1 px-6 py-10 text-center")}>
+          <p className="text-sm font-medium text-foreground">{filterActive ? "Nichts passt zum Filter" : done.length ? "Alles erledigt" : "Noch nichts erfasst"}</p>
+          <p className="text-xs text-muted-foreground">
+            {filterActive ? "Filter zurücksetzen, um alle Einträge zu sehen." : done.length ? "Hier ist nichts mehr offen." : "Schreib eine Notiz. Die KI formuliert sie aus und sortiert sie ein."}
+          </p>
+        </div>
+      )}
       {v.filter !== "erledigt" ? (
         <DoneSection done={done} groupTopicId={rootId} />
       ) : (
@@ -836,14 +1053,14 @@ function FolderLevel({ topicId, entries, d, filterActive, depth, ui }: { topicId
               >
                 {c.name}
               </button>
-              {urgent && <span className="size-1.5 shrink-0 rounded-full bg-destructive" />}
+              <FlameIcon className="size-3.5 shrink-0 text-destructive" aria-label="dringend" />
               {subfolders > 0 && (
                 <span className="shrink-0 rounded-sm bg-muted px-1.5 text-2xs leading-5 text-muted-foreground">
                   {subfolders} {subfolders === 1 ? "Unterordner" : "Unterordner"}
                 </span>
               )}
               <span className="ms-auto shrink-0 text-xs text-muted-foreground tabular-nums">
-                {[openTasks ? `${openTasks} offen` : "", thoughts ? `${thoughts} ${thoughts === 1 ? "Gedanke" : "Gedanken"}` : ""].filter(Boolean).join(" · ") || "leer"}
+                {[openTasks ? `${openTasks} offen` : "", thoughts ? `${thoughts} ${thoughts === 1 ? "Gedanke" : "Gedanken"}` : ""].filter(Boolean).join(", ") || "leer"}
               </span>
             </div>
             {open && (
@@ -983,11 +1200,11 @@ function TrashList() {
           const where = it.type === "topic" ? (it.topic!.parentId ? pathLabel(d.idx, it.topic!.parentId) : "oberste Ebene") : pathLabel(d.idx, it.entry!.topicId);
           return (
             <div key={it.id} className="flex items-center gap-3 px-3 py-2.5 sm:px-4">
-              {it.type === "topic" ? <FolderIcon className="size-4 shrink-0 text-muted-foreground" /> : <span className="mx-[5px] size-1.5 shrink-0 rounded-full bg-muted-foreground/35" />}
+              {it.type === "topic" ? <FolderIcon className="size-4 shrink-0 text-muted-foreground" /> : <LightbulbIcon className="size-4 shrink-0 text-muted-foreground" />}
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium">{title}</div>
                 <div className="truncate text-xs text-muted-foreground">
-                  {it.type === "topic" ? "Thema" : it.entry!.kind === "aufgabe" ? "Aufgabe" : "Gedanke"} aus {where} · gelöscht {formatDate(it.deletedAt)} · noch {left} T.
+                  {it.type === "topic" ? "Thema" : it.entry!.kind === "aufgabe" ? "Aufgabe" : "Gedanke"} aus {where}, gelöscht {formatDate(it.deletedAt)}, noch {left} T.
                 </div>
               </div>
               <Button size="xs" variant="outline" onClick={() => restoreTrash(it.id)}>

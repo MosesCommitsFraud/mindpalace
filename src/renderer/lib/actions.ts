@@ -1,5 +1,8 @@
-import type { Entry, MindpalaceData, Topic } from "../../shared/api";
-import { commit, getState, showToast } from "./store";
+import type { Entry, ImportSource, MindpalaceData, Priority, Recurrence, Topic } from "../../shared/api";
+import { defaultRemindAt, formatReminder, nextOccurrence, shiftReminder } from "../../shared/reminders";
+import { commit, getState, setUi, showToast } from "./store";
+import { setView, type Selection } from "./view";
+import { findSimilar } from "./search";
 import {
   descendantIds,
   findTopicByPath,
@@ -10,7 +13,9 @@ import {
   isTopicArchived,
   normalizeEntry,
   pathLabel,
+  priorityFields,
   splitPath,
+  todayIso,
   topicPath,
   uid,
 } from "./model";
@@ -68,12 +73,32 @@ export interface NewEntryInput {
   topicPath?: string | null; // used when topicId missing: created if needed
   due?: string | null;
   urgent?: boolean;
+  priority?: Priority;
   subtasks?: string[];
   assignee?: string | null;
   original?: string;
+  /** undefined = default reminder for tasks with a due date (settings), null = none. */
+  remindAt?: number | null;
+  recurrence?: Recurrence | null;
+  source?: ImportSource | null;
+  /** Related entries ("Verknüpfen"); the link is stored on both sides. */
+  links?: string[];
 }
 
-export function addEntries(items: NewEntryInput[], label?: string) {
+/** Configured default reminder time ("" = off). */
+export function defaultReminderTime(): string {
+  const n = getState().settings?.notifications;
+  return n && n.enabled ? n.defaultReminderTime : "";
+}
+
+/** Adds entries. Entries without a title are never stored; returns the new ids (same order as the kept items). */
+export function addEntries(all: NewEntryInput[], label?: string): string[] {
+  const items = all.filter((it) => it.title.trim());
+  if (!items.length) {
+    showToast("Ein Eintrag braucht einen Titel.");
+    return [];
+  }
+  const ids: string[] = [];
   commit(
     label ?? (items.length === 1 ? `„${items[0].title}“ angelegt` : `${items.length} Einträge angelegt`),
     (d) => {
@@ -84,19 +109,30 @@ export function addEntries(items: NewEntryInput[], label?: string) {
         let assignee = it.kind === "aufgabe" ? it.assignee ?? inheritedAssignee(idx, topicId, d.assignees) : null;
         if (assignee && !d.assignees.includes(assignee)) d.assignees.push(assignee);
         const now = Date.now();
+        const id = uid();
+        ids.push(id);
+        const links = (it.links ?? []).filter((l) => entry(d, l));
+        for (const l of links) {
+          const other = entry(d, l)!;
+          other.links = [...new Set([...(other.links ?? []), id])];
+        }
         d.entries.push(
           normalizeEntry({
-            id: uid(),
+            id,
+            links,
             kind: it.kind,
             title: it.title.trim(),
             body: it.body?.trim() ?? "",
             bullets: it.bullets ?? [],
             topicId,
             due: it.due ?? null,
-            urgent: !!it.urgent,
+            ...priorityFields(it.kind === "aufgabe" ? it.priority ?? (it.urgent ? 4 : 0) : 0),
             subtasks: (it.subtasks ?? []).filter((s) => s.trim()).map((s) => ({ id: uid(), text: s.trim(), done: false })),
             assignee,
             original: it.original ?? "",
+            remindAt: it.remindAt !== undefined ? it.remindAt : it.kind === "aufgabe" ? defaultRemindAt(it.due, defaultReminderTime(), now) : null,
+            recurrence: it.kind === "aufgabe" ? it.recurrence ?? null : null,
+            source: it.source ?? null,
             createdAt: now,
             updatedAt: now,
             order: nextOrder(d, topicId),
@@ -107,6 +143,7 @@ export function addEntries(items: NewEntryInput[], label?: string) {
     },
     { toast: true },
   );
+  return ids;
 }
 
 export function updateEntry(id: string, patch: Partial<Entry>, label = "Eintrag bearbeitet") {
@@ -119,15 +156,75 @@ export function updateEntry(id: string, patch: Partial<Entry>, label = "Eintrag 
   });
 }
 
+const PRIORITY_LABEL = ["Keine Priorität", "Niedrig", "Mittel", "Hoch", "Dringend"];
+
+export function setPriority(id: string, p: Priority) {
+  updateEntry(id, priorityFields(p), p ? `Priorität: ${PRIORITY_LABEL[p]}` : "Priorität entfernt");
+}
+
 export function toggleDone(id: string) {
   const e = getState().data.entries.find((x) => x.id === id);
   if (!e) return;
-  commit(e.done ? `„${e.title}“ wieder geöffnet` : `„${e.title}“ erledigt`, (d) => {
-    const x = entry(d, id)!;
-    x.done = !x.done;
-    x.doneAt = x.done ? Date.now() : null;
-    x.updatedAt = Date.now();
-  });
+  // Recurring task checked off: the next occurrence is created in the same undo step.
+  const repeat = !e.done && e.kind === "aufgabe" && e.recurrence ? nextOccurrence(e.due, e.recurrence, todayIso()) : null;
+  const label = e.done
+    ? `„${e.title}“ wieder geöffnet`
+    : repeat
+      ? `„${e.title}“ erledigt, nächste ${new Date(repeat + "T00:00:00").toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short" })}`
+      : `„${e.title}“ erledigt`;
+  commit(
+    label,
+    (d) => {
+      const x = entry(d, id)!;
+      x.done = !x.done;
+      x.doneAt = x.done ? Date.now() : null;
+      x.updatedAt = Date.now();
+      if (repeat && x.recurrence) {
+        const now = Date.now();
+        d.entries.push(
+          normalizeEntry({
+            ...structuredClone(x),
+            id: uid(),
+            done: false,
+            doneAt: null,
+            due: repeat,
+            remindAt: shiftReminder(x.remindAt, x.due, repeat, defaultReminderTime(), now),
+            subtasks: x.subtasks.map((s) => ({ id: uid(), text: s.text, done: false })),
+            pinned: false,
+            createdAt: now,
+            updatedAt: now,
+          }),
+        );
+        // The rule moves on to the new occurrence, so reopening this one does not duplicate it.
+        x.recurrence = null;
+      }
+    },
+    { toast: !!repeat },
+  );
+}
+
+/** Sets or clears an entry's reminder. */
+export function setReminder(id: string, at: number | null) {
+  const e = getState().data.entries.find((x) => x.id === id);
+  if (!e) return;
+  commit(
+    at ? `Erinnerung ${formatReminder(at)}` : `Erinnerung für „${e.title}“ entfernt`,
+    (d) => {
+      const x = entry(d, id);
+      if (!x) return;
+      x.remindAt = at;
+      x.updatedAt = Date.now();
+    },
+    { toast: true },
+  );
+}
+
+/** Applies a click on a reminder notification's "Erledigt" (no-op if already done). */
+export function completeFromReminder(id: string) {
+  const e = getState().data.entries.find((x) => x.id === id);
+  if (!e) return;
+  if (e.kind === "aufgabe" && !e.done) toggleDone(id);
+  else if (e.kind === "gedanke") setReminder(id, null);
 }
 
 export function addSubtask(id: string, text: string) {
@@ -276,6 +373,23 @@ export function setTopicDefaultAssignee(id: string, code: string | null) {
   });
 }
 
+export function setTopicIcon(id: string, icon: string | null) {
+  commit(icon ? "Symbol geändert" : "Symbol entfernt", (d) => {
+    const t = topic(d, id);
+    if (t) t.icon = icon;
+  });
+}
+
+/** Summary of a non-topic view ("all", "unsorted", "assignee:MF"). */
+export function setViewSummary(key: string, text: string | null) {
+  commit(text ? "Zusammenfassung erstellt" : "Zusammenfassung entfernt", (d) => {
+    const map = { ...(d.viewSummaries ?? {}) };
+    if (text) map[key] = { text, at: Date.now() };
+    else delete map[key];
+    d.viewSummaries = map;
+  }, { toast: !text });
+}
+
 export function setTopicSummary(id: string, text: string | null) {
   commit(text ? "Zusammenfassung erstellt" : "Zusammenfassung entfernt", (d) => {
     const t = topic(d, id);
@@ -420,10 +534,46 @@ export function addAssignee(code: string) {
   });
 }
 
-export function removeAssignee(code: string) {
-  commit(`Bearbeiter ${code} aus der Liste entfernt`, (d) => {
+/** Removes a person. With `unassign`, their tasks lose the code too (else they keep it). */
+export function removeAssignee(code: string, unassign = false) {
+  commit(unassign ? `Bearbeiter ${code} gelöscht` : `Bearbeiter ${code} aus der Liste entfernt`, (d) => {
     d.assignees = d.assignees.filter((a) => a !== code);
+    if (d.assigneeColors) delete d.assigneeColors[code];
+    if (!unassign) return;
+    for (const e of [...d.entries, ...d.trash.map((t) => t.entry).filter((x): x is Entry => !!x)]) if (e.assignee === code) e.assignee = null;
+    for (const t of d.topics) if (t.defaultAssignee === code) t.defaultAssignee = null;
   }, { toast: true });
+}
+
+/** Renames a person everywhere: list, tasks (also in the trash), folder defaults, color. Returns false if the name is taken. */
+export function renameAssignee(from: string, to: string): boolean {
+  const next = to.trim().replace(/^@/, "").toUpperCase();
+  if (!next || next === from) return true;
+  if (!/^[A-Z0-9ÄÖÜ]{1,8}$/.test(next)) {
+    showToast("Ein Kürzel hat 1 bis 8 Buchstaben oder Ziffern.");
+    return false;
+  }
+  if (getState().data.assignees.includes(next)) {
+    showToast(`${next} gibt es schon.`);
+    return false;
+  }
+  commit(`${from} in ${next} umbenannt`, (d) => {
+    d.assignees = d.assignees.map((a) => (a === from ? next : a));
+    if (!d.assignees.includes(next)) d.assignees.push(next);
+    for (const e of [...d.entries, ...d.trash.map((t) => t.entry).filter((x): x is Entry => !!x)]) if (e.assignee === from) e.assignee = next;
+    for (const t of d.topics) if (t.defaultAssignee === from) t.defaultAssignee = next;
+    if (d.assigneeColors && from in d.assigneeColors) {
+      d.assigneeColors[next] = d.assigneeColors[from];
+      delete d.assigneeColors[from];
+    }
+  }, { toast: true });
+  return true;
+}
+
+export function setAssigneeColor(code: string, hue: number) {
+  commit(`Farbe von ${code} geändert`, (d) => {
+    d.assigneeColors = { ...(d.assigneeColors ?? {}), [code]: hue };
+  });
 }
 
 /** Tasks without assignee that live in a folder named like an assignee code. */
@@ -462,3 +612,105 @@ export function snoozeStaleHint(key: string, days = 14) {
 }
 
 export { findTopicByPath };
+
+/* ---------------- links, merge, duplicates ---------------- */
+
+/** Links two entries (symmetric). */
+export function linkEntries(a: string, b: string) {
+  if (a === b) return;
+  const s = getState().data;
+  const ea = s.entries.find((x) => x.id === a);
+  const eb = s.entries.find((x) => x.id === b);
+  if (!ea || !eb) return;
+  commit(`„${ea.title}“ mit „${eb.title}“ verknüpft`, (d) => {
+    const x = entry(d, a)!,
+      y = entry(d, b)!;
+    x.links = [...new Set([...(x.links ?? []), b])];
+    y.links = [...new Set([...(y.links ?? []), a])];
+  }, { toast: true });
+}
+
+export function unlinkEntries(a: string, b: string) {
+  commit("Verknüpfung entfernt", (d) => {
+    const x = entry(d, a),
+      y = entry(d, b);
+    if (x) x.links = (x.links ?? []).filter((l) => l !== b);
+    if (y) y.links = (y.links ?? []).filter((l) => l !== a);
+  }, { toast: true });
+}
+
+/**
+ * Applies a merge patch (see merge.mergePatch) to `targetId` as one undoable step. When `sourceId`
+ * is an existing entry it goes to the trash and links pointing at it are moved to the target.
+ */
+export function applyMerge(targetId: string, patch: Partial<Entry>, sourceId?: string) {
+  const t = getState().data.entries.find((x) => x.id === targetId);
+  if (!t) return;
+  commit(`In „${patch.title ?? t.title}“ zusammengeführt`, (d) => {
+    const x = entry(d, targetId);
+    if (!x) return;
+    Object.assign(x, patch);
+    if (x.assignee && !d.assignees.includes(x.assignee)) d.assignees.push(x.assignee);
+    if (!sourceId) return;
+    const i = d.entries.findIndex((e) => e.id === sourceId);
+    if (i >= 0) {
+      const [removed] = d.entries.splice(i, 1);
+      d.trash.push({ id: uid(), deletedAt: Date.now(), type: "entry", entry: removed });
+    }
+    for (const e of d.entries) {
+      if (!(e.links ?? []).includes(sourceId)) continue;
+      e.links = e.links.filter((l) => l !== sourceId);
+      if (e.id !== targetId && !e.links.includes(targetId)) {
+        e.links.push(targetId);
+        if (!x.links.includes(e.id)) x.links.push(e.id);
+      }
+    }
+    x.links = x.links.filter((l) => l !== sourceId && l !== targetId);
+    d.ignoredDuplicates = d.ignoredDuplicates.filter((k) => !k.split("|").includes(sourceId));
+  }, { toast: true });
+}
+
+/**
+ * After entries were added without the proposal step (direct save, sidebar): if one of them
+ * looks like an existing entry, say so in the toast and offer "Verknüpfen" (undo stays available
+ * through the sidebar / Strg+Z).
+ */
+export function notifySimilar(ids: string[]) {
+  const data = getState().data;
+  const idx = indexTopics(data.topics);
+  for (const id of ids) {
+    const e = data.entries.find((x) => x.id === id);
+    if (!e) continue;
+    const hit = findSimilar(e, data, { exclude: ids, limit: 1 })[0];
+    if (!hit) continue;
+    showToast(`„${e.title}“ angelegt. Ähnlich: ‚${hit.entry.title}‘ (${pathLabel(idx, hit.entry.topicId)})`, {
+      undo: true,
+      action: { label: "Verknüpfen", run: () => linkEntries(id, hit.entry.id) },
+      ms: 10000,
+    });
+    return;
+  }
+}
+
+/** "Ignorieren" on a duplicate pair: remembered in the data file. */
+export function ignoreDuplicates(keys: string[]) {
+  commit(keys.length === 1 ? "Duplikat-Hinweis ignoriert" : `${keys.length} Duplikat-Hinweise ignoriert`, (d) => {
+    d.ignoredDuplicates = [...new Set([...(d.ignoredDuplicates ?? []), ...keys])];
+  }, { toast: true });
+}
+
+/** Shows an entry in the list: selects its folder (or archive / Unsortiert), expands and flashes it. */
+export function jumpToEntry(id: string): boolean {
+  const s = getState().data;
+  const e = s.entries.find((x) => x.id === id);
+  if (!e) {
+    showToast("Dieser Eintrag existiert nicht mehr.");
+    return false;
+  }
+  const idx = indexTopics(s.topics);
+  const archived = e.archived || isTopicArchived(idx, e.topicId);
+  const sel: Selection = archived ? { type: "archive", topicId: e.topicId } : e.topicId ? { type: "topic", id: e.topicId } : { type: "unsorted" };
+  setView((v) => ({ sel, chatOpen: false, staleOnly: false, search: "", filter: "all", assignee: null, focusEntry: id, expanded: { ...v.expanded, [id]: true } }));
+  if (e.kind === "aufgabe" && e.done) setUi({ doneOpen: true });
+  return true;
+}

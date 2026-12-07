@@ -6,7 +6,9 @@ export type Selection =
   | { type: "unsorted" }
   | { type: "trash" }
   | { type: "archive"; topicId: string | null }
-  | { type: "assignee"; code: string };
+  | { type: "assignee"; code: string }
+  /** Overview of all assignees with their open tasks (copy / export). */
+  | { type: "people" };
 
 export type EntryFilter = "all" | "gedanken" | "offen" | "erledigt";
 
@@ -23,7 +25,11 @@ export interface ViewState {
   focusEntry: string | null;
   /** Entry ids with expanded body / bullets in the list. */
   expanded: Record<string, boolean>;
-  settingsOpen: false | "general" | "providers" | "usage" | "updates";
+  settingsOpen: false | "general" | "appearance" | "providers" | "usage" | "updates" | "dictation" | "notifications";
+  /** Narrow windows: the sidebar is hidden and slides in over the content while this is true. */
+  sidebarOpen: boolean;
+  /** "Fragen": the chat view replaces the entry list. */
+  chatOpen: boolean;
 }
 
 let view: ViewState = {
@@ -36,6 +42,8 @@ let view: ViewState = {
   focusEntry: null,
   expanded: {},
   settingsOpen: false,
+  sidebarOpen: false,
+  chatOpen: false,
 };
 const ls = new Set<() => void>();
 
@@ -60,7 +68,7 @@ export function useView<T>(sel: (v: ViewState) => T): T {
 }
 
 export function select(sel: Selection) {
-  setView({ sel, staleOnly: false, search: "" });
+  setView({ sel, staleOnly: false, search: "", sidebarOpen: false, chatOpen: false });
 }
 
 export function sameSel(a: Selection, b: Selection) {
@@ -82,4 +90,18 @@ export function onFocusCapture(fn: Fn) {
 }
 export function focusCapture() {
   for (const f of focusListeners) f();
+}
+
+/** Below this window width the sidebar collapses into an overlay. */
+export const NARROW_QUERY = "(max-width: 759px)";
+
+export function useNarrow(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      const mq = window.matchMedia(NARROW_QUERY);
+      mq.addEventListener("change", l);
+      return () => mq.removeEventListener("change", l);
+    },
+    () => window.matchMedia(NARROW_QUERY).matches,
+  );
 }

@@ -1,8 +1,10 @@
-import type { Entry, MindpalaceData, Topic } from "../../shared/api";
+import type { Entry, ImportSource, MindpalaceData, Priority, Topic } from "../../shared/api";
+import { parseRecurrence } from "../../shared/reminders";
 
 export const DAY = 86_400_000;
 export const TRASH_DAYS = 30;
-export const DEFAULT_ASSIGNEES = ["MF", "MH", "MS2", "RS"];
+/** Short codes the first versions pre-filled for every user. People are now created by the user. */
+const LEGACY_DEFAULT_ASSIGNEES = ["MF", "MH", "MS2", "RS"];
 
 export function uid(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -14,9 +16,10 @@ export function emptyData(): MindpalaceData {
     topics: [],
     entries: [],
     trash: [],
-    assignees: [...DEFAULT_ASSIGNEES],
+    assignees: [],
     snoozedStaleHint: {},
     assigneeAdoptionDismissed: false,
+    ignoredDuplicates: [],
   };
 }
 
@@ -33,6 +36,7 @@ export function normalizeData(raw: unknown): MindpalaceData {
     archivedAt: t.archivedAt ?? null,
     defaultAssignee: t.defaultAssignee ?? null,
     summary: t.summary ?? null,
+    icon: t.icon ?? null,
     createdAt: t.createdAt ?? now,
   }));
   const entries: Entry[] = (Array.isArray(d.entries) ? d.entries : []).map((e: Partial<Entry> & { type?: string }, i) =>
@@ -42,11 +46,26 @@ export function normalizeData(raw: unknown): MindpalaceData {
     ...base,
     topics,
     entries,
-    trash: Array.isArray(d.trash) ? d.trash : [],
-    assignees: Array.isArray(d.assignees) && d.assignees.length ? d.assignees : base.assignees,
+    trash: Array.isArray(d.trash) ? d.trash.map((t) => (t && t.entry ? { ...t, entry: normalizeEntry(t.entry) } : t)) : [],
+    assignees: normalizeAssignees(d.assignees, entries, topics),
+    assigneeColors:
+      d.assigneeColors && typeof d.assigneeColors === "object"
+        ? Object.fromEntries(Object.entries(d.assigneeColors).filter(([k, v]) => typeof k === "string" && typeof v === "number" && v >= 0 && v < 360))
+        : {},
     snoozedStaleHint: d.snoozedStaleHint ?? {},
     assigneeAdoptionDismissed: !!d.assigneeAdoptionDismissed,
+    viewSummaries: d.viewSummaries && typeof d.viewSummaries === "object" ? d.viewSummaries : {},
+    ignoredDuplicates: Array.isArray(d.ignoredDuplicates) ? d.ignoredDuplicates.filter((k): k is string => typeof k === "string") : [],
   };
+}
+
+/** Drops the old pre-filled codes (MF, MH, MS2, RS) unless something uses them. */
+function normalizeAssignees(raw: unknown, entries: Entry[], topics: Topic[]): string[] {
+  const list = Array.isArray(raw) ? [...new Set(raw.filter((a): a is string => typeof a === "string" && !!a.trim()))] : [];
+  const legacy = list.length === LEGACY_DEFAULT_ASSIGNEES.length && LEGACY_DEFAULT_ASSIGNEES.every((a) => list.includes(a));
+  if (!legacy) return list;
+  const used = new Set<string>([...entries.map((e) => e.assignee ?? ""), ...topics.map((t) => t.defaultAssignee ?? "")]);
+  return list.filter((a) => used.has(a));
 }
 
 export function normalizeEntry(e: Partial<Entry> & { type?: string }, i = 0): Entry {
@@ -61,7 +80,7 @@ export function normalizeEntry(e: Partial<Entry> & { type?: string }, i = 0): En
     bullets: Array.isArray(e.bullets) ? e.bullets.map(String) : [],
     topicId: e.topicId ?? null,
     due: e.due ?? null,
-    urgent: !!e.urgent,
+    ...priorityFields(kind === "aufgabe" ? (isPriority(e.priority) ? e.priority : e.urgent ? 4 : 0) : 0),
     done: !!e.done,
     doneAt: e.doneAt ?? null,
     subtasks: Array.isArray(e.subtasks) ? e.subtasks.map((s) => ({ id: s.id ?? uid(), text: String(s.text ?? ""), done: !!s.done })) : [],
@@ -73,8 +92,23 @@ export function normalizeEntry(e: Partial<Entry> & { type?: string }, i = 0): En
     createdAt: e.createdAt ?? now,
     updatedAt: e.updatedAt ?? e.createdAt ?? now,
     order: typeof e.order === "number" ? e.order : i,
+    remindAt: typeof e.remindAt === "number" && Number.isFinite(e.remindAt) ? e.remindAt : null,
+    recurrence: kind === "aufgabe" ? parseRecurrence(e.recurrence) : null,
+    source: IMPORT_SOURCES.includes(e.source as ImportSource) ? (e.source as ImportSource) : null,
+    links: Array.isArray(e.links) ? [...new Set(e.links.map(String))].filter((l) => l !== String(e.id ?? "")) : [],
   };
 }
+
+export function isPriority(v: unknown): v is Priority {
+  return v === 0 || v === 1 || v === 2 || v === 3 || v === 4;
+}
+
+/** priority plus the matching legacy urgent flag. */
+export function priorityFields(p: Priority): { priority: Priority; urgent: boolean } {
+  return { priority: p, urgent: p === 4 };
+}
+
+const IMPORT_SOURCES: ImportSource[] = ["outlook", "teams", "mail", "text", "web"];
 
 /* ---------------- topic tree helpers ---------------- */
 
@@ -244,7 +278,7 @@ function baseCompare(sort: ThoughtSort | TaskSort, a: Entry, b: Entry): number {
 }
 
 export function sortTasks(list: Entry[], sort: TaskSort): Entry[] {
-  return [...list].sort((a, b) => Number(b.urgent) - Number(a.urgent) || baseCompare(sort, a, b));
+  return [...list].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || baseCompare(sort, a, b));
 }
 
 export function sortThoughts(list: Entry[], sort: ThoughtSort): Entry[] {
@@ -272,7 +306,23 @@ export function inheritedAssignee(idx: TopicIndex, topicId: string | null, assig
 
 export const URGENT_RE = /\b(dringend|asap|sofort|heute noch|eilig|urgent)\b|!!/i;
 
-export function assigneeHue(code: string): number {
+/** Colors offered for people (hues of the pill/avatar palette). */
+export const ASSIGNEE_HUES: { hue: number; label: string }[] = [
+  { hue: 220, label: "Blau" },
+  { hue: 195, label: "Cyan" },
+  { hue: 160, label: "Grün" },
+  { hue: 100, label: "Oliv" },
+  { hue: 60, label: "Gelb" },
+  { hue: 30, label: "Orange" },
+  { hue: 0, label: "Rot" },
+  { hue: 340, label: "Pink" },
+  { hue: 280, label: "Lila" },
+  { hue: 250, label: "Indigo" },
+];
+
+export function assigneeHue(code: string, colors?: Record<string, number>): number {
+  const set = colors?.[code];
+  if (typeof set === "number") return set;
   let h = 0;
   for (const ch of code) h = (h * 31 + ch.charCodeAt(0)) % 360;
   const hues = [220, 160, 280, 30, 340, 195, 100, 250];
@@ -281,61 +331,93 @@ export function assigneeHue(code: string): number {
 
 /* ---------------- import from the Gedankenbuch web artifact (gedankenbuch.json) ---------------- */
 
-type GbTopic = { id: string; name: string; parent?: string; summary?: string; summaryAt?: number; created?: number; archived?: boolean; archivedAt?: number; defAssignee?: string };
+type GbTopic = { id: string; kind?: string; name: string; parent?: string; summary?: string; summaryAt?: number; created?: number; archived?: boolean; archivedAt?: number; defAssignee?: string; deleted?: boolean };
 type GbEntry = {
-  id: string; type?: string; title?: string; text?: string; topic?: string; done?: boolean; doneAt?: number; due?: string;
+  id: string; kind?: string; type?: string; title?: string; text?: string; topic?: string; done?: boolean; doneAt?: number; due?: string;
   subs?: { id?: string; t?: string; d?: boolean }[]; prio?: boolean; assignee?: string; created?: number; updated?: number;
-  raw?: string; pinned?: boolean; archived?: boolean; archivedAt?: number; ord?: number;
+  raw?: string; pinned?: boolean; archived?: boolean; archivedAt?: number; ord?: number; deleted?: boolean;
 };
+type GbCollection<T> = T[] | Record<string, T> | undefined;
+
+/** The artifact keeps its buckets either as arrays (export) or as objects keyed by id (localStorage "gedankenbuch-v1"). */
+function gbList<T extends { id?: string }>(c: GbCollection<T>): T[] {
+  if (Array.isArray(c)) return c.filter(Boolean);
+  if (c && typeof c === "object") return Object.entries(c).map(([id, o]) => ({ ...o, id: o?.id ?? id }) as T).filter(Boolean);
+  return [];
+}
 
 export function isGedankenbuchBackup(raw: unknown): boolean {
   const d = raw as Record<string, unknown> | null;
-  return !!d && (d.app === "Gedankenbuch" || (Array.isArray(d.entries) && (d.entries as GbEntry[]).some((e) => "text" in e || "subs" in e)));
+  if (!d || typeof d !== "object") return false;
+  if (d.app === "Gedankenbuch") return true;
+  // localStorage dump: objects keyed by id, with "arch"/"cfg" buckets.
+  if ("arch" in d || "cfg" in d) return true;
+  const entries = gbList(d.entries as GbCollection<GbEntry>);
+  const topics = gbList(d.topics as GbCollection<GbTopic>);
+  return entries.some((e) => "text" in e || "subs" in e || "topic" in e || e.type === "todo") || topics.some((t) => "parent" in t || t.kind === "topic");
 }
 
-/** Converts a gedankenbuch.json (web artifact) into Mindpalace data. */
+const GB_BULLET = /^\s*[-•*]\s+/;
+
+/** Converts a gedankenbuch.json (web artifact export, or its localStorage state) into Mindpalace data. */
 export function fromGedankenbuch(raw: unknown, assignees: string[]): MindpalaceData {
-  const d = raw as { topics?: GbTopic[]; entries?: GbEntry[]; archive?: GbEntry[] };
+  const d = raw as { topics?: GbCollection<GbTopic>; entries?: GbCollection<GbEntry>; archive?: GbCollection<GbEntry>; arch?: GbCollection<GbEntry>; cfg?: Record<string, { people?: string[] }> };
   const now = Date.now();
-  const topics: Topic[] = (d.topics ?? []).filter((t) => t && t.id && t.name).map((t) => ({
-    id: t.id,
-    name: String(t.name),
-    parentId: t.parent || null,
-    archived: !!t.archived,
-    archivedAt: t.archivedAt ?? null,
-    defaultAssignee: t.defAssignee || null,
-    summary: t.summary ? { text: t.summary, at: t.summaryAt ?? now } : null,
-    createdAt: t.created ?? now,
-  }));
-  const all = [...(d.entries ?? []), ...(d.archive ?? []).map((e) => ({ ...e, archived: true }))];
+  const topics: Topic[] = gbList(d.topics)
+    .filter((t) => t.id && t.name && !t.deleted)
+    .map((t) => ({
+      id: t.id,
+      name: String(t.name),
+      parentId: t.parent && t.parent !== t.id ? t.parent : null,
+      archived: !!t.archived,
+      archivedAt: t.archivedAt ?? null,
+      defaultAssignee: t.defAssignee || null,
+      summary: t.summary ? { text: t.summary, at: t.summaryAt ?? now } : null,
+      icon: null,
+      createdAt: t.created ?? now,
+    }));
+  const all = [...gbList(d.entries), ...[...gbList(d.archive), ...gbList(d.arch)].map((e) => ({ ...e, archived: true }))].filter(
+    (e) => e.id && !e.deleted && e.kind !== "topic" && e.kind !== "config",
+  );
   const codes = new Set(assignees);
-  const entries: Entry[] = all.filter((e) => e && e.id).map((e, i) => {
-    const kind = e.type === "todo" ? "aufgabe" : "gedanke";
-    const lines = String(e.text ?? "").split("\n");
-    const bulletLines = lines.filter((l) => /^\s*-\s+/.test(l)).map((l) => l.replace(/^\s*-\s+/, "").trim());
-    const bodyLines = lines.filter((l) => !/^\s*-\s+/.test(l));
-    if (e.assignee) codes.add(e.assignee);
-    return normalizeEntry({
-      id: e.id,
-      kind,
-      title: e.title ?? "",
-      body: kind === "gedanke" ? bodyLines.join("\n").trim() : String(e.text ?? "").trim(),
-      bullets: kind === "gedanke" ? bulletLines : [],
-      topicId: e.topic || null,
-      due: e.due || null,
-      urgent: !!e.prio,
-      done: !!e.done,
-      doneAt: e.doneAt ?? null,
-      subtasks: (e.subs ?? []).map((s) => ({ id: s.id ?? uid(), text: String(s.t ?? ""), done: !!s.d })),
-      assignee: e.assignee || null,
-      pinned: !!e.pinned,
-      archived: !!e.archived,
-      archivedAt: e.archivedAt ?? null,
-      original: e.raw ?? "",
-      createdAt: e.created ?? now,
-      updatedAt: e.updated ?? e.created ?? now,
-      order: typeof e.ord === "number" ? e.ord : i,
-    }, i);
-  });
+  for (const p of d.cfg?.cfg_people?.people ?? []) if (typeof p === "string" && p.trim()) codes.add(p.trim());
+  const seen = new Set<string>();
+  const entries: Entry[] = all
+    .filter((e) => (seen.has(e.id) ? false : (seen.add(e.id), true)))
+    .map((e, i) => {
+      const kind = e.type === "todo" ? "aufgabe" : "gedanke";
+      const lines = String(e.text ?? "").split("\n");
+      const bulletLines = lines.filter((l) => GB_BULLET.test(l)).map((l) => l.replace(GB_BULLET, "").trim()).filter(Boolean);
+      const bodyLines = lines.filter((l) => !GB_BULLET.test(l));
+      if (e.assignee) codes.add(e.assignee);
+      return normalizeEntry(
+        {
+          id: e.id,
+          kind,
+          title: e.title ?? "",
+          body: kind === "gedanke" ? bodyLines.join("\n").trim() : String(e.text ?? "").trim(),
+          bullets: kind === "gedanke" ? bulletLines : [],
+          topicId: e.topic || null,
+          due: e.due || null,
+          urgent: !!e.prio,
+          done: !!e.done,
+          doneAt: e.doneAt ?? null,
+          subtasks: (e.subs ?? []).map((s) => ({ id: s.id ?? uid(), text: String(s.t ?? ""), done: !!s.d })),
+          assignee: e.assignee || null,
+          pinned: !!e.pinned,
+          archived: !!e.archived,
+          archivedAt: e.archivedAt ?? null,
+          original: e.raw ?? "",
+          createdAt: e.created ?? now,
+          updatedAt: e.updated ?? e.created ?? now,
+          order: typeof e.ord === "number" ? e.ord : i,
+        },
+        i,
+      );
+    });
+  // Entries pointing at a topic that is not in the file land in "Unsortiert".
+  const topicIds = new Set(topics.map((t) => t.id));
+  for (const e of entries) if (e.topicId && !topicIds.has(e.topicId)) e.topicId = null;
+  for (const t of topics) if (t.parentId && !topicIds.has(t.parentId)) t.parentId = null;
   return { ...emptyData(), topics, entries, assignees: [...codes] };
 }

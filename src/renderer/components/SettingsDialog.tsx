@@ -1,8 +1,9 @@
 import { Component, useEffect, useState, type ComponentType, type ReactNode } from "react";
-import { BarChart3Icon, BotIcon, ChevronRightIcon, DownloadIcon, InfoIcon, LogInIcon, SearchIcon, Settings2Icon, XIcon } from "lucide-react";
+import { BarChart3Icon, BotIcon, ChevronRightIcon, DownloadIcon, InfoIcon, BellIcon, LogInIcon, MicIcon, PaletteIcon, SearchIcon, Settings2Icon, XIcon } from "lucide-react";
 import type { ProviderId, ProviderSettings, ProviderStatus } from "../../shared/api";
 import { cn } from "../lib/cn";
-import { installCli, PROVIDER_LABEL, refreshStatus, refreshUsage, useProviders } from "../lib/providers";
+import { installCli, PROVIDER_IDS, providerLabel, refreshLocalModels, refreshStatus, refreshUsage, useLocalModels, useProviders } from "../lib/providers";
+import { localModelList } from "./providers/modelPreferences";
 import { flushSave, loadFromDisk, showToast, updateSettings, useStore } from "../lib/store";
 import { setView, useView, type ViewState } from "../lib/view";
 import { AppModal } from "./db/AppModal";
@@ -19,13 +20,19 @@ import { SimpleSelect } from "./SimpleSelect";
 import { updateLabel } from "./SidebarFooter";
 import { UsageSettingsPage } from "./usage";
 import { ProvidersSettingsPage } from "./providers";
+import { ThemeLibrary } from "./settings/ThemeSettings";
+import { DictationSettingsPage } from "./DictationSettings";
+import { NotificationSettingsPage } from "./NotificationSettings";
 
 type Tab = Exclude<ViewState["settingsOpen"], false>;
 
 const NAV: { id: Tab; label: string; icon: ComponentType<{ className?: string }> }[] = [
   { id: "general", label: "Allgemein", icon: Settings2Icon },
+  { id: "appearance", label: "Darstellung", icon: PaletteIcon },
   { id: "providers", label: "Provider", icon: BotIcon },
   { id: "usage", label: "Nutzung", icon: BarChart3Icon },
+  { id: "dictation", label: "Diktieren", icon: MicIcon },
+  { id: "notifications", label: "Benachrichtigungen", icon: BellIcon },
   { id: "updates", label: "Über & Updates", icon: InfoIcon },
 ];
 
@@ -71,9 +78,9 @@ export function SettingsDialog() {
   return (
     <AppModal open={!!open} onClose={close} label="Einstellungen">
       <div className="relative flex min-h-0 flex-1">
-        <nav className="flex w-60 shrink-0 flex-col border-e bg-sidebar text-sidebar-foreground">
+        <nav className="flex w-60 shrink-0 flex-col border-e bg-sidebar text-sidebar-foreground max-[759px]:w-12">
           <div className="flex flex-col gap-2 p-2">
-            <div className="flex h-8 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground">
+            <div className="flex h-8 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground max-[759px]:hidden">
               <SearchIcon className="size-4 shrink-0 text-sidebar-muted-foreground/80" />
               <input
                 value={query}
@@ -93,10 +100,11 @@ export function SettingsDialog() {
                   <button
                     data-active={tab === n.id}
                     onClick={() => setView({ settingsOpen: n.id })}
-                    className="flex h-8 w-full cursor-pointer items-center gap-(--sidebar-control-gap) overflow-hidden rounded-(--control-radius) px-(--sidebar-row-content-inset) py-1.5 text-left text-sm font-medium text-sidebar-muted-foreground/80 outline-hidden hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[active=true]:bg-sidebar-row-selected data-[active=true]:text-sidebar-foreground"
+                    title={n.label}
+                    className="flex h-8 w-full cursor-pointer items-center gap-(--sidebar-control-gap) overflow-hidden rounded-(--control-radius) px-(--sidebar-row-content-inset) py-1.5 text-left text-sm font-medium text-sidebar-muted-foreground/80 outline-hidden hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[active=true]:bg-sidebar-row-selected data-[active=true]:text-sidebar-foreground max-[759px]:justify-center max-[759px]:px-0"
                   >
                     <n.icon className="size-4 h-5 shrink-0 text-(--sidebar-icon-color)" />
-                    <span className="truncate">{n.label}</span>
+                    <span className="truncate max-[759px]:sr-only">{n.label}</span>
                   </button>
                 </li>
               ))}
@@ -119,9 +127,12 @@ export function SettingsDialog() {
           <div className="flex min-h-0 flex-1 flex-col">
             <ErrorBoundary resetKey={tab}>
               {tab === "general" && <GeneralSettings />}
+              {tab === "appearance" && <AppearanceSettings />}
               {tab === "providers" && <ProvidersSettingsPage />}
               {tab === "usage" && <UsageSettingsPage />}
+              {tab === "dictation" && <DictationSettingsPage />}
               {tab === "updates" && <UpdateSettings />}
+              {tab === "notifications" && <NotificationSettingsPage />}
             </ErrorBoundary>
           </div>
         </div>
@@ -135,15 +146,17 @@ export function SettingsDialog() {
 const MODEL_OPTIONS: Record<ProviderId, { value: string; label: string; quick: string; full: string }[]> = {
   claude: [
     { value: "auto", label: "Automatisch (empfohlen)", quick: "haiku", full: "sonnet" },
-    { value: "haiku", label: "Haiku · schnell", quick: "haiku", full: "haiku" },
-    { value: "sonnet", label: "Sonnet · ausgewogen", quick: "sonnet", full: "sonnet" },
-    { value: "opus", label: "Opus · gründlich", quick: "opus", full: "opus" },
+    { value: "haiku", label: "Haiku (schnell)", quick: "haiku", full: "haiku" },
+    { value: "sonnet", label: "Sonnet (ausgewogen)", quick: "sonnet", full: "sonnet" },
+    { value: "opus", label: "Opus (gründlich)", quick: "opus", full: "opus" },
   ],
   codex: [
     { value: "auto", label: "Automatisch (empfohlen)", quick: "", full: "" },
-    { value: "gpt-5.4-mini", label: "GPT-5.4 mini · schnell", quick: "gpt-5.4-mini", full: "gpt-5.4-mini" },
-    { value: "gpt-5.5", label: "GPT-5.5 · gründlich", quick: "gpt-5.5", full: "gpt-5.5" },
+    { value: "gpt-5.4-mini", label: "GPT-5.4 mini (schnell)", quick: "gpt-5.4-mini", full: "gpt-5.4-mini" },
+    { value: "gpt-5.5", label: "GPT-5.5 (gründlich)", quick: "gpt-5.5", full: "gpt-5.5" },
   ],
+  // The local model's options come from the server (GET /models), see GeneralSettings.
+  local: [],
 };
 
 function currentModelChoice(id: ProviderId, ps: ProviderSettings): string {
@@ -155,9 +168,19 @@ function GeneralSettings() {
   const s = useStore((st) => st.settings)!;
   const active = s.activeProvider;
   const ps = s.providers[active];
-  const choice = currentModelChoice(active, ps);
-  const options = MODEL_OPTIONS[active].map((o) => ({ value: o.value, label: o.label }));
-  if (choice === "custom") options.push({ value: "custom", label: `Eigenes Modell (${ps.modelDefault || ps.modelQuick})` });
+  const localModels = useLocalModels();
+  useEffect(() => {
+    if (active === "local") void refreshLocalModels();
+  }, [active]);
+  const isLocal = active === "local";
+  const choice = isLocal ? s.providers.local.model : currentModelChoice(active, ps);
+  const options = isLocal
+    ? [
+        { value: "", label: "Automatisch (erstes Modell)" },
+        ...localModelList(localModels.list, s.providers.local.model).map((m) => ({ value: m.value, label: m.name })),
+      ]
+    : MODEL_OPTIONS[active].map((o) => ({ value: o.value, label: o.label }));
+  if (!isLocal && choice === "custom") options.push({ value: "custom", label: `Eigenes Modell (${ps.modelDefault || ps.modelQuick})` });
 
   async function changeFolder() {
     const dir = await window.mindpalace.storage.pickFolder();
@@ -179,11 +202,12 @@ function GeneralSettings() {
               className="w-full sm:w-48"
               value={active}
               onChange={(v) => void updateSettings({ activeProvider: v })}
-              options={(["claude", "codex"] as ProviderId[]).map((id) => ({
+              options={PROVIDER_IDS.map((id) => ({
                 value: id,
                 label: (
-                  <span className="inline-flex items-center gap-2">
-                    <ProviderIcon id={id} size={14} className={id === "codex" ? "text-foreground/80" : undefined} /> {PROVIDER_LABEL[id]}
+                  <span className="inline-flex min-w-0 items-center gap-2">
+                    <ProviderIcon id={id} size={14} className={id === "claude" ? undefined : "text-foreground/80"} />
+                    <span className="truncate">{providerLabel(id, s)}</span>
                   </span>
                 ),
               }))}
@@ -192,12 +216,20 @@ function GeneralSettings() {
         />
         <SettingsRow
           title="Modell"
-          description="„Automatisch“ nimmt ein schnelles Modell fürs Ausformulieren und ein stärkeres fürs Zusammenfassen."
+          description={
+            isLocal
+              ? `Die Modelle meldet der Server unter ${s.providers.local.baseUrl || "der Server-URL"}.`
+              : "„Automatisch“ nimmt ein schnelles Modell fürs Ausformulieren und ein stärkeres fürs Zusammenfassen."
+          }
           control={
             <SimpleSelect
               className="w-full sm:w-48"
               value={choice}
               onChange={(v) => {
+                if (isLocal) {
+                  void updateSettings({ providers: { ...s.providers, local: { ...s.providers.local, model: v } } });
+                  return;
+                }
                 const o = MODEL_OPTIONS[active].find((x) => x.value === v);
                 if (o) void updateSettings({ providers: { ...s.providers, [active]: { ...ps, modelQuick: o.quick, modelDefault: o.full } } });
               }}
@@ -228,22 +260,18 @@ function GeneralSettings() {
           control={<Switch checked={s.markdownMirror} onCheckedChange={(v) => void updateSettings({ markdownMirror: !!v })} aria-label="Markdown-Kopie" />}
         />
       </SettingsSection>
-      <SettingsSection title="Darstellung">
-        <SettingsRow
-          title="Design"
-          control={
-            <SimpleSelect
-              className="w-full sm:w-48"
-              value={s.theme}
-              onChange={(v) => void updateSettings({ theme: v })}
-              options={[
-                { value: "system", label: "System" },
-                { value: "light", label: "Hell" },
-                { value: "dark", label: "Dunkel" },
-              ]}
-            />
-          }
-        />
+    </SettingsPageContainer>
+  );
+}
+
+/* ---------------- Darstellung ---------------- */
+
+function AppearanceSettings() {
+  const s = useStore((st) => st.settings)!;
+  return (
+    <SettingsPageContainer>
+      <SettingsSection id="appearance" title="Darstellung" variant="plain" hideTitle>
+        <ThemeLibrary settings={s} />
       </SettingsSection>
     </SettingsPageContainer>
   );
