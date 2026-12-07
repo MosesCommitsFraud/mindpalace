@@ -1,0 +1,128 @@
+//! `settings.json` in %APPDATA%\Mindpalace (the Electron app's userData), shared with the Electron version.
+//! Typed access to the fields the Rust app uses so far; the whole document is kept as JSON so nothing is lost.
+
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone)]
+pub struct Settings {
+    raw: Value,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThemeMode {
+    Light,
+    Dark,
+    System,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ProviderSettings {
+    pub enabled: bool,
+    pub binary_path: String,
+    pub model_quick: String,
+    pub model_default: String,
+    pub effort_quick: String,
+    pub effort_default: String,
+}
+
+/// %APPDATA%\Mindpalace – same folder as the Electron app.
+pub fn user_data_dir() -> PathBuf {
+    dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("Mindpalace")
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            raw: json!({
+                "dataDir": null,
+                "theme": "system",
+                "activeProvider": "claude",
+                "providers": {
+                    "claude": { "enabled": true, "binaryPath": "", "modelQuick": "haiku", "modelDefault": "sonnet", "effortQuick": "", "effortDefault": "" },
+                    "codex": { "enabled": true, "binaryPath": "", "modelQuick": "", "modelDefault": "", "effortQuick": "low", "effortDefault": "medium" }
+                }
+            }),
+        }
+    }
+}
+
+impl Settings {
+    pub fn load() -> Self {
+        Self::load_from(&user_data_dir().join("settings.json"))
+    }
+
+    pub fn load_from(file: &Path) -> Self {
+        let mut s = Self::default();
+        if let Ok(text) = std::fs::read_to_string(file)
+            && let Ok(v) = serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}'))
+        {
+            merge(&mut s.raw, v);
+        }
+        s
+    }
+
+    fn str(&self, ptr: &str) -> &str {
+        self.raw.pointer(ptr).and_then(Value::as_str).unwrap_or("")
+    }
+
+    pub fn data_dir(&self) -> Option<PathBuf> {
+        let d = self.str("/dataDir");
+        (!d.is_empty()).then(|| PathBuf::from(d))
+    }
+
+    pub fn theme(&self) -> ThemeMode {
+        match self.str("/theme") {
+            "light" => ThemeMode::Light,
+            "dark" => ThemeMode::Dark,
+            _ => ThemeMode::System,
+        }
+    }
+
+    pub fn active_provider(&self) -> &str {
+        self.str("/activeProvider")
+    }
+
+    pub fn provider(&self, id: &str) -> ProviderSettings {
+        let p = |k: &str| self.str(&format!("/providers/{id}/{k}")).to_string();
+        ProviderSettings {
+            enabled: self.raw.pointer(&format!("/providers/{id}/enabled")).and_then(Value::as_bool).unwrap_or(true),
+            binary_path: p("binaryPath"),
+            model_quick: p("modelQuick"),
+            model_default: p("modelDefault"),
+            effort_quick: p("effortQuick"),
+            effort_default: p("effortDefault"),
+        }
+    }
+}
+
+/// Deep merge: objects merge key by key, everything else replaces.
+fn merge(base: &mut Value, patch: Value) {
+    match (base, patch) {
+        (Value::Object(b), Value::Object(p)) => {
+            for (k, v) in p {
+                merge(b.entry(k).or_insert(Value::Null), v);
+            }
+        }
+        (b, p) => *b = p,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stored_values_override_defaults() {
+        let dir = std::env::temp_dir().join(format!("mp-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("settings.json");
+        std::fs::write(&f, r#"{"dataDir":"C:\\Daten","theme":"dark","providers":{"claude":{"modelQuick":"opus"}}}"#).unwrap();
+        let s = Settings::load_from(&f);
+        assert_eq!(s.data_dir(), Some(PathBuf::from("C:\\Daten")));
+        assert_eq!(s.theme(), ThemeMode::Dark);
+        assert_eq!(s.provider("claude").model_quick, "opus");
+        assert_eq!(s.provider("claude").model_default, "sonnet");
+        std::fs::remove_dir_all(dir).ok();
+    }
+}

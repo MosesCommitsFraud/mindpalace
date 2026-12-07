@@ -1,0 +1,15 @@
+[package]
+name = "mindpalace"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "mindpalace"
+path = "src/main.rs"
+
+[dependencies]
+mindpalace-core = { path = "../core" }
+gpui-kit = "0.13.0"
+serde_json.workspace = true
+anyhow.workspace = true

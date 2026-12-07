@@ -1,0 +1,254 @@
+//! Prompts and JSON schemas for the AI tasks (port of src/renderer/lib/ai.ts).
+//! Schemas are "strict" compatible (Codex/OpenAI): every property required, no additional props, no nulls.
+
+use crate::model::{Entry, MindpalaceData};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+
+pub fn formulate_schema() -> Value {
+    let s = json!({ "type": "string" });
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["entries"],
+        "properties": {
+            "entries": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["kind", "title", "body", "bullets", "topicPath", "due", "urgent", "subtasks", "assignee", "recurrence"],
+                    "properties": {
+                        "recurrence": s,
+                        "kind": { "type": "string", "enum": ["gedanke", "aufgabe"] },
+                        "title": s,
+                        "body": s,
+                        "bullets": { "type": "array", "items": s },
+                        "topicPath": s,
+                        "due": s,
+                        "urgent": { "type": "boolean" },
+                        "subtasks": { "type": "array", "items": s },
+                        "assignee": s,
+                    }
+                }
+            }
+        }
+    })
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FormulatedEntry {
+    pub kind: String,
+    pub title: String,
+    pub body: String,
+    #[serde(default)]
+    pub bullets: Vec<String>,
+    #[serde(default)]
+    pub topic_path: String,
+    #[serde(default)]
+    pub due: String,
+    #[serde(default)]
+    pub urgent: bool,
+    #[serde(default)]
+    pub subtasks: Vec<String>,
+    #[serde(default)]
+    pub assignee: String,
+    #[serde(default)]
+    pub recurrence: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Formulated {
+    pub entries: Vec<FormulatedEntry>,
+}
+
+const STYLE_RULES: &str = "Formulierungsregeln:
+- Sprache: Deutsch, sachlich, knapp.
+- Aufgaben werden IMMER allgemein formuliert: kein „ich“, „wir“, „du“, „mein“, „unser“. Titel und Unteraufgaben im Infinitiv (z. B. „Angebot an Müller schicken“). Beschreibung in 1–2 neutralen Sätzen (z. B. „Das Angebot muss bis Freitag raus.“).
+- Gedanken ebenfalls sachlich und möglichst ohne Ich-Form.
+- Hänge NIE den Themennamen oder ein Kürzel in Klammern an Titel oder Text an (also nicht „… (MS2)“).
+- Keine Rückfragen und keine Platzhalter wie „noch unklar“ – formuliere das Bestmögliche aus dem, was da ist.
+- Erfinde keine Fakten, Namen oder Zahlen.";
+
+const RECURRENCE_RULE: &str = "- recurrence: Nur bei Aufgaben, die sich wiederholen. „täglich“/„jeden Tag“ → daily, „werktags“/„jeden Werktag“ → weekdays, „wöchentlich“/„jeden Montag“/„jede Woche“ → weekly, „alle zwei Wochen“ → weekly:2, „monatlich“/„jeden Monat“/„jeden 1.“ → monthly, „alle drei Monate“/„quartalsweise“ → monthly:3. Setze due dann auf das nächste Vorkommen (bei „jeden Montag“ der nächste Montag). Sonst leerer String.";
+
+fn is_open_task(e: &Entry) -> bool {
+    e.is_task() && !e.done && !e.archived
+}
+
+fn truncate(s: &str, n: usize) -> String {
+    if s.chars().count() > n { format!("{}…", s.chars().take(n).collect::<String>()) } else { s.to_string() }
+}
+
+/// "LK = Lena Krüger, auch „Leni“" – how the AI learns who is behind a code.
+fn person_label(data: &MindpalaceData, code: &str) -> String {
+    let Some(info) = data.assignee_info.get(code) else { return code.to_string() };
+    let mut s = code.to_string();
+    if !info.name.is_empty() {
+        s.push_str(&format!(" = {}", info.name));
+    }
+    if !info.aliases.is_empty() {
+        let a: Vec<String> = info.aliases.iter().map(|a| format!("„{a}“")).collect();
+        s.push_str(&format!("{}auch {}", if info.name.is_empty() { " = " } else { ", " }, a.join(", ")));
+    }
+    s
+}
+
+fn topic_archived(data: &MindpalaceData, id: &str) -> bool {
+    let mut cur = data.topic(id);
+    let mut guard = 0;
+    while let Some(t) = cur {
+        if t.archived {
+            return true;
+        }
+        cur = t.parent_id.as_deref().and_then(|p| data.topic(p));
+        guard += 1;
+        if guard > 64 {
+            break;
+        }
+    }
+    false
+}
+
+pub fn build_formulate_prompt(note: &str, data: &MindpalaceData, topic_id: Option<&str>) -> String {
+    let live: Vec<_> = data.topics.iter().filter(|t| !topic_archived(data, &t.id)).collect();
+    let live_ids: HashSet<&str> = live.iter().map(|t| t.id.as_str()).collect();
+
+    let mut by_recent: Vec<&Entry> = data.entries.iter().collect();
+    by_recent.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    let mut recent: HashMap<&str, Vec<String>> = HashMap::new();
+    for e in by_recent {
+        let Some(t) = e.topic_id.as_deref() else { continue };
+        if e.archived || !live_ids.contains(t) {
+            continue;
+        }
+        let list = recent.entry(t).or_default();
+        if list.len() < 3 {
+            list.push(truncate(&e.title, 50));
+        }
+    }
+    let mut topics: Vec<String> = live
+        .iter()
+        .map(|t| {
+            let path = data.topic_path(&t.id);
+            match recent.get(t.id.as_str()) {
+                Some(h) if !h.is_empty() => format!("{path} ({})", h.join("; ")),
+                _ => path,
+            }
+        })
+        .collect();
+    topics.sort_by_key(|t| t.to_lowercase());
+    topics.truncate(250);
+
+    let people: Vec<String> = data
+        .assignees
+        .iter()
+        .map(|code| {
+            let mut count: HashMap<&str, usize> = HashMap::new();
+            for e in &data.entries {
+                if e.assignee.as_deref() == Some(code.as_str())
+                    && let Some(t) = e.topic_id.as_deref()
+                    && live_ids.contains(t)
+                    && is_open_task(e)
+                {
+                    *count.entry(t).or_default() += 1;
+                }
+            }
+            for t in &live {
+                if t.default_assignee.as_deref() == Some(code.as_str()) {
+                    *count.entry(t.id.as_str()).or_default() += 100;
+                }
+            }
+            let mut where_: Vec<(&str, usize)> = count.into_iter().collect();
+            where_.sort_by(|a, b| b.1.cmp(&a.1));
+            let where_: Vec<String> = where_.iter().take(4).map(|(id, _)| data.topic_path(id)).collect();
+            let label = person_label(data, code);
+            if where_.is_empty() { label } else { format!("{label} (arbeitet in: {})", where_.join("; ")) }
+        })
+        .collect();
+
+    let mut context = String::new();
+    if let Some(tid) = topic_id {
+        let ids = data.subtree_ids(tid);
+        let open: Vec<String> = data
+            .entries
+            .iter()
+            .filter(|e| e.topic_id.as_ref().is_some_and(|t| ids.contains(t)) && is_open_task(e))
+            .take(30)
+            .map(|e| match &e.assignee {
+                Some(a) => format!("- {} [{a}]", e.title),
+                None => format!("- {}", e.title),
+            })
+            .collect();
+        let name = data.topic(tid).map(|t| t.name.as_str()).unwrap_or("");
+        context = format!(
+            "\nDie Notiz wird im Thema „{}“ geschrieben. Beziehe knappe Notizen wie „dringend erledigen“ auf dieses Thema selbst (z. B. Aufgabe „{name} dringend fertigstellen“). Verwende dieses Thema als topicPath, außer die Notiz gehört eindeutig woandershin.\nOffene Aufgaben in diesem Thema:\n{}\n",
+            data.topic_path(tid),
+            if open.is_empty() { "- (keine)".to_string() } else { open.join("\n") }
+        );
+    }
+
+    let list = |v: &[String], empty: &str| if v.is_empty() { format!("- {empty}") } else { v.iter().map(|x| format!("- {x}")).collect::<Vec<_>>().join("\n") };
+
+    format!(
+        "Du bist der Assistent einer persönlichen Notiz-App („Mindpalace“). Der Nutzer tippt schnelle Stichworte oder diktiert. Deine Aufgabe: die Notiz ausformulieren und als Einträge strukturieren.
+
+Heute ist {weekday}, der {today}.
+
+Regeln für die Einträge:
+- kind: „aufgabe“, wenn etwas zu tun ist, sonst „gedanke“.
+- Enthält die Notiz mehrere unabhängige Punkte, erzeuge mehrere Einträge. Teilschritte EINER Aufgabe (z. B. „vorher preise mit jana klären“) werden zu subtasks dieser Aufgabe, nicht zu eigenen Einträgen.
+- title: kurz, prägnant (max. ~60 Zeichen).
+- body: Aufgaben 1–2 Sätze. Gedanken: ein Kernsatz; hat der Gedanke mehrere Aspekte, kommen die in bullets (Format „Stichwort: Inhalt“, z. B. „Offen: Rücksprache mit MS“). Einfache Gedanken: bullets leer.
+- topicPath: passendes vorhandenes Thema als vollständiger Pfad mit „ › “ als Trenner. Passt keines, schlage ein neues vor (auch als Unterthema eines vorhandenen, z. B. „Vertrieb › Angebote“). Leer lassen nur, wenn wirklich nichts passt.
+- due: Fälligkeitsdatum als YYYY-MM-DD, wenn ein Termin genannt wird (relative Angaben wie „freitag“, „morgen“, „nächste woche“ in echtes Datum umrechnen; „freitag“ = der nächste kommende Freitag). Sonst leerer String.
+- urgent: true bei „dringend“, „asap“, „sofort“, „heute noch“, „!!“ o. ä. Nur für Aufgaben.
+- assignee: Nur bei Aufgaben. Kürzel des Bearbeiters, wenn die Notiz eine Person aus „Bekannte Personen“ nennt – per Kürzel („@MF“, „MF soll …“, „von MF“) oder per Name („Lena muss noch …“, „Krüger kümmert sich“, „bei Leni nachfragen“). Gib immer das Kürzel aus, GENAU so wie in der Liste, nie den Namen. Sonst leer.
+- Termine, Vorstellungen, Besuche, Präsentationen und Meetings, die jemand vorbereiten oder wahrnehmen muss, sind Aufgaben (z. B. „Produktvorstellung bei Kunde X“).
+- subtasks: nur bei Aufgaben, sonst leer.
+{RECURRENCE_RULE}
+
+{STYLE_RULES}
+
+Abgleich mit vorhandenen Themen und Personen (wichtig):
+- Der Nutzer redet oft einfach frei drauflos (Diktat). Namen kommen dann falsch geschrieben, klein, getrennt oder lautschriftlich an: „Litev“/„Lithef“ kann „LITEF“ sein, „MS 2“/„em es zwei“ ist „MS2“, „Schmidt“ kann „Schmitt“ sein. Ordne solche Wörter dem passenden vorhandenen Thema bzw. der vorhandenen Person zu, wenn die Ähnlichkeit klar ist.
+- Prüfe JEDES Wort, das ein Kunde, Projekt, Produkt, Ort oder Kürzel sein könnte, gegen die Themen (samt Unterthemen und Stichworten) und gegen die Personen. Nennt die Notiz mehrere Themen (z. B. Kunde und Produkt), nimm das spezifischste – das, worum es inhaltlich geht.
+- Ein Kürzel, das als Thema geführt wird, ist kein Bearbeiter – und umgekehrt. Die Listen unten sagen, was was ist.
+- Vorhandenes Thema vor neuem Thema. Ein neues Thema nur, wenn wirklich nichts passt; dann möglichst als Unterthema eines vorhandenen.
+- In Titel und Text die Schreibweise aus den Listen verwenden (also „LITEF“, nicht „Litev“).
+
+Vorhandene Themen (in Klammern: Titel der letzten Einträge darin):
+{topics}
+
+Bekannte Personen (Kürzel = Name, weitere Namen; in Klammern: Themen, in denen sie arbeiten):
+{people}
+{context}
+Notiz des Nutzers:
+\"\"\"
+{note}
+\"\"\"",
+        weekday = crate::time::weekday_today(),
+        today = crate::time::local_date_stamp(),
+        topics = list(&topics, "(noch keine)"),
+        people = list(&people, "(keine)"),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prompt_names_people_and_paths() {
+        let data = MindpalaceData::from_json(
+            r#"{"topics":[{"id":"k","name":"Kunden"},{"id":"l","name":"LITEF","parentId":"k"},{"id":"p","name":"Produkte","parentId":"l"}],
+            "assignees":["LK"],"assigneeInfo":{"LK":{"name":"Lena Krüger","aliases":["Leni"]}}}"#,
+        )
+        .unwrap();
+        let p = build_formulate_prompt("Lena muss das Angebot schicken", &data, None);
+        assert!(p.contains("LK = Lena Krüger, auch „Leni“"), "{p}");
+        assert!(p.contains("- Kunden › LITEF › Produkte"));
+    }
+}
