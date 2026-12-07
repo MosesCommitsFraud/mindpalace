@@ -1,6 +1,6 @@
 //! The main window: sidebar, top bar with breadcrumbs and caption buttons, main view.
 
-use crate::state::{Selection, UiPrefs};
+use crate::state::{Filter, Selection, UiPrefs};
 use crate::theme::ActiveTokens as _;
 use crate::ui::*;
 use gpui_kit::component::input::{InputEvent, TextareaState};
@@ -32,6 +32,11 @@ pub struct Workspace {
     pub logo: Arc<Image>,
     pub composer: Entity<TextareaState>,
     pub formulating: Formulating,
+    pub filter: Filter,
+    /// Assignee filter chip: None = all, Some("__none") = without assignee.
+    pub assignee_filter: Option<String>,
+    /// Entries whose body / subtasks are expanded in the list.
+    pub expanded: std::collections::HashSet<String>,
     _subs: Vec<Subscription>,
 }
 
@@ -61,12 +66,22 @@ impl Workspace {
             logo: Arc::new(Image::from_bytes(ImageFormat::Svg, logo_svg(dark).into_bytes())),
             composer,
             formulating: Formulating::Idle,
+            filter: Filter::All,
+            assignee_filter: None,
+            expanded: Default::default(),
             _subs: vec![sub],
         }
     }
 
     pub fn select(&mut self, sel: Selection, cx: &mut Context<Self>) {
         self.selection = sel;
+        self.assignee_filter = None;
+        cx.notify();
+    }
+
+    pub fn update_ui(&mut self, f: impl FnOnce(&mut UiPrefs), cx: &mut Context<Self>) {
+        f(&mut self.ui);
+        self.ui.save();
         cx.notify();
     }
 

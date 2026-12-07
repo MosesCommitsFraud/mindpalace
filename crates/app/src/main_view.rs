@@ -80,7 +80,6 @@ impl Workspace {
         let base = self.base_entries(&d);
         let st = stats(&base);
         let show_capture = !matches!(self.selection, Selection::Trash | Selection::Archive(_));
-        let entries: Vec<Entry> = base.iter().map(|e| (*e).clone()).collect();
         div()
             .id("main-scroll")
             .flex_1()
@@ -105,7 +104,7 @@ impl Workspace {
                             .when_some(self.load_error.clone(), |d, e| d.child(div().t_sm().text_color(t.destructive_foreground).child(e)))
                             .when(show_capture, |el| el.child(self.capture(cx)))
                             .when(!matches!(self.selection, Selection::Trash), |el| el.child(self.details_card(st, cx)))
-                            .child(div().flex().flex_col().gap_1().children(entries.iter().map(|e| div().t_sm().child(e.title.clone())))),
+                            .when(!matches!(self.selection, Selection::Trash), |el| el.child(self.render_entries(&base, &d, cx))),
                     ),
             )
     }

@@ -1,0 +1,921 @@
+//! Entry list of the main view: toolbar (MainView.tsx Toolbar), folder sections (FolderSection), entry rows
+//! (EntryRow.tsx) and the done section.
+
+use crate::state::{Derived, Filter, Selection, is_open_task};
+use crate::theme::{ActiveTokens as _, Tokens};
+use crate::ui::*;
+use crate::workspace::Workspace;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use mindpalace_core::model::{Entry, MindpalaceData, Topic};
+use mindpalace_core::time;
+
+/// GROUP: rounded-xl card with hairline-divided rows.
+fn group(t: &Tokens) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .rounded_xl()
+        .border_1()
+        .border_color(a(t.border, 0.6))
+        .bg(over(a(t.card, 0.4), t.background))
+        .shadow_xs5()
+}
+
+/// DONE_TONE (Progress.tsx).
+fn done_tone(t: &Tokens) -> Hsla {
+    if t.dark { crate::theme::oklch(78., 0.14, 150.).into() } else { crate::theme::oklch(55., 0.14, 150.).into() }
+}
+
+/// AssigneePill (Assignee.tsx): colored code tag.
+pub fn assignee_pill(code: &str, data: &MindpalaceData, t: &Tokens) -> Div {
+    let (bg, fg) = assignee_tint(code, data, t);
+    div()
+        .flex()
+        .h_5()
+        .flex_shrink_0()
+        .items_center()
+        .rounded_sm()
+        .px_1p5()
+        .text_size(rems(0.6875))
+        .line_height(rems(0.6875))
+        .semibold()
+        .bg(bg)
+        .text_color(fg)
+        .child(code.to_string())
+}
+
+fn assignee_tint(code: &str, data: &MindpalaceData, t: &Tokens) -> (Hsla, Hsla) {
+    use crate::theme::{BLACK, C, WHITE, mix_oklab, oklch};
+    let set = data.assignee_colors.get(code);
+    if let Some(hex) = set.and_then(|v| v.as_str()).and_then(|s| u32::from_str_radix(s.trim_start_matches('#'), 16).ok()) {
+        let c = crate::theme::hex(hex);
+        let bgc: C = Rgba::from(t.background).into_c();
+        return if t.dark {
+            (mix_oklab(c, 0.3, bgc).into(), mix_oklab(c, 0.55, WHITE).into())
+        } else {
+            (mix_oklab(c, 0.18, bgc).into(), mix_oklab(c, 0.72, BLACK).into())
+        };
+    }
+    let hue = match set.and_then(|v| v.as_f64()) {
+        Some(h) => h as f32,
+        None => {
+            let mut h: u32 = 0;
+            for ch in code.encode_utf16() {
+                h = (h * 31 + ch as u32) % 360;
+            }
+            [220., 160., 280., 30., 340., 195., 100., 250.][(h % 8) as usize]
+        }
+    };
+    if t.dark { (oklch(32., 0.07, hue).into(), oklch(86., 0.08, hue).into()) } else { (oklch(94., 0.04, hue).into(), oklch(45., 0.12, hue).into()) }
+}
+
+trait IntoC {
+    fn into_c(self) -> crate::theme::C;
+}
+impl IntoC for Rgba {
+    fn into_c(self) -> crate::theme::C {
+        crate::theme::C { r: self.r, g: self.g, b: self.b, a: self.a }
+    }
+}
+
+/// ProgressCount: slim line (or green check) plus "3/8".
+fn progress_count(done: usize, total: usize, line_w: Rems, t: &Tokens) -> Div {
+    let complete = total > 0 && done >= total;
+    let tone = done_tone(t);
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap_1p5()
+        .t_xs()
+        .text_color(if complete { tone } else { a(t.foreground, 0.7) })
+        .child(if complete {
+            div()
+                .flex()
+                .size_3p5()
+                .flex_shrink_0()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(tone)
+                .child(lucide("check").size_2p5().text_color(t.background))
+                .into_any_element()
+        } else {
+            div()
+                .h_1()
+                .w(line_w)
+                .overflow_hidden()
+                .rounded_full()
+                .bg(a(t.foreground, 0.1))
+                .child(div().h_full().rounded_full().bg(t.primary).w(relative(if total > 0 { done as f32 / total as f32 } else { 0. })))
+                .into_any_element()
+        })
+        .child(div().flex().child(done.to_string()).child(div().text_color(t.muted_foreground).child(format!("/{total}"))))
+}
+
+fn sort_tasks(mut v: Vec<&Entry>) -> Vec<&Entry> {
+    v.sort_by(|a, b| {
+        b.priority.cmp(&a.priority).then_with(|| match (&a.due, &b.due) {
+            (Some(x), Some(y)) => x.cmp(y).then(b.created_at.cmp(&a.created_at)),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => b.created_at.cmp(&a.created_at),
+        })
+    });
+    v
+}
+
+fn sort_thoughts(mut v: Vec<&Entry>) -> Vec<&Entry> {
+    v.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.created_at.cmp(&a.created_at)));
+    v
+}
+
+/// What a folder holds, for its heading.
+struct FolderInfo<'a> {
+    topic: &'a Topic,
+    sub: Vec<&'a Entry>,
+    children: Vec<&'a Topic>,
+    open: bool,
+    thoughts: usize,
+    urgent: bool,
+    done_count: usize,
+    task_count: usize,
+}
+
+impl Workspace {
+    fn list_filter(&self, e: &Entry) -> bool {
+        let f = match self.filter {
+            Filter::All => true,
+            Filter::Thoughts => !e.is_task(),
+            Filter::Open => is_open_task(e),
+            Filter::Done => e.is_task() && e.done,
+        };
+        let a = match self.assignee_filter.as_deref() {
+            None => true,
+            Some("__none") => e.is_task() && e.assignee.is_none(),
+            Some(code) => e.assignee.as_deref() == Some(code),
+        };
+        f && a
+    }
+
+    fn folder_info<'a>(&'a self, c: &'a Topic, entries: &[&'a Entry], all: &[&'a Entry], d: &Derived, filter_active: bool) -> Option<FolderInfo<'a>> {
+        let ids = self.data.subtree_ids(&c.id);
+        let inside = |e: &&Entry| e.topic_id.as_ref().is_some_and(|t| ids.contains(t));
+        let sub: Vec<&Entry> = entries.iter().copied().filter(inside).collect();
+        if filter_active && sub.is_empty() {
+            return None;
+        }
+        let tasks_all: Vec<&Entry> = all.iter().copied().filter(inside).filter(|e| e.is_task() && !e.archived).collect();
+        Some(FolderInfo {
+            topic: c,
+            children: self.data.topics.iter().filter(|x| x.parent_id.as_deref() == Some(c.id.as_str()) && !d.archived_topics.contains(&x.id)).collect(),
+            open: self.ui.group_open.contains(&c.id),
+            thoughts: sub.iter().filter(|e| !e.is_task()).count(),
+            urgent: sub.iter().any(|e| is_open_task(e) && (e.urgent || e.priority == 4)),
+            done_count: tasks_all.iter().filter(|e| e.done).count(),
+            task_count: tasks_all.len(),
+            sub,
+        })
+    }
+
+    pub fn render_entries(&self, base: &[&Entry], d: &Derived, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        div().flex().flex_col().gap_2p5().child(self.toolbar(base, cx)).child(self.entry_list(base, d, cx))
+    }
+
+    fn toolbar(&self, base: &[&Entry], cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = cx.tokens().clone();
+        let any_open = !self.ui.group_open.is_empty() || !self.expanded.is_empty();
+        let show_assignees = !self.data.assignees.is_empty() && base.iter().any(|e| e.is_task());
+        let open_count = |code: Option<&str>| {
+            base.iter()
+                .filter(|e| is_open_task(e) && match code {
+                    Some("__none") => e.assignee.is_none(),
+                    Some(c) => e.assignee.as_deref() == Some(c),
+                    None => true,
+                })
+                .count()
+        };
+        let segment = |id: &'static str, label: &'static str, f: Filter, cx: &mut Context<Self>| {
+            let tk = cx.tokens().clone();
+            let on = self.filter == f;
+            let hover_bg = a(tk.background, 0.55);
+            let fg = tk.foreground;
+            div()
+                .id(id)
+                .flex()
+                .h_6()
+                .items_center()
+                .justify_center()
+                .px(r(0.625) - px(1.))
+                .rounded_md()
+                .border_1()
+                .border_color(transparent_black())
+                .cursor_pointer()
+                .t_sm()
+                .medium()
+                .map(|d| {
+                    if on {
+                        d.bg(tk.background).text_color(tk.foreground).shadow(vec![BoxShadow {
+                            color: hsla(0., 0., 0., 0.1),
+                            offset: point(px(0.), px(1.)),
+                            blur_radius: px(2.),
+                            spread_radius: px(0.),
+                            inset: false,
+                        }])
+                    } else {
+                        d.text_color(tk.muted_foreground).hover(move |s| s.bg(hover_bg).text_color(fg))
+                    }
+                })
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.filter = f;
+                    cx.notify();
+                }))
+        };
+        let chip = |id: SharedString, code: Option<&str>, label: &str, n: Option<usize>, cx: &mut Context<Self>| {
+            let tk = cx.tokens().clone();
+            let on = self.assignee_filter.as_deref() == code;
+            let code_owned = code.map(str::to_owned);
+            button(id, if on { BtnVariant::Secondary } else { BtnVariant::GhostMuted }, BtnSize::Xs, cx)
+                .when(on, |b| b.border_color(tk.border))
+                .map(|b| match code {
+                    Some(c) if c != "__none" => b.child(assignee_pill(c, &self.data, &tk).ml(px(-4.)).h(rems(1.125)).px_1()),
+                    _ => b.child(label.to_string()),
+                })
+                .when_some(n, |b, n| b.child(div().opacity(0.6).child(n.to_string())))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.assignee_filter = if on && code_owned.is_some() { None } else { code_owned.clone() };
+                    cx.notify();
+                }))
+        };
+        let mut chips: Vec<AnyElement> = vec![chip("af-all".into(), None, "Alle", None, cx).into_any_element()];
+        for code in self.data.assignees.clone() {
+            let n = open_count(Some(&code));
+            chips.push(chip(SharedString::from(format!("af-{code}")), Some(&code), &code, Some(n), cx).into_any_element());
+        }
+        let none_n = open_count(Some("__none"));
+        chips.push(chip("af-none".into(), Some("__none"), "Ohne", Some(none_n), cx).into_any_element());
+
+        div()
+            .mx(px(-4.25))
+            .flex()
+            .flex_col()
+            .gap_2()
+            .px_1()
+            .py_1p5()
+            .child(
+                div()
+                    .flex()
+                    .min_w_0()
+                    .items_center()
+                    .gap_1p5()
+                    .child(div().flex_shrink_0().t_base().semibold().text_color(t.foreground).child("Einträge"))
+                    .child(
+                        button("toggle-all", BtnVariant::GhostMuted, BtnSize::Xs, cx)
+                            .child(lucide(if any_open { "chevrons-down-up" } else { "chevrons-up-down" }).size_3p5())
+                            .child(if any_open { "Alle zuklappen" } else { "Alle aufklappen" })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if any_open {
+                                    this.expanded.clear();
+                                    this.update_ui(|u| u.group_open.clear(), cx);
+                                } else {
+                                    let ids: Vec<String> = this.data.topics.iter().filter(|t| !t.archived).map(|t| t.id.clone()).collect();
+                                    this.update_ui(|u| u.group_open.extend(ids), cx);
+                                }
+                            })),
+                    )
+                    .child(
+                        div()
+                            .ml_auto()
+                            .flex()
+                            .min_w_0()
+                            .items_center()
+                            .gap_1()
+                            .child(button("sort", BtnVariant::GhostMuted, BtnSize::Xs, cx).child(lucide("arrow-up-down").size_3p5()).child("Fälligkeit"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap_0p5()
+                                    .rounded_lg()
+                                    .bg(over(a(t.input, 0.4), t.background))
+                                    .p_0p5()
+                                    .child(segment("f-all", "Alle", Filter::All, cx))
+                                    .child(segment("f-thoughts", "Gedanken", Filter::Thoughts, cx))
+                                    .child(segment("f-open", "Offen", Filter::Open, cx))
+                                    .child(segment("f-done", "Erledigt", Filter::Done, cx)),
+                            ),
+                    ),
+            )
+            .when(show_assignees, |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .min_w_0()
+                        .items_center()
+                        .gap_1()
+                        .child(div().mr_1().t_xs().text_color(t.muted_foreground).child("Bearbeiter"))
+                        .children(chips),
+                )
+            })
+    }
+
+    fn entry_list(&self, base: &[&Entry], d: &Derived, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = cx.tokens().clone();
+        let filter_active = self.filter != Filter::All || self.assignee_filter.is_some();
+        let list: Vec<&Entry> = base.iter().copied().filter(|e| self.list_filter(e)).collect();
+        let open: Vec<&Entry> = list.iter().copied().filter(|e| !(e.is_task() && e.done)).collect();
+        let done: Vec<&Entry> = list.iter().copied().filter(|e| e.is_task() && e.done).collect();
+
+        if base.is_empty() {
+            return div()
+                .child(
+                    group(&t)
+                        .items_center()
+                        .gap_1()
+                        .px_6()
+                        .py_12()
+                        .child(div().t_sm().medium().child(if matches!(self.selection, Selection::Archive(_)) { "Archiv ist leer" } else { "Noch nichts erfasst" }))
+                        .child(div().t_xs().text_color(t.muted_foreground).child("Schreib eine Notiz. Die KI formuliert sie aus und sortiert sie ein.")),
+                )
+                .into_any_element();
+        }
+
+        // Archive / unsorted: one card per folder under a path label.
+        if matches!(self.selection, Selection::Archive(_) | Selection::Unsorted) {
+            let mut groups: Vec<(String, Vec<&Entry>)> = vec![];
+            let show_done = self.filter == Filter::Done || matches!(self.selection, Selection::Archive(_));
+            for e in open.iter().chain(if show_done { done.iter() } else { [].iter() }) {
+                let k = e.topic_id.clone().unwrap_or_default();
+                match groups.iter_mut().find(|(g, _)| *g == k) {
+                    Some((_, v)) => v.push(e),
+                    None => groups.push((k, vec![e])),
+                }
+            }
+            let label = |k: &str| if k.is_empty() { "Unsortiert".to_string() } else { self.data.topic_path(k) };
+            groups.sort_by_key(|(k, _)| label(k).to_lowercase());
+            let mut col = div().flex().flex_col().gap_4();
+            for (k, items) in &groups {
+                col = col.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1p5()
+                        .child(section_label(&t).child(lucide("folder").size_3p5()).child(label(k)))
+                        .child(group(&t).child(self.entry_section(items, (!k.is_empty()).then_some(k.as_str()), cx))),
+                );
+            }
+            if !matches!(self.selection, Selection::Archive(_)) && self.filter != Filter::Done {
+                col = col.when_some(self.done_section(&done, None, cx), |c, s| c.child(s));
+            }
+            return col.into_any_element();
+        }
+
+        let root_id = self.selected_topic().map(str::to_owned);
+        let folders: Vec<&Topic> =
+            self.data.topics.iter().filter(|c| c.parent_id == root_id && !d.archived_topics.contains(&c.id)).collect();
+        let mut folders = folders;
+        folders.sort_by_key(|t| t.name.to_lowercase());
+        let direct: Vec<&Entry> = open.iter().copied().filter(|e| e.topic_id == root_id).collect();
+        let infos: Vec<FolderInfo> = folders.iter().filter_map(|c| self.folder_info(c, &open, &list, d, filter_active)).collect();
+        let has_rows = !direct.is_empty() || !infos.is_empty();
+
+        let mut col = div().flex().flex_col().gap_4();
+        if has_rows {
+            if !direct.is_empty() {
+                col = col.child(group(&t).child(self.entry_section(&direct, root_id.as_deref(), cx)));
+            }
+            for f in &infos {
+                col = col.child(self.folder_section(f, &open, &list, d, filter_active, cx));
+            }
+        } else {
+            let (head, sub) = if filter_active {
+                ("Nichts passt zum Filter", "Filter zurücksetzen, um alle Einträge zu sehen.")
+            } else if !done.is_empty() {
+                ("Alles erledigt", "Hier ist nichts mehr offen.")
+            } else {
+                ("Noch nichts erfasst", "Schreib eine Notiz. Die KI formuliert sie aus und sortiert sie ein.")
+            };
+            col = col.child(
+                group(&t)
+                    .items_center()
+                    .gap_1()
+                    .px_6()
+                    .py_10()
+                    .child(div().t_sm().medium().child(head))
+                    .child(div().t_xs().text_color(t.muted_foreground).child(sub)),
+            );
+        }
+        if self.filter != Filter::Done {
+            col = col.when_some(self.done_section(&done, root_id.as_deref(), cx), |c, s| c.child(s));
+        } else if !done.is_empty() {
+            col = col.child(group(&t).child(self.entry_section(&done, root_id.as_deref(), cx)));
+        }
+        col.into_any_element()
+    }
+
+    fn folder_section(&self, f: &FolderInfo, entries: &[&Entry], all: &[&Entry], d: &Derived, filter_active: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = cx.tokens().clone();
+        let topic = f.topic;
+        let hue = topic_hue(Derived::root_of(&self.data, &topic.id));
+        let (tb, tbg, tfg) = tile_tint(hue, &t);
+        let toggle_id = topic.id.clone();
+        let open_topic_id = topic.id.clone();
+
+        // Chip rows down to the picked subfolder.
+        let picked = self.ui.folder_pick.get(&topic.id).cloned();
+        let mut chain: Vec<String> = vec![];
+        if let Some(p) = &picked {
+            let mut path = vec![];
+            let mut cur = self.data.topic(p);
+            while let Some(x) = cur {
+                path.push(x.id.clone());
+                cur = x.parent_id.as_deref().and_then(|q| self.data.topic(q));
+            }
+            path.reverse();
+            if let Some(at) = path.iter().position(|x| *x == topic.id) {
+                chain = path[at + 1..].to_vec();
+            }
+        }
+        let focus_id = chain.last().cloned().unwrap_or_else(|| topic.id.clone());
+        let focus_sub: Vec<&Entry> = if focus_id == topic.id {
+            f.sub.clone()
+        } else {
+            self.data.topic(&focus_id).and_then(|c| self.folder_info(c, entries, all, d, filter_active)).map(|x| x.sub).unwrap_or_else(|| f.sub.clone())
+        };
+
+        let heading = div()
+            .id(SharedString::from(format!("folder-{}", topic.id)))
+            .mx(px(-4.25))
+            .flex()
+            .h_9()
+            .cursor_pointer()
+            .items_center()
+            .gap_2()
+            .rounded_lg()
+            .px_1()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let id = toggle_id.clone();
+                this.update_ui(|u| {
+                    if !u.group_open.remove(&id) {
+                        u.group_open.insert(id);
+                    }
+                }, cx)
+            }))
+            .child(
+                div()
+                    .flex()
+                    .size_6()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_center()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(tb)
+                    .bg(tbg)
+                    .shadow_xs5()
+                    .child(lucide(&topic_icon_name(topic.icon.as_deref(), f.open)).size_3p5().text_color(tfg)),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("folder-name-{}", topic.id)))
+                    .flex_shrink_0()
+                    .truncate()
+                    .t_sm()
+                    .semibold()
+                    .text_color(t.foreground)
+                    .hover(|s| s.underline())
+                    .child(topic.name.clone())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.select(Selection::Topic(open_topic_id.clone()), cx);
+                    })),
+            )
+            .when(f.urgent, |d| d.child(priority_icon(4, 14., cx)))
+            .child(
+                lucide("chevron-down")
+                    .size_3p5()
+                    .flex_shrink_0()
+                    .text_color(a(t.muted_foreground, 0.7))
+                    .when(!f.open, |i| i.rotate(radians(-std::f32::consts::FRAC_PI_2))),
+            )
+            .child(
+                div()
+                    .ml_auto()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_2p5()
+                    .t_xs()
+                    .text_color(t.muted_foreground)
+                    .when(f.task_count > 0, |d| d.child(progress_count(f.done_count, f.task_count, rems(3.5), &t)))
+                    .when(f.thoughts > 0, |d| d.child(format!("{} {}", f.thoughts, if f.thoughts == 1 { "Gedanke" } else { "Gedanken" })))
+                    .when(f.task_count == 0 && f.thoughts == 0, |d| d.child("leer")),
+            );
+
+        let mut section = div().flex().flex_col().gap_1p5().child(heading);
+        if f.open {
+            // one chip row per level
+            for (i, parent) in std::iter::once(topic.id.clone()).chain(chain.iter().cloned()).enumerate() {
+                let Some(pt) = self.data.topic(&parent) else { continue };
+                let mut kids: Vec<&Topic> =
+                    self.data.topics.iter().filter(|x| x.parent_id.as_deref() == Some(pt.id.as_str()) && !d.archived_topics.contains(&x.id)).collect();
+                kids.sort_by_key(|x| x.name.to_lowercase());
+                let items: Vec<FolderInfo> = kids.into_iter().filter_map(|c| self.folder_info(c, entries, all, d, filter_active)).collect();
+                if items.is_empty() {
+                    continue;
+                }
+                let active = chain.get(i).cloned();
+                let section_id = topic.id.clone();
+                let parent_for_all = parent.clone();
+                let mut row = div().mx(px(-4.25)).flex().min_w_0().items_center().gap_1().px_1().py_0p5();
+                row = row.child(self.folder_chip(
+                    SharedString::from(format!("chip-all-{parent}")),
+                    None,
+                    "Alle",
+                    active.is_none(),
+                    cx,
+                    move |this, cx| {
+                        let pick = if parent_for_all == section_id { None } else { Some(parent_for_all.clone()) };
+                        let sid = section_id.clone();
+                        this.update_ui(|u| match pick {
+                            Some(p) => {
+                                u.folder_pick.insert(sid, p);
+                            }
+                            None => {
+                                u.folder_pick.remove(&sid);
+                            }
+                        }, cx);
+                    },
+                ));
+                for c in &items {
+                    let on = active.as_deref() == Some(c.topic.id.as_str());
+                    let sid = topic.id.clone();
+                    let cid = c.topic.id.clone();
+                    let parent_c = parent.clone();
+                    row = row.child(self.folder_chip(SharedString::from(format!("chip-{}", c.topic.id)), Some(c), &c.topic.name, on, cx, move |this, cx| {
+                        let pick = if on { if parent_c == sid { None } else { Some(parent_c.clone()) } } else { Some(cid.clone()) };
+                        let sid = sid.clone();
+                        this.update_ui(|u| match pick {
+                            Some(p) => {
+                                u.folder_pick.insert(sid, p);
+                            }
+                            None => {
+                                u.folder_pick.remove(&sid);
+                            }
+                        }, cx);
+                    }));
+                }
+                section = section.child(row);
+            }
+            section = if focus_sub.is_empty() {
+                section.child(
+                    div()
+                        .flex()
+                        .h_11()
+                        .items_center()
+                        .justify_center()
+                        .rounded_xl()
+                        .border_1()
+                        .border_dashed()
+                        .border_color(a(t.border, 0.7))
+                        .t_xs()
+                        .text_color(t.muted_foreground)
+                        .child("Leer. Einträge hierher ziehen."),
+                )
+            } else {
+                section.child(group(&t).child(self.entry_section(&focus_sub, Some(&focus_id), cx)))
+            };
+        } else if !f.sub.is_empty() {
+            let mut preview = f.sub.clone();
+            preview.sort_by(|a, b| (b.urgent as u8).cmp(&(a.urgent as u8)).then(b.priority.cmp(&a.priority)));
+            preview.truncate(3);
+            let hover = over(a(t.accent, 0.4), t.background);
+            let toggle_id = topic.id.clone();
+            section = section.child(
+                div()
+                    .id(SharedString::from(format!("preview-{}", topic.id)))
+                    .flex()
+                    .min_w_0()
+                    .cursor_pointer()
+                    .items_center()
+                    .gap_1p5()
+                    .overflow_hidden()
+                    .rounded_xl()
+                    .border_1()
+                    .border_color(a(t.border, 0.6))
+                    .bg(over(a(t.card, 0.4), t.background))
+                    .px_4()
+                    .py_2()
+                    .shadow_xs5()
+                    .hover(move |s| s.bg(hover))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let id = toggle_id.clone();
+                        this.update_ui(|u| {
+                            u.group_open.insert(id);
+                        }, cx)
+                    }))
+                    .children(preview.iter().map(|e| {
+                        let icon: AnyElement = if !e.is_task() {
+                            lucide("lightbulb").size_3().flex_shrink_0().text_color(t.muted_foreground).into_any_element()
+                        } else if e.urgent || e.priority > 0 {
+                            priority_icon(if e.urgent { 4 } else { e.priority }, 12.75, cx)
+                        } else {
+                            lucide("circle").size_3().flex_shrink_0().text_color(t.muted_foreground).into_any_element()
+                        };
+                        div()
+                            .flex()
+                            .min_w_0()
+                            .flex_shrink(1.)
+                            .items_center()
+                            .gap_1p5()
+                            .rounded_md()
+                            .bg(over(a(t.muted, 0.6), t.background))
+                            .px_2()
+                            .py_0p5()
+                            .t_xs()
+                            .text_color(a(t.foreground, 0.8))
+                            .child(icon)
+                            .child(div().truncate().child(e.title.clone()))
+                    }))
+                    .when(f.sub.len() > preview.len(), |d| d.child(div().flex_shrink_0().pl_0p5().t_xs().text_color(t.muted_foreground).child(format!("+{}", f.sub.len() - preview.len()))))
+                    .when(!f.children.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .ml_auto()
+                                .flex()
+                                .flex_shrink_0()
+                                .items_center()
+                                .gap_1()
+                                .pl_2()
+                                .t_xs()
+                                .text_color(t.muted_foreground)
+                                .child(lucide("folder").size_3())
+                                .child(f.children.len().to_string()),
+                        )
+                    }),
+            );
+        }
+        section
+    }
+
+    fn folder_chip(
+        &self,
+        id: SharedString,
+        f: Option<&FolderInfo>,
+        label: &str,
+        active: bool,
+        cx: &mut Context<Self>,
+        on_click: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        let t = cx.tokens().clone();
+        button(id, if active { BtnVariant::Secondary } else { BtnVariant::GhostMuted }, BtnSize::Xs, cx)
+            .when(active, |b| b.border_color(t.border))
+            .when_some(f, |b, f| {
+                let hue = topic_hue(Derived::root_of(&self.data, &f.topic.id));
+                b.child(lucide(&topic_icon_name(f.topic.icon.as_deref(), active)).size_3p5().text_color(icon_tint(hue, &t)))
+            })
+            .child(label.to_string())
+            .when_some(f.filter(|f| f.urgent), |b, _| b.child(priority_icon(4, 12.75, cx)))
+            .when_some(f, |b, f| b.child(div().opacity(0.6).child(f.sub.len().to_string())))
+            .when_some(f.filter(|f| !f.children.is_empty()), |b, _| {
+                b.child(lucide("chevron-right").size_3p5().opacity(0.5).when(active, |i| i.rotate(radians(std::f32::consts::FRAC_PI_2))))
+            })
+            .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
+    }
+
+    /// EntrySection: urgent tasks, other tasks, thoughts, done tasks; rows divided by hairlines.
+    fn entry_section(&self, entries: &[&Entry], group_topic: Option<&str>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = cx.tokens().clone();
+        let tasks = sort_tasks(entries.iter().copied().filter(|e| e.is_task() && !e.done).collect());
+        let thoughts = sort_thoughts(entries.iter().copied().filter(|e| !e.is_task()).collect());
+        let done: Vec<&Entry> = entries.iter().copied().filter(|e| e.is_task() && e.done).collect();
+        let ordered: Vec<&Entry> =
+            tasks.iter().copied().filter(|e| e.urgent).chain(tasks.iter().copied().filter(|e| !e.urgent)).chain(thoughts).chain(done).collect();
+        div().flex().flex_col().children(ordered.into_iter().enumerate().map(|(i, e)| {
+            self.entry_row(e, group_topic, cx).when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.5)))
+        }))
+    }
+
+    fn entry_row(&self, e: &Entry, group_topic: Option<&str>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let t = cx.tokens().clone();
+        let expanded = self.expanded.contains(&e.id);
+        let is_task = e.is_task();
+        let rel_path = if e.topic_id.as_deref() != group_topic {
+            match &e.topic_id {
+                None => Some("Unsortiert".to_string()),
+                Some(tid) => {
+                    let depth = group_topic.map(|g| self.data.topic_path(g).split(" › ").count()).unwrap_or(0);
+                    Some(self.data.topic_path(tid).split(" › ").skip(depth).collect::<Vec<_>>().join(" › "))
+                }
+            }
+        } else {
+            None
+        };
+        let tint = e.topic_id.as_deref().map(|tid| tile_tint(topic_hue(Derived::root_of(&self.data, tid)), &t));
+        let sub_done = e.subtasks_done();
+        let overdue = e.due.as_deref().and_then(time::days_until).is_some_and(|d| d < 0) && !e.done;
+        let hover = over(a(t.accent, 0.4), t.background);
+        let id = e.id.clone();
+        div()
+            .id(SharedString::from(format!("entry-{}", e.id)))
+            .flex()
+            .items_start()
+            .gap_2p5()
+            .px_4()
+            .py_2p5()
+            .hover(move |s| s.bg(hover))
+            .child(div().flex().h_5().flex_shrink_0().items_center().child(if is_task {
+                checkbox(e.done, e.priority == 4, 1., cx).into_any_element()
+            } else if e.pinned {
+                lucide("pin").size_3p5().text_color(t.primary).into_any_element()
+            } else {
+                lucide("lightbulb").size_3p5().text_color(a(t.muted_foreground, 0.55)).into_any_element()
+            }))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .child(
+                        div()
+                            .flex()
+                            .min_w_0()
+                            .items_start()
+                            .gap_2()
+                            .when(is_task && !e.done && e.priority > 0, |d| {
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .h_5()
+                                        .flex_shrink_0()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(priority_icon(e.priority, 14.875, cx))
+                                        .when(e.priority == 4, |d| d.child(div().t_xs().medium().text_color(t.destructive).child("Dringend"))),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("title-{}", e.id)))
+                                    .min_w_0()
+                                    .flex_1()
+                                    .cursor_pointer()
+                                    .t_sm()
+                                    .line_height(rems(1.25))
+                                    .map(|d| if e.done { d.line_through().text_color(t.muted_foreground) } else { d.medium().text_color(t.foreground) })
+                                    .child(if e.title.is_empty() { "Ohne Titel".to_string() } else { e.title.clone() })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if !this.expanded.remove(&id) {
+                                            this.expanded.insert(id.clone());
+                                        }
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .h_5()
+                                    .flex_shrink_0()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .when_some(rel_path, |d, p| {
+                                        let (border, bg, fg) = tint.unwrap_or((a(t.border, 0.7), a(t.background, 0.6), t.muted_foreground));
+                                        d.child(
+                                            div()
+                                                .flex()
+                                                .h_5()
+                                                .max_w(rems(11.))
+                                                .flex_shrink_0()
+                                                .items_center()
+                                                .gap_1()
+                                                .rounded_md()
+                                                .border_1()
+                                                .border_color(border)
+                                                .bg(bg)
+                                                .px_1p5()
+                                                .t_xs()
+                                                .text_color(fg)
+                                                .child(lucide("folder").size_3().flex_shrink_0())
+                                                .child(div().truncate().child(p)),
+                                        )
+                                    })
+                                    .when(!e.subtasks.is_empty(), |d| d.child(div().flex().h_5().items_center().px_1().rounded_sm().child(progress_count(sub_done, e.subtasks.len(), rems(3.), &t))))
+                                    .when_some(e.due.clone().filter(|_| !e.done), |d, due| {
+                                        d.child(
+                                            div()
+                                                .t_xs()
+                                                .when(overdue, |d| d.medium().text_color(t.destructive))
+                                                .when(!overdue, |d| d.text_color(a(t.foreground, 0.7)))
+                                                .child(time::format_due(&due)),
+                                        )
+                                    })
+                                    .when_some(e.assignee.clone().filter(|_| is_task), |d, code| d.child(assignee_pill(&code, &self.data, &t))),
+                            ),
+                    )
+                    .when(!expanded && (!e.body.is_empty() || !e.bullets.is_empty()), |d| {
+                        let text = if e.body.is_empty() { e.bullets[0].clone() } else { e.body.clone() };
+                        d.child(
+                            div()
+                                .mt_0p5()
+                                .flex()
+                                .w_full()
+                                .min_w_0()
+                                .items_center()
+                                .gap_2()
+                                .t_xs()
+                                .text_color(t.muted_foreground)
+                                .child(div().truncate().child(text))
+                                .when(!e.bullets.is_empty(), |d| d.child(div().flex_shrink_0().text_color(a(t.foreground, 0.6)).child(format!("{} Punkte ▸", e.bullets.len())))),
+                        )
+                    })
+                    .when(expanded && (!e.body.is_empty() || !e.bullets.is_empty()), |d| {
+                        d.child(
+                            div()
+                                .mt_1()
+                                .t_px(13., 13. * 1.625)
+                                .text_color(a(t.foreground, 0.8))
+                                .when(!e.body.is_empty(), |d| d.child(div().child(e.body.clone())))
+                                .when(!e.bullets.is_empty(), |d| {
+                                    d.child(div().mt_1().flex().flex_col().gap_0p5().children(e.bullets.iter().map(|b| bullet(b, &t))))
+                                }),
+                        )
+                    })
+                    .when(expanded && is_task && !e.subtasks.is_empty(), |d| {
+                        d.child(div().mt_2().flex().flex_col().gap_0p5().children(e.subtasks.iter().map(|s| {
+                            div()
+                                .flex()
+                                .min_h_6()
+                                .items_center()
+                                .gap_2()
+                                .t_px(13., 19.5)
+                                .child(checkbox(s.done, false, 0.875, cx))
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .flex_1()
+                                        .map(|d| if s.done { d.line_through().text_color(t.muted_foreground) } else { d.text_color(a(t.foreground, 0.85)) })
+                                        .child(s.text.clone()),
+                                )
+                        })))
+                    }),
+            )
+    }
+
+    fn done_section(&self, done: &[&Entry], group_topic: Option<&str>, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if done.is_empty() {
+            return None;
+        }
+        let t = cx.tokens().clone();
+        let open = self.ui.done_open;
+        let mut sorted = done.to_vec();
+        sorted.sort_by(|a, b| b.done_at.unwrap_or(0).cmp(&a.done_at.unwrap_or(0)));
+        let fg = t.foreground;
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(
+                    section_label(&t)
+                        .child(
+                            div()
+                                .id("done-toggle")
+                                .flex()
+                                .cursor_pointer()
+                                .items_center()
+                                .gap_1p5()
+                                .hover(move |s| s.text_color(fg))
+                                .child(lucide("chevron-down").size_3p5().when(!open, |i| i.rotate(radians(-std::f32::consts::FRAC_PI_2))))
+                                .child("Erledigt")
+                                .child(done.len().to_string())
+                                .on_click(cx.listener(|this, _, _, cx| this.update_ui(|u| u.done_open = !u.done_open, cx))),
+                        )
+                        .child(
+                            button("archive-done", BtnVariant::GhostMuted, BtnSize::Micro, cx)
+                                .ml_auto()
+                                .child(lucide("archive").size_3())
+                                .child("Archivieren"),
+                        ),
+                )
+                .when(open, |d| d.child(group(&t).child(self.entry_section(&sorted, group_topic, cx))))
+                .into_any_element(),
+        )
+    }
+}
+
+/// SECTION_LABEL: h-7 gap-2 px-1 text-xs medium muted.
+fn section_label(t: &Tokens) -> Div {
+    div().flex().h_7().items_center().gap_2().px_1().t_xs().medium().text_color(t.muted_foreground)
+}
+
+/// "Stichwort: Inhalt" gets a bold keyword.
+fn bullet(text: &str, t: &Tokens) -> Div {
+    let row = div().flex().gap_2().child(div().text_color(a(t.muted_foreground, 0.6)).child("•"));
+    match text.split_once(": ") {
+        Some((k, v)) if k.chars().count() <= 32 && !k.contains(':') => row.child(
+            div().flex().flex_wrap().child(div().medium().text_color(t.foreground).child(format!("{k}:"))).child(div().ml_1().child(v.to_string())),
+        ),
+        _ => row.child(div().child(text.to_string())),
+    }
+}

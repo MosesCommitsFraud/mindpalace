@@ -148,6 +148,7 @@ pub enum BtnVariant {
     Ghost,
     Outline,
     Primary,
+    Secondary,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -166,6 +167,8 @@ pub enum BtnSize {
     Xs,
     /// h-8
     Default,
+    /// h-5 rounded-sm px-1.5-1px text-[11px], svg 3
+    Micro,
 }
 
 /// DevBench Button (db/button.tsx) for the variants/sizes the app uses. Children are added by the caller.
@@ -191,6 +194,7 @@ pub fn button(id: impl Into<ElementId>, variant: BtnVariant, size: BtnSize, cx: 
         BtnSize::Sm => b.h_7().gap_1p5().px(r(0.625) - px(1.)),
         BtnSize::Xs => b.h_6().gap_1p5().px(r(0.5) - px(1.)).t_xs(),
         BtnSize::Default => b.h_8().px(r(0.75) - px(1.)),
+        BtnSize::Micro => b.h_5().gap_1p5().rounded(rems(0.25)).px(r(0.375) - px(1.)).t_px(11., 11.),
     };
     let (hover_bg, hover_fg) = (t.accent, t.foreground);
     match variant {
@@ -204,6 +208,10 @@ pub fn button(id: impl Into<ElementId>, variant: BtnVariant, size: BtnSize, cx: 
                 .shadow_xs5()
                 .hover(move |s| s.bg(hover))
         }
+        BtnVariant::Secondary => {
+            let hover = a(t.secondary, 0.9);
+            b.border_color(transparent_black()).bg(t.secondary).text_color(t.secondary_foreground).hover(move |s| s.bg(hover))
+        }
         BtnVariant::Primary => {
             let hover = a(t.primary, 0.9);
             b.border_color(t.primary).bg(t.primary).text_color(t.primary_foreground).hover(move |s| s.bg(hover))
@@ -215,7 +223,7 @@ pub fn button(id: impl Into<ElementId>, variant: BtnVariant, size: BtnSize, cx: 
 pub fn btn_icon_size(size: BtnSize) -> Rems {
     match size {
         BtnSize::IconXs | BtnSize::Xs => rems(0.875),
-        BtnSize::IconMicro => rems(0.75),
+        BtnSize::IconMicro | BtnSize::Micro => rems(0.75),
         _ => rems(1.),
     }
 }

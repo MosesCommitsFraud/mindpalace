@@ -5,6 +5,16 @@ use mindpalace_core::settings::user_data_dir;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+/// The list filter (segmented control in the toolbar).
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub enum Filter {
+    #[default]
+    All,
+    Thoughts,
+    Open,
+    Done,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Selection {
     All,
@@ -25,11 +35,14 @@ pub struct UiPrefs {
     pub sidebar_width: f32,
     /// Picked subfolder chip per folder section.
     pub folder_pick: BTreeMap<String, String>,
+    /// Expanded folder sections in the entry list (topic ids).
+    pub group_open: BTreeSet<String>,
+    pub done_open: bool,
 }
 
 impl Default for UiPrefs {
     fn default() -> Self {
-        Self { tree_open: BTreeSet::new(), archive_open: false, sidebar_width: DEFAULT_SIDEBAR, folder_pick: BTreeMap::new() }
+        Self { tree_open: BTreeSet::new(), archive_open: false, sidebar_width: DEFAULT_SIDEBAR, folder_pick: BTreeMap::new(), group_open: BTreeSet::new(), done_open: false }
     }
 }
 
