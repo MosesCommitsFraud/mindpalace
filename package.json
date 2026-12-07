@@ -9,7 +9,7 @@
   "main": "dist-electron/main.cjs",
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "build:renderer": "vite build",
+    "build:renderer": "node scripts/copy-model-icons.mjs && vite build",
     "build:electron": "node scripts/build-electron.mjs",
     "build": "npm run typecheck && npm run build:renderer && npm run build:electron",
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -19,13 +19,14 @@
     "icon": "electron scripts/make-icon.cjs assets/icon.svg build/icon.png"
   },
   "dependencies": {
+    "@fontsource-variable/outfit": "^5.3.1",
     "electron-updater": "6.8",
     "transcribe-cpp": "0.5.2"
   },
   "devDependencies": {
     "@base-ui/react": "^1.9.0",
     "@fontsource-variable/funnel-sans": "^5.3.1",
-    "@fontsource-variable/martian-mono": "^5.3.1",
+    "@lobehub/icons-static-svg": "1.106.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.10.0",
     "@types/react": "^19.3.3",

@@ -38,6 +38,8 @@ import {
   ZapIcon,
 } from "lucide-react";
 import type { Topic } from "../../shared/api";
+import { derived } from "../lib/derive";
+import { useStore } from "../lib/store";
 
 /** Icons a topic can use (Themen-Einstellungen). Keys are stored in Topic.icon. */
 export const TOPIC_ICONS: Record<string, { icon: LucideIcon; label: string }> = {
@@ -78,8 +80,43 @@ export const TOPIC_ICONS: Record<string, { icon: LucideIcon; label: string }> = 
   plane: { icon: PlaneIcon, label: "Reise" },
 };
 
-export function TopicIcon({ topic, open, className }: { topic: Pick<Topic, "icon"> | undefined; open?: boolean; className?: string }) {
+export function TopicIcon({ topic, open, className, style }: { topic: Pick<Topic, "icon"> | undefined; open?: boolean; className?: string; style?: React.CSSProperties }) {
   const custom = topic?.icon ? TOPIC_ICONS[topic.icon] : undefined;
   const Icon = custom && topic?.icon !== "folder" ? custom.icon : open ? FolderOpenIcon : FolderIcon;
-  return <Icon className={className} aria-hidden />;
+  return <Icon className={className} style={style} aria-hidden />;
 }
+
+/* ---------------- topic colors ---------------- */
+
+/** Hues a theme can get: spread around the wheel, the same family as the people colors. */
+const TOPIC_HUES = [250, 160, 30, 300, 195, 345, 95, 275, 60, 215];
+
+/** A theme's hue, derived from its top-level theme, so a theme and all its subfolders read as one color. */
+export function topicHue(rootId: string): number {
+  let h = 0;
+  for (const ch of rootId) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return TOPIC_HUES[h % TOPIC_HUES.length];
+}
+
+/** Hue of the theme a topic belongs to; null for "Unsortiert" (no topic). */
+export function useTopicHue(topicId: string | null | undefined): number | null {
+  const data = useStore((s) => s.data);
+  if (!topicId) return null;
+  const idx = derived(data).idx;
+  let cur = idx.byId.get(topicId);
+  const seen = new Set<string>();
+  while (cur?.parentId && idx.byId.has(cur.parentId) && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    cur = idx.byId.get(cur.parentId);
+  }
+  return cur ? topicHue(cur.id) : null;
+}
+
+/** Inline style that hands the hue to the TOPIC_* classes. */
+export const hueStyle = (hue: number | null): React.CSSProperties | undefined => (hue === null ? undefined : ({ ["--hue" as string]: hue } as React.CSSProperties));
+
+/** Icon stroke in the theme color. */
+export const TOPIC_ICON_TINT = "text-[oklch(0.62_0.14_var(--hue))] dark:text-[oklch(0.76_0.12_var(--hue))]";
+/** Small tile / chip: light tint, colored border and text. */
+export const TOPIC_TILE_TINT =
+  "border-[oklch(0.88_0.05_var(--hue))] bg-[oklch(0.96_0.03_var(--hue))] text-[oklch(0.5_0.13_var(--hue))] dark:border-[oklch(0.42_0.07_var(--hue))] dark:bg-[oklch(0.3_0.05_var(--hue))] dark:text-[oklch(0.84_0.09_var(--hue))]";

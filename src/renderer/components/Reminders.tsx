@@ -12,6 +12,7 @@ import { pathLabel } from "../lib/model";
 import { getState, useStore } from "../lib/store";
 import { select, setView } from "../lib/view";
 import { Button } from "./db/button";
+import { DatePicker } from "./DatePicker";
 import { Dialog, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle, DialogDescription } from "./db/dialog";
 import { Input } from "./db/input";
 import { Label } from "./db/label";
@@ -177,10 +178,17 @@ function CustomReminderDialog({ entry }: { entry: Entry }) {
           </DialogHeader>
           <DialogPanel>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Label className="flex min-w-0 flex-col items-stretch" htmlFor={`${id}-date`}>
+              <div className="flex min-w-0 flex-col items-stretch gap-2 text-sm font-medium">
                 Datum
-                <Input nativeInput id={`${id}-date`} type="date" required min={isoOf(new Date())} value={date} onChange={(e) => (setDate(e.target.value), setError(null))} />
-              </Label>
+                <DatePicker
+                  className="h-8 w-full sm:h-8"
+                  ariaLabel="Datum"
+                  clearable={false}
+                  min={isoOf(new Date())}
+                  value={date}
+                  onChange={(v) => (setDate(v), setError(null))}
+                />
+              </div>
               <Label className="flex min-w-0 flex-col items-stretch" htmlFor={`${id}-time`}>
                 Uhrzeit
                 <Input nativeInput id={`${id}-time`} type="time" required value={time} onChange={(e) => (setTime(e.target.value), setError(null))} />

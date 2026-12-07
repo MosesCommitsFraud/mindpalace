@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildElectron } from "./build-electron.mjs";
+import { copyModelIcons } from "./copy-model-icons.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
@@ -13,6 +14,7 @@ const DEV_URL = "http://localhost:5173";
 
 // vite/bin/vite.js is not in Vite's "exports", so resolve it through package.json.
 const viteBin = path.join(path.dirname(require.resolve("vite/package.json")), "bin", "vite.js");
+copyModelIcons();
 const vite = spawn(process.execPath, [viteBin], { cwd: root, stdio: "inherit" });
 
 async function waitForServer(url, timeoutMs = 60_000) {

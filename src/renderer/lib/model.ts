@@ -1,4 +1,4 @@
-import type { Entry, ImportSource, MindpalaceData, Priority, Topic } from "../../shared/api";
+import type { AssigneeInfo, Entry, ImportSource, MindpalaceData, Priority, Topic } from "../../shared/api";
 import { parseRecurrence } from "../../shared/reminders";
 
 export const DAY = 86_400_000;
@@ -56,6 +56,7 @@ export function normalizeData(raw: unknown): MindpalaceData {
             ),
           )
         : {},
+    assigneeInfo: normalizeAssigneeInfo(d.assigneeInfo),
     snoozedStaleHint: d.snoozedStaleHint ?? {},
     assigneeAdoptionDismissed: !!d.assigneeAdoptionDismissed,
     viewSummaries: d.viewSummaries && typeof d.viewSummaries === "object" ? d.viewSummaries : {},
@@ -64,6 +65,31 @@ export function normalizeData(raw: unknown): MindpalaceData {
 }
 
 /** Drops the old pre-filled codes (MF, MH, MS2, RS) unless something uses them. */
+function normalizeAssigneeInfo(raw: unknown): Record<string, AssigneeInfo> {
+  if (!raw || typeof raw !== "object") return {};
+  const out: Record<string, AssigneeInfo> = {};
+  for (const [code, v] of Object.entries(raw as Record<string, Partial<AssigneeInfo>>)) {
+    if (!v || typeof v !== "object") continue;
+    const name = typeof v.name === "string" ? v.name.trim() : "";
+    const aliases = Array.isArray(v.aliases) ? v.aliases.filter((a): a is string => typeof a === "string" && !!a.trim()).map((a) => a.trim()) : [];
+    if (name || aliases.length) out[code] = { name, aliases };
+  }
+  return out;
+}
+
+/** "Max Huber" for "MH", or null when no name is stored. */
+export function assigneeName(data: Pick<MindpalaceData, "assigneeInfo">, code: string): string | null {
+  return data.assigneeInfo?.[code]?.name || null;
+}
+
+/** All names a person goes by: full name, its first name, aliases (for search, @-menu and the AI). */
+export function assigneeNames(data: Pick<MindpalaceData, "assigneeInfo">, code: string): string[] {
+  const info = data.assigneeInfo?.[code];
+  if (!info) return [];
+  const first = info.name.split(/\s+/)[0] ?? "";
+  return [...new Set([info.name, first, ...info.aliases].filter(Boolean))];
+}
+
 function normalizeAssignees(raw: unknown, entries: Entry[], topics: Topic[]): string[] {
   const list = Array.isArray(raw) ? [...new Set(raw.filter((a): a is string => typeof a === "string" && !!a.trim()))] : [];
   const legacy = list.length === LEGACY_DEFAULT_ASSIGNEES.length && LEGACY_DEFAULT_ASSIGNEES.every((a) => list.includes(a));

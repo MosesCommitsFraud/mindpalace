@@ -1,11 +1,11 @@
 // "@" in a composer: pick (or create) a person or a topic, like the @-mention menus in chat apps.
-// Typing narrows the list; Tab switches between "Alle", "Themen" and "Mitarbeiter".
+// Typing narrows the list; Tab or Ctrl+←/→ switches between "Alle", "Themen" and "Bearbeiter".
 import { useMemo, useState, type KeyboardEvent, type RefObject } from "react";
 import { FolderIcon, PlusIcon, UserRoundIcon } from "lucide-react";
 import { addAssignee, createTopic } from "../lib/actions";
 import { cn } from "../lib/cn";
 import { derived } from "../lib/derive";
-import { pathLabel } from "../lib/model";
+import { assigneeName, assigneeNames, pathLabel } from "../lib/model";
 import { useStore } from "../lib/store";
 import { Kbd } from "./db/kbd";
 
@@ -75,9 +75,11 @@ export function useMentions({
     if (!token) return [];
     const d = derived(data);
     const q = token.query.toLowerCase();
+    // People are found by code and by name ("@max" finds MH = Max Huber).
+    const keys = (c: string) => [c, ...assigneeNames(data, c)].map((s) => s.toLowerCase());
     const people: Item[] = [...new Set(data.assignees)]
-      .filter((c) => !q || c.toLowerCase().includes(q))
-      .sort((a, b) => Number(!a.toLowerCase().startsWith(q)) - Number(!b.toLowerCase().startsWith(q)) || a.localeCompare(b, "de"))
+      .filter((c) => !q || keys(c).some((k) => k.includes(q)))
+      .sort((a, b) => Number(!keys(a).some((k) => k.startsWith(q))) - Number(!keys(b).some((k) => k.startsWith(q))) || a.localeCompare(b, "de"))
       .map((code) => ({ type: "person", code }));
     const topics: Item[] = data.topics
       .filter((t) => !d.archivedTopic(t.id))
@@ -92,7 +94,8 @@ export function useMentions({
     // Offer to create what is not there yet.
     const raw = token.query.trim();
     if (raw) {
-      if (kind !== "topic" && CODE_RE.test(raw) && !data.assignees.some((a) => a.toLowerCase() === raw.toLowerCase())) list.push({ type: "person", code: raw.toUpperCase(), isNew: true });
+      const known = data.assignees.some((a) => keys(a).some((k) => k === raw.toLowerCase() || k.split(/\s+/)[0] === raw.toLowerCase()));
+      if (kind !== "topic" && CODE_RE.test(raw) && !known) list.push({ type: "person", code: raw.toUpperCase(), isNew: true });
       if (kind !== "person" && !data.topics.some((t) => t.name.toLowerCase() === raw.toLowerCase())) list.push({ type: "new-topic", name: raw });
     }
     return list;
@@ -154,6 +157,12 @@ export function useMentions({
         cycleKind(e.shiftKey ? -1 : 1);
         return true;
       }
+      // Ctrl+←/→ steps through the tabs too, wrapping around at either end.
+      if (e.ctrlKey && !e.altKey && !e.metaKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        e.preventDefault();
+        cycleKind(e.key === "ArrowRight" ? 1 : -1);
+        return true;
+      }
       if (e.key === "Enter" && !e.shiftKey && items[sel]) {
         e.preventDefault();
         pick(items[sel]);
@@ -179,7 +188,13 @@ export function useMentions({
             const isNew = it.type === "new-topic" || (it.type === "person" && it.isNew);
             const Icon = isNew ? PlusIcon : it.type === "person" ? UserRoundIcon : FolderIcon;
             const label = it.type === "person" ? (it.isNew ? `@${it.code}` : `@${it.code}`) : it.type === "topic" ? it.label : it.name;
-            const description = isNew ? (it.type === "person" ? "Als Bearbeiter anlegen" : "Als neues Thema anlegen") : it.type === "person" ? "Bearbeiter" : "Thema";
+            const description = isNew
+              ? it.type === "person"
+                ? "Als Bearbeiter anlegen"
+                : "Als neues Thema anlegen"
+              : it.type === "person"
+                ? (assigneeName(data, it.code) ?? "Bearbeiter")
+                : "Thema";
             return (
               <div
                 key={key}
@@ -237,7 +252,7 @@ function MentionDrawer({ placement, kind, onKind, children }: { placement: "abov
         </button>
       ))}
       <span className="ms-auto hidden items-center gap-1 pe-1 text-2xs text-secondary-label sm:inline-flex">
-        <Kbd>Tab</Kbd> Filter <Kbd className="ms-1">Enter</Kbd> übernehmen
+        <Kbd>Strg ←/→</Kbd> Filter <Kbd className="ms-1">Enter</Kbd> übernehmen
       </span>
     </div>
   );

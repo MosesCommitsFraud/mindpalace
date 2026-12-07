@@ -14,7 +14,8 @@ export interface CatalogOption {
 }
 
 export interface CatalogModel {
-  provider: "claude" | "codex";
+  /** "local": built at runtime from the measured levels (lib/providers.ts localCatalogModel). */
+  provider: "claude" | "codex" | "local";
   slug: string;
   name: string;
   status: "current" | "legacy";

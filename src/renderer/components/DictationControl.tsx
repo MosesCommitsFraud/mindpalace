@@ -108,8 +108,9 @@ export function DictationIndicator({ owner, className }: { owner: string; classN
   const recording = mine && (phase === "recording" || phase === "starting");
   const elapsed = useElapsed(startedAt, recording);
   if (!mine || phase === "idle") return null;
-  if (phase === "starting" || phase === "transcribing") {
-    const label = phase === "starting" ? "Mikrofon startet" : "Wird verschriftlicht";
+  // "starting" already looks like recording (red): the mic opens within ~50 ms once warmed up.
+  if (phase === "transcribing") {
+    const label = "Wird verschriftlicht";
     return (
       <span className={cn("inline-flex h-7 items-center gap-2 rounded-full px-2.5 text-xs text-muted-foreground animate-in fade-in", className)} role="status" aria-label={label}>
         <Waveform live={false} className="text-muted-foreground" />

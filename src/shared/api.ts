@@ -93,6 +93,13 @@ export interface TrashItem {
   movedEntryIds?: string[];
 }
 
+export interface AssigneeInfo {
+  /** Full name, e.g. "Max Huber". */
+  name: string;
+  /** Further names or nicknames the person is called by. */
+  aliases: string[];
+}
+
 export interface MindpalaceData {
   version: 1;
   topics: Topic[];
@@ -101,6 +108,9 @@ export interface MindpalaceData {
   assignees: string[];
   /** Chosen color per assignee code: a palette hue (0-359) or a free "#rrggbb"; others get one derived from the code. */
   assigneeColors?: Record<string, number | string>;
+  /** Who is behind a code: full name and other names the person goes by ("Max", "Maxi"), so notes can say
+   *  "Max muss …" instead of "MH muss …". Keyed by code like assigneeColors. */
+  assigneeInfo?: Record<string, AssigneeInfo>;
   /** Hints dismissed per topic ("Nicht jetzt"): topicId|"all" -> until timestamp. */
   snoozedStaleHint: Record<string, number>;
   assigneeAdoptionDismissed: boolean;
@@ -195,6 +205,23 @@ export interface LocalProviderSettings extends ProviderSettings {
   iconDataUrl: string;
 }
 
+/** What the local server tells about one model (electron/localCaps.ts, port of Talos' model probes). */
+export interface LocalModelCaps {
+  id: string;
+  /** vLLM's served path, e.g. "/models/Qwen4-35B-A3B-NVFP4". */
+  root: string | null;
+  /** Hugging Face organisation, looked up only when the name alone gives no icon. */
+  org: string | null;
+  /** Brand icon key (renderer: ./model-icons/<key>.svg) from name, root, org or host; null = none. */
+  iconKey: string | null;
+  /** The organisation's profile picture when the icon set has no mark for it. */
+  avatarDataUrl: string | null;
+  /** Measured `reasoning_effort` levels, faster → more thorough; [] = none / not measurable. */
+  efforts: string[];
+  /** The level the model uses without a value. */
+  effortDefault: string | null;
+}
+
 export interface Settings {
   /** Folder that holds mindpalace.json and the Markdown mirror. Null until chosen in onboarding. */
   dataDir: string | null;
@@ -205,6 +232,10 @@ export interface Settings {
   /** Per-appearance overrides of themeId, as DevBench's theme halves: a theme id for light and/or dark. */
   themeHalves: { light?: string; dark?: string };
   activeProvider: ProviderId;
+  /** Used when the standard provider (activeProvider) is unreachable or fails; null = no fallback. */
+  fallbackProvider: ProviderId | null;
+  /** Model the fallback provider uses; "" = that provider's configured model. Reset when fallbackProvider changes. */
+  fallbackModel: string;
   providers: Record<CliProviderId, ProviderSettings> & { local: LocalProviderSettings };
   /** Write Markdown files per topic next to mindpalace.json on every save. */
   markdownMirror: boolean;
@@ -306,7 +337,7 @@ export interface NotificationSettings {
 /** Composer "Denkstufe": "" = the provider's configured default; "max" maps to Codex's "xhigh". */
 export type Priority = 0 | 1 | 2 | 3 | 4;
 
-export type AiEffort = "" | "low" | "medium" | "high" | "xhigh" | "max" | "ultracode" | "ultrathink";
+export type AiEffort = "" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultracode" | "ultrathink";
 
 export interface AiRequest {
   task: AiTask;
@@ -338,6 +369,10 @@ export type AiResult =
       costUsd?: number;
       /** Token counts when the provider reports them (local OpenAI-compatible server). */
       usage?: { inputTokens: number; outputTokens: number };
+      /** Set when the standard provider failed and the fallback answered. */
+      fallbackFrom?: ProviderId;
+      /** Why the standard provider failed (its error message). */
+      fallbackReason?: string;
     }
   | { ok: false; error: string; provider: ProviderId };
 
@@ -499,6 +534,8 @@ export interface MindpalaceApi {
     usageSummary(input: UsageSummaryInput): Promise<UsageSummary>;
     /** Model ids from GET {providers.local.baseUrl}/models (empty when unreachable). */
     localModels(): Promise<string[]>;
+    /** Icon hints and measured reasoning-effort levels per served model (refresh = measure again). */
+    localCaps(refresh?: boolean): Promise<LocalModelCaps[]>;
     /** File dialog for the local provider's icon (png/svg/jpg/webp ≤ 256 KB). null = cancelled. */
     pickLocalIcon(): Promise<{ ok: true; dataUrl: string } | { ok: false; error: string } | null>;
   };

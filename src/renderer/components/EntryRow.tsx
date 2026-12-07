@@ -41,6 +41,7 @@ import {
 } from "../lib/actions";
 import { buildStepsPrompt, buildStructurePrompt, runAi, STEPS_SCHEMA, STRUCTURE_SCHEMA } from "../lib/ai";
 import { cn } from "../lib/cn";
+import { beginEntryDrag, setDragGhost } from "../lib/dnd";
 import { derived } from "../lib/derive";
 import { assigneeHue, displayTitle, priorityFields, todayIso, formatDate, formatDue, isOverdue, parseAssigneeTag, pathLabel, topicPath } from "../lib/model";
 import { commit, getState, showToast, useStore } from "../lib/store";
@@ -48,6 +49,7 @@ import { copyEntry } from "../lib/exportTasks";
 import { setView, useView } from "../lib/view";
 import { Badge } from "./db/badge";
 import { Button } from "./db/button";
+import { DatePicker } from "./DatePicker";
 import { Input } from "./db/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger, MenuTrigger, MenuGroupLabel, useContextMenu } from "./db/menu";
 import { defaultRemindAt, formatReminder, isoOf, parseRecurrence, recurrenceLabel, recurrenceToString, timeOf } from "../../shared/reminders";
@@ -61,11 +63,12 @@ import { Hint } from "./Hint";
 import { SimpleSelect } from "./SimpleSelect";
 import { TaskCheck } from "./TaskCheck";
 import { PriorityIcon, PriorityOptions, PrioritySelect, priorityLabel } from "./PriorityIcon";
-import { AssigneeAvatar } from "./Assignee";
+import { AssigneeAvatar, AssigneeChips } from "./Assignee";
 import { TopicPickerList } from "./TopicPicker";
 import { EntryPickerList, LinkChip } from "./EntryChip";
 
 import { AssigneePill } from "./Assignee";
+import { hueStyle, TOPIC_TILE_TINT, useTopicHue } from "./TopicIcon";
 export { AssigneePill };
 
 /** Avatar of the assignee (click = change). Without one, a "+ person" icon for the hover slot. */
@@ -116,6 +119,55 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
       <circle cx="7" cy="7" r={r} fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2" />
       <circle cx="7" cy="7" r={r} fill="none" stroke="var(--primary)" strokeWidth="2" strokeLinecap="round" strokeDasharray={`${(done / total) * c} ${c}`} />
     </svg>
+  );
+}
+
+/**
+ * Subtask progress: one segment per subtask (a continuous bar past 10), filled segments shift from orange to green
+ * as the task gets done; a check once everything is ticked. On narrow rows it shrinks to the ring.
+ */
+function SubtaskMeter({ done, total, onClick }: { done: number; total: number; onClick: () => void }) {
+  const share = total ? done / total : 0;
+  const complete = total > 0 && done === total;
+  // Hue walks from orange (45) to green (150) with the share done.
+  const style = { ["--meter-hue" as string]: Math.round(45 + 105 * share) } as React.CSSProperties;
+  const FILL = "bg-[oklch(0.74_0.17_var(--meter-hue))] dark:bg-[oklch(0.76_0.16_var(--meter-hue))]";
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      style={style}
+      className={cn(
+        "inline-flex h-5 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-1.5 text-xs font-medium whitespace-nowrap tabular-nums transition-colors",
+        complete
+          ? "border-[oklch(0.85_0.07_150)] bg-[oklch(0.96_0.04_150)] text-[oklch(0.45_0.12_150)] dark:border-[oklch(0.42_0.08_150)] dark:bg-[oklch(0.3_0.06_150)] dark:text-[oklch(0.85_0.1_150)]"
+          : "border-border/70 bg-background/60 text-foreground/75 hover:border-border hover:text-foreground",
+      )}
+    >
+      <span className="@md/entry:hidden">
+        <ProgressRing done={done} total={total} />
+      </span>
+      {complete ? (
+        <CheckIcon className="hidden size-3 @md/entry:block" strokeWidth={3} aria-hidden />
+      ) : total <= 10 ? (
+        <span className="hidden items-center gap-0.5 @md/entry:flex" aria-hidden>
+          {Array.from({ length: total }, (_, i) => (
+            <span key={i} className={cn("h-2.5 w-2 rounded-[3px] transition-colors", i < done ? FILL : "bg-foreground/12")} />
+          ))}
+        </span>
+      ) : (
+        <span className="hidden h-2.5 w-20 overflow-hidden rounded-full bg-foreground/12 @md/entry:block" aria-hidden>
+          <span className={cn("block h-full rounded-full", FILL)} style={{ width: `${Math.round(share * 100)}%` }} />
+        </span>
+      )}
+      <span>
+        {done}
+        <span className="opacity-55">/{total}</span>
+      </span>
+    </button>
   );
 }
 
@@ -182,6 +234,7 @@ export function EntryRow({
   const title = displayTitle(entry.title, pathNames);
   const isTask = entry.kind === "aufgabe";
   const subDone = entry.subtasks.filter((s) => s.done).length;
+  const topicTint = useTopicHue(entry.topicId);
   let relPath = "";
   if (entry.topicId !== groupTopicId) {
     const depth = groupTopicId ? topicPath(d.idx, groupTopicId).length : 0;
@@ -233,6 +286,8 @@ export function EntryRow({
         archiveView
           ? undefined
           : (e) => {
+              setDragGhost(e);
+              beginEntryDrag(entry.id);
               if (sortable && onDragStartRow) onDragStartRow(e);
               else {
                 e.dataTransfer.setData("application/x-mp-entry", entry.id);
@@ -289,17 +344,16 @@ export function EntryRow({
           <div className="flex h-5 shrink-0 items-center gap-1.5">
             {relPath && (
               <Hint label={pathLabel(d.idx, entry.topicId)}>
-                <span className={cn(CHIP, "hidden max-w-44 @xl/entry:inline-flex")}>
+                <span className={cn(CHIP, "hidden max-w-44 @xl/entry:inline-flex", topicTint !== null && TOPIC_TILE_TINT)} style={hueStyle(topicTint)}>
                   <FolderIcon />
                   <span className="truncate">{relPath}</span>
                 </span>
               </Hint>
             )}
             {entry.subtasks.length > 0 && (
-              <Hint label={`${subDone} von ${entry.subtasks.length} Unteraufgaben erledigt`}>
-                <span className={cn(CHIP, "tabular-nums")}>
-                  <ProgressRing done={subDone} total={entry.subtasks.length} />
-                  {subDone}/{entry.subtasks.length}
+              <Hint label={`${subDone} von ${entry.subtasks.length} Unteraufgaben erledigt${showSubtasks ? "" : " – anzeigen"}`}>
+                <span className="inline-flex shrink-0">
+                  <SubtaskMeter done={subDone} total={entry.subtasks.length} onClick={() => expand()} />
                 </span>
               </Hint>
             )}
@@ -714,26 +768,21 @@ function EntryEditor({ entry, onClose }: { entry: Entry; onClose: () => void }) 
       )}
       {kind === "aufgabe" && (
         <div className="flex flex-wrap items-center gap-2">
-          <Input type="date" size="sm" className="w-40" aria-label="Fällig" value={due} onChange={(e) => changeDue(e.target.value)} />
-          <SimpleSelect
-            className="w-36"
-            value={assignee}
-            onChange={setAssignee}
-            options={[{ value: "", label: "Kein Bearbeiter" }, ...[...new Set([...data.assignees, ...(entry.assignee ? [entry.assignee] : [])])].map((a) => ({ value: a, label: a }))]}
-          />
+          <DatePicker className="w-40" ariaLabel="Fällig" placeholder="Kein Termin" value={due} onChange={changeDue} />
           <PrioritySelect value={priority} onChange={setPriorityDraft} />
+        </div>
+      )}
+      {kind === "aufgabe" && (
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="shrink-0 text-xs text-muted-foreground">Bearbeiter</span>
+          <AssigneeChips value={assignee} onChange={setAssignee} />
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
           <BellIcon className="size-3.5" /> Erinnerung
         </span>
-        <Input type="datetime-local" size="sm" className="w-52" aria-label="Erinnerung" value={remind} onChange={(e) => setRemind(e.target.value)} />
-        {remind && (
-          <Button size="icon-xs" variant="ghost-muted" aria-label="Erinnerung entfernen" onClick={() => setRemind("")}>
-            <XIcon />
-          </Button>
-        )}
+        <DatePicker withTime className="w-52" ariaLabel="Erinnerung" placeholder="Keine Erinnerung" value={remind} onChange={setRemind} />
         {kind === "aufgabe" && (
           <SimpleSelect className="w-44" ariaLabel="Wiederholung" value={recurrence} onChange={setRecurrence} options={recurrenceOptions(recurrence)} />
         )}

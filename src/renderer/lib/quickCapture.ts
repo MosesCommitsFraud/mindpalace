@@ -3,7 +3,7 @@
 // AI's first proposal is applied to the saved entry (further proposals become extra entries).
 import type { QuickCapturePayload } from "../../shared/api";
 import { addEntries, ensureTopicPathDraft } from "./actions";
-import { buildFormulatePrompt, FORMULATE_SCHEMA, runAi, type FormulatedEntry } from "./ai";
+import { buildFormulatePrompt, FORMULATE_SCHEMA, resolveFormulated, runAi, type FormulatedEntry } from "./ai";
 import { findTopicByPath, indexTopics, inheritedAssignee, parseAssigneeTag, uid, URGENT_RE } from "./model";
 import { commit, getState, showToast } from "./store";
 
@@ -44,7 +44,7 @@ export async function handleQuickCapture(p: QuickCapturePayload): Promise<void> 
   try {
     const prompt = buildFormulatePrompt({ note, data: getState().data, topicId });
     const res = await runAi<{ entries: FormulatedEntry[] }>("formulate", prompt, FORMULATE_SCHEMA);
-    proposals = (res.entries ?? []).filter((x) => x.title?.trim()).slice(0, 8);
+    proposals = resolveFormulated(res.entries ?? [], getState().data).filter((x) => x.title?.trim()).slice(0, 8);
   } catch (e) {
     showToast(`Schnellerfassung gespeichert, Ausformulieren fehlgeschlagen: ${(e as Error).message}`, { ms: 10000 });
     return;

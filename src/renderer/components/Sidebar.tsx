@@ -43,9 +43,10 @@ import {
   trashTopic,
 } from "../lib/actions";
 import { cn } from "../lib/cn";
+import { beginEntryDrag, setDragGhost } from "../lib/dnd";
 import { archiveTree, derived } from "../lib/derive";
-import { parseAssigneeTag, sortTasks } from "../lib/model";
-import { DEFAULT_SIDEBAR, redoLast, setUi, undoLast, useStore } from "../lib/store";
+import { assigneeName, assigneeNames, parseAssigneeTag, sortTasks } from "../lib/model";
+import { DEFAULT_SIDEBAR, DEFAULT_UI_SIZE, redoLast, setUi, undoLast, useStore } from "../lib/store";
 import { openNewNote, sameSel, select, setView, useView, type Selection } from "../lib/view";
 import { Button } from "./db/button";
 import { Input } from "./db/input";
@@ -57,7 +58,7 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuSub, MenuSubPopup, MenuSu
 import { TopicMenu } from "./TopicMenu";
 import { AppLogo } from "./Logo";
 import { openTopicSettings } from "./TopicSettingsDialog";
-import { TopicIcon } from "./TopicIcon";
+import { hueStyle, TOPIC_ICON_TINT, TopicIcon, useTopicHue } from "./TopicIcon";
 import { SidebarFooter } from "./SidebarFooter";
 import { TaskCheck } from "./TaskCheck";
 import { Hint } from "./Hint";
@@ -105,7 +106,10 @@ function useDrop(onDrop: (kind: "topic" | "entry", id: string) => void, accept: 
 }
 
 export function Sidebar() {
-  const width = useStore((s) => s.ui.sidebarWidth);
+  // An untouched sidebar grows with the interface size; a width the user dragged stays as set.
+  const width = useStore((s) =>
+    s.ui.sidebarWidth === DEFAULT_SIDEBAR ? Math.round((DEFAULT_SIDEBAR * (s.ui.uiSize ?? DEFAULT_UI_SIZE)) / 16) : s.ui.sidebarWidth,
+  );
   const undo = useStore((s) => s.undo);
   const search = useView((v) => v.search);
   const searchArchive = useView((v) => v.searchArchive);
@@ -133,8 +137,21 @@ export function Sidebar() {
     >
       {/* Title row: brand, like DevBench's sidebar chrome. */}
       <div className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2.5 px-4">
-        <AppLogo size={19} />
-        <span className="inline-flex min-w-0 items-center font-brand text-[16px] leading-none font-semibold tracking-[-0.03em] [font-stretch:87%]">mindpalace</span>
+        {/* Logo + wordmark lead home: all entries, search cleared, chat closed. */}
+        <button
+          type="button"
+          onClick={() => select({ type: "all" })}
+          title="Zur Startseite"
+          className="-mx-1 flex min-w-0 cursor-pointer items-end gap-2 rounded-md px-1 py-0.5 outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <AppLogo size={19} />
+          {/* Ascender ("d", 0.73em in Outfit) to baseline spans the logo's drawn height (19px * 21/22);
+              the box is trimmed to cap height and baseline so it lines up with the logo's bottom edge,
+              which sits 0.43px above the SVG's. Descenders hang below, as in a printed wordmark. */}
+          <span className="mb-[0.43px] min-w-0 font-brand text-[24.85px] leading-none font-semibold tracking-[-0.03em] [text-box:trim-both_cap_alphabetic]">
+            mindpalace
+          </span>
+        </button>
       </div>
 
       <div className="flex shrink-0 flex-col gap-0.5 px-2 pb-2">
@@ -342,7 +359,8 @@ function TopicNode({ topic, depth }: { topic: Topic; depth: number }) {
   const selected = sameSel(sel, { type: "topic", id: topic.id });
   const drop = useDrop((kind, id) => (kind === "topic" ? moveTopic(id, topic.id) : moveEntry(id, topic.id)));
   const setOpen = (v: boolean) => setUi((ui) => ({ treeOpen: { ...ui.treeOpen, [topic.id]: v } }));
-  const ctx = useContextMenu();
+  const ctx = useContextMenu({ rightClick: true });
+  const hue = useTopicHue(topic.id);
 
   return (
     <div className="relative">
@@ -351,6 +369,7 @@ function TopicNode({ topic, depth }: { topic: Topic; depth: number }) {
         tabIndex={0}
         draggable
         onDragStart={(e) => {
+          setDragGhost(e);
           e.dataTransfer.setData(MT, topic.id);
           e.dataTransfer.effectAllowed = "move";
         }}
@@ -366,7 +385,7 @@ function TopicNode({ topic, depth }: { topic: Topic; depth: number }) {
         style={{ paddingInlineStart: `calc(var(--sidebar-row-content-inset) + ${depth * 14}px)` }}
         {...drop.props}
       >
-        <TopicIcon topic={topic} open={open && hasKids} className={cn(ICON, depth === 0 && "text-sidebar-foreground/70")} />
+        <TopicIcon topic={topic} open={open && hasKids} className={cn("size-4 shrink-0", TOPIC_ICON_TINT, depth > 0 && "opacity-75")} style={hueStyle(hue)} />
         <span className="min-w-0 flex-1 truncate">{topic.name}</span>
         {agg.urgent > 0 && <PriorityIcon priority={4} className="size-3" />}
         {agg.open > 0 && <span className="shrink-0 text-xs tabular-nums text-sidebar-muted-foreground group-hover/row:hidden">{agg.open}</span>}
@@ -435,8 +454,14 @@ function TopicNode({ topic, depth }: { topic: Topic; depth: number }) {
         </InlineInput>
       )}
       {open && hasKids && (
-        <div className="relative">
-          <span aria-hidden className="absolute inset-y-1 w-px bg-sidebar-border" style={{ left: `calc(var(--sidebar-row-content-inset) + ${depth * 14 + 7.5}px)` }} />
+        <div className="group/tree relative">
+          {/* Indent guide under the parent's icon: hidden at rest (indent and the lighter icons carry the
+              hierarchy), it fades in only while the pointer is over the subtree. */}
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-y-1.5 w-px rounded-full bg-sidebar-foreground/12 opacity-0 transition-opacity duration-200 group-hover/tree:opacity-100"
+            style={{ left: `calc(var(--sidebar-row-content-inset) + ${depth * 14 + 7.5}px)` }}
+          />
           {children.map((c) => (
             <TopicNode key={c.id} topic={c} depth={depth + 1} />
           ))}
@@ -466,6 +491,8 @@ function TaskNode({ entry, depth }: { entry: Entry; depth: number }) {
         tabIndex={0}
         draggable
         onDragStart={(e) => {
+          setDragGhost(e);
+          beginEntryDrag(entry.id);
           e.dataTransfer.setData(ME, entry.id);
           e.dataTransfer.effectAllowed = "move";
         }}
@@ -671,8 +698,9 @@ function AssigneeDropdown() {
   const current = sel.type === "assignee" ? sel.code : null;
   const openCount = (code: string) => d.active.filter((e) => e.kind === "aufgabe" && !e.done && e.assignee === code).length;
   const query = q.trim().toUpperCase();
-  const list = data.assignees.filter((a) => !query || a.includes(query));
-  const canAdd = !!query && /^[A-Z0-9ÄÖÜ]{1,8}$/.test(query) && !data.assignees.includes(query);
+  // Found by code or by name ("max" finds MH = Max Huber).
+  const list = data.assignees.filter((a) => !query || a.includes(query) || assigneeNames(data, a).some((n) => n.toUpperCase().includes(query)));
+  const canAdd = !!query && /^[A-Z0-9ÄÖÜ]{1,8}$/.test(query) && !data.assignees.includes(query) && !data.assignees.some((a) => assigneeNames(data, a).some((n) => n.toUpperCase() === query));
   const pick = (code: string) => {
     select({ type: "assignee", code });
     setOpen(false);
@@ -721,7 +749,7 @@ function AssigneeDropdown() {
               nativeInput
               size="sm"
               value={q}
-              placeholder="Suchen oder neues Kürzel, z. B. MF"
+              placeholder="Name oder Kürzel suchen, neues Kürzel anlegen"
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -742,11 +770,14 @@ function AssigneeDropdown() {
                   onClick={() => pick(a)}
                   onKeyDown={(e) => e.key === "Enter" && pick(a)}
                   onContextMenu={(e) => (e.preventDefault(), e.stopPropagation(), setEditing(a))}
-                  className="group/assignee flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm text-foreground outline-none hover:bg-accent focus-visible:bg-accent"
+                  className="group/assignee flex min-h-9 py-1 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm text-foreground outline-none hover:bg-accent focus-visible:bg-accent"
                 >
                   <AssigneePill code={a} className="min-w-9 justify-center" />
-                  <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                    {n ? `${n} offene ${n === 1 ? "Aufgabe" : "Aufgaben"}` : "keine offenen Aufgaben"}
+                  <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                    {assigneeName(data, a) && <span className="truncate text-foreground">{assigneeName(data, a)}</span>}
+                    <span className={cn("truncate text-muted-foreground", assigneeName(data, a) && "text-xs")}>
+                      {n ? `${n} offene ${n === 1 ? "Aufgabe" : "Aufgaben"}` : "keine offenen Aufgaben"}
+                    </span>
                   </span>
                   {current === a && <CheckIcon className="size-4 shrink-0 text-foreground" />}
                   <Hint label={`${a} bearbeiten: Name, Farbe, löschen`}>

@@ -12,6 +12,8 @@ export const DEFAULT_SETTINGS: Settings = {
   themeId: "default",
   themeHalves: {},
   activeProvider: "claude",
+  fallbackProvider: null,
+  fallbackModel: "",
   providers: {
     claude: {
       enabled: true,
@@ -136,6 +138,11 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
     };
   }
   if (patch.activeProvider === "claude" || patch.activeProvider === "codex" || patch.activeProvider === "local") out.activeProvider = patch.activeProvider;
+  if (patch.fallbackProvider === null || patch.fallbackProvider === "claude" || patch.fallbackProvider === "codex" || patch.fallbackProvider === "local")
+    out.fallbackProvider = patch.fallbackProvider;
+  if (typeof patch.fallbackModel === "string") out.fallbackModel = patch.fallbackModel.trim().slice(0, 120);
+  // A model belongs to its provider: switching the fallback provider drops it unless the patch sets a new one.
+  else if ("fallbackProvider" in patch && out.fallbackProvider !== base.fallbackProvider) out.fallbackModel = "";
   if (isObject(patch.providers)) {
     out.providers.claude = mergeProvider(out.providers.claude, patch.providers.claude);
     out.providers.codex = mergeProvider(out.providers.codex, patch.providers.codex);
@@ -590,4 +597,24 @@ export const PROVIDER_LABELS: Record<ProviderId, string> = { claude: "Claude Cod
 /** Label for messages: the local provider's display name, otherwise the fixed CLI label. */
 export function providerLabel(settings: Settings, id: ProviderId): string {
   return id === "local" ? settings.providers.local.displayName || PROVIDER_LABELS.local : PROVIDER_LABELS[id];
+}
+
+/* ------------------------------------------------------------------ */
+/* Fallback provider                                                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The fallback runs with the model chosen for it (settings.fallbackModel) or its own configured models:
+ * model, effort and mode choices of the request belong to the standard provider.
+ */
+export function fallbackRequest(req: AiRequest, provider: ProviderId, model = ""): AiRequest {
+  const { model: _m, effort: _e, fastMode: _f, contextWindow: _c, thinking: _t, ...rest } = req;
+  return { ...rest, provider, ...(model ? { model } : {}) };
+}
+
+/** Which provider to try when `provider` failed; null = none. Only the standard provider falls back. */
+export function fallbackFor(settings: Settings, provider: ProviderId): ProviderId | null {
+  const fb = settings.fallbackProvider;
+  if (!fb || fb === provider || provider !== settings.activeProvider) return null;
+  return settings.providers[fb]?.enabled ? fb : null;
 }

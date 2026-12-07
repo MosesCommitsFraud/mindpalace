@@ -201,3 +201,25 @@ test("claudeInvocation follows DevBench's model selection compile", () => {
   assert.equal(fallback.effort, "low");
   assert.equal(fallback.settings, "");
 });
+
+test("fallbackProvider: merge, selection and request cleanup", () => {
+  assert.equal(h.DEFAULT_SETTINGS.fallbackProvider, null);
+  const s = h.mergeSettings(h.DEFAULT_SETTINGS, { activeProvider: "local", fallbackProvider: "claude" });
+  assert.equal(s.fallbackProvider, "claude");
+  assert.equal(h.mergeSettings(s, { fallbackProvider: "bogus" }).fallbackProvider, "claude");
+  assert.equal(h.mergeSettings(s, { fallbackProvider: null }).fallbackProvider, null);
+  // Only the standard provider falls back, never onto itself, never onto a disabled one.
+  assert.equal(h.fallbackFor(s, "local"), "claude");
+  assert.equal(h.fallbackFor(s, "codex"), null);
+  assert.equal(h.fallbackFor({ ...s, fallbackProvider: "local" }, "local"), null);
+  assert.equal(h.fallbackFor(h.mergeSettings(s, { providers: { claude: { enabled: false } } }), "local"), null);
+  const req = h.fallbackRequest({ task: "chat", prompt: "p", schema: {}, provider: "local", model: "x", effort: "high", fastMode: true, thinking: true }, "claude");
+  assert.deepEqual(req, { task: "chat", prompt: "p", schema: {}, provider: "claude" });
+  assert.equal(h.fallbackRequest({ task: "chat", prompt: "p", schema: {}, model: "x" }, "claude", "claude-opus-5-5").model, "claude-opus-5-5");
+  assert.equal(h.DEFAULT_SETTINGS.fallbackModel, "");
+  const withModel = h.mergeSettings(s, { fallbackModel: " haiku " });
+  assert.equal(withModel.fallbackModel, "haiku");
+  assert.equal(h.mergeSettings(withModel, { fallbackProvider: "claude" }).fallbackModel, "haiku");
+  assert.equal(h.mergeSettings(withModel, { fallbackProvider: "codex" }).fallbackModel, "");
+  assert.equal(h.mergeSettings(withModel, { fallbackProvider: "codex", fallbackModel: "gpt-5.5" }).fallbackModel, "gpt-5.5");
+});

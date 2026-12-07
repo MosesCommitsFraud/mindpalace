@@ -9,7 +9,7 @@ import type { AiEffort, ProviderId } from "../../shared/api";
 import { catalogModels, findCatalogModel, type CatalogModel, type CatalogOption } from "../../shared/modelCatalog";
 import { getChatState, setSelection, useChat, type ChatSelection } from "../lib/chat";
 import { cn } from "../lib/cn";
-import { PROVIDER_IDS, providerLabel, useLocalModels } from "../lib/providers";
+import { localCatalogModel, PROVIDER_IDS, providerLabel, useLocalCaps, useLocalModels } from "../lib/providers";
 import { useStore } from "../lib/store";
 import { setView } from "../lib/view";
 import { Hint } from "./Hint";
@@ -66,6 +66,7 @@ interface Row {
 function useProviderGroups(): { provider: ProviderId; label: string; configured: string; rows: Row[] }[] {
   const settings = useStore((s) => s.settings);
   const local = useLocalModels();
+  const caps = useLocalCaps();
   if (!settings) return [];
   return PROVIDER_IDS.filter((id) => settings.providers[id]?.enabled).map((id) => {
     const label = providerLabel(id, settings);
@@ -74,7 +75,13 @@ function useProviderGroups(): { provider: ProviderId; label: string; configured:
         provider: id,
         label,
         configured: settings.providers.local.model,
-        rows: localModelList(local.list, settings.providers.local.model).map((m) => ({ provider: id, slug: m.value, name: m.name, legacy: false })),
+        rows: localModelList(local.list.length ? local.list : caps.map((c) => c.id), settings.providers.local.model).map((m) => ({
+          provider: id,
+          slug: m.value,
+          name: m.name,
+          legacy: false,
+          catalog: localCatalogModel(m.value, caps.find((c) => c.id === m.value)),
+        })),
       };
     }
     const quick = settings.providers[id].modelQuick;
@@ -150,7 +157,10 @@ export function ChatModelPicker() {
   const provider: ProviderId = settings && sel.provider && settings.providers[sel.provider]?.enabled ? sel.provider : (settings?.activeProvider ?? "claude");
   const group = groups.find((g) => g.provider === provider);
   const rawModel = sel.model !== undefined && sel.provider === provider ? sel.model : (group?.configured ?? "");
-  const catalog = provider === "local" ? undefined : findCatalogModel(provider, rawModel);
+  const localCaps = useLocalCaps();
+  const localModel = rawModel || settings?.providers.local.model || localCaps[0]?.id || "";
+  const catalog =
+    provider === "local" ? (localModel ? localCatalogModel(localModel, localCaps.find((c) => c.id === localModel)) : undefined) : findCatalogModel(provider, rawModel);
   const model = catalog?.slug ?? rawModel;
   const name = modelName(provider, model);
   const currentEffort = sel.effort || catalog?.efforts.find((e) => e.isDefault)?.id || "";
@@ -210,7 +220,7 @@ export function ChatModelPicker() {
           />
         }
       >
-        <ProviderInstanceIcon driverKind={provider} displayName={providerLabel(provider, settings)} size="compact" className="size-4" iconClassName="size-4" />
+        <ProviderInstanceIcon driverKind={provider} displayName={providerLabel(provider, settings)} size="compact" className="size-4" iconClassName="size-4" model={provider === "local" ? model : undefined} />
         <span data-composer-control-label className="min-w-0 truncate">
           {name}
         </span>
@@ -318,7 +328,7 @@ export function ChatModelPicker() {
                       onClick={() => pickModel(r)}
                       className="group flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-sm outline-none hover:bg-foreground/[0.09] data-highlighted:bg-foreground/[0.09] sm:min-h-7"
                     >
-                      <ProviderInstanceIcon driverKind={r.provider} displayName={r.providerLabel} className="size-4" iconClassName="size-4" indicatorBackground="var(--popover)" />
+                      <ProviderInstanceIcon driverKind={r.provider} displayName={r.providerLabel} className="size-4" iconClassName="size-4" indicatorBackground="var(--popover)" model={r.provider === "local" ? r.slug : undefined} />
                       <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
                         <span className="min-w-0 truncate leading-snug" title={r.slug}>
                           {r.name}

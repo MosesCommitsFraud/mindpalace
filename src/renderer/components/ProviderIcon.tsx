@@ -2,6 +2,7 @@ import { ServerIcon } from "lucide-react";
 import type { SVGProps } from "react";
 import type { ProviderId } from "../../shared/api";
 import { cn } from "../lib/cn";
+import { useLocalAutoIcon, useLocalCaps } from "../lib/providers";
 import { useStore } from "../lib/store";
 
 // Provider marks copied from DevBench (apps/web/src/components/Icons.tsx).
@@ -33,19 +34,47 @@ export const ClaudeAI: Icon = ({ className, ...props }) => (
   </svg>
 );
 
-/** The local model's mark: the user's own icon (settings.providers.local.iconDataUrl) or DevBench's server icon. */
-export function LocalModelIcon({ size, className }: { size?: number; className?: string }) {
+/**
+ * The local model's mark: the user's own icon (settings.providers.local.iconDataUrl) wins; otherwise the icon
+ * detected for the model (brand mark from its name / vLLM root / Hugging Face org, tinted with the text colour,
+ * or the org's avatar), else DevBench's server icon. Without `model` the configured (or first served) model counts.
+ */
+export function LocalModelIcon({ size, className, model }: { size?: number; className?: string; model?: string | null }) {
   const iconDataUrl = useStore((s) => s.settings?.providers.local?.iconDataUrl ?? "");
-  if (iconDataUrl) {
+  const configured = useStore((s) => s.settings?.providers.local?.model ?? "");
+  const caps = useLocalCaps();
+  const auto = useLocalAutoIcon(model || configured || caps[0]?.id);
+  const src = iconDataUrl || (auto?.kind === "image" ? auto.url : "");
+  if (src) {
     return (
       <img
-        src={iconDataUrl}
+        src={src}
         alt=""
         aria-hidden
         draggable={false}
         width={size}
         height={size}
         className={cn("shrink-0 rounded-[3px] object-contain", className)}
+      />
+    );
+  }
+  if (auto?.kind === "brand") {
+    return (
+      <span
+        aria-hidden
+        data-icon-key={auto.key}
+        className={cn("inline-block size-4 shrink-0 bg-current", className)}
+        style={{
+          ...(size ? { width: size, height: size } : {}),
+          maskImage: `url("${auto.url}")`,
+          WebkitMaskImage: `url("${auto.url}")`,
+          maskSize: "contain",
+          WebkitMaskSize: "contain",
+          maskRepeat: "no-repeat",
+          WebkitMaskRepeat: "no-repeat",
+          maskPosition: "center",
+          WebkitMaskPosition: "center",
+        }}
       />
     );
   }

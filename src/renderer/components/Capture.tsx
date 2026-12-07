@@ -3,7 +3,7 @@ import { CheckIcon, ChevronDownIcon, FolderIcon, GitMergeIcon, LightbulbIcon, Li
 import type { ImportedMessage, Priority } from "../../shared/api";
 import { parseRecurrence, recurrenceToString } from "../../shared/reminders";
 import { addEntries, applyMerge, jumpToEntry, notifySimilar } from "../lib/actions";
-import { buildFormulatePrompt, buildImportPrompt, buildMergePrompt, FORMULATE_SCHEMA, MERGE_SCHEMA, runAi, type FormulatedEntry } from "../lib/ai";
+import { buildFormulatePrompt, buildImportPrompt, buildMergePrompt, FORMULATE_SCHEMA, MERGE_SCHEMA, resolveFormulated, runAi, type FormulatedEntry } from "../lib/ai";
 import { onImport, sourceLine } from "../lib/importer";
 import { recurrenceOptions } from "./EntryRow";
 import { mergePatch, type MergeAiResult } from "../lib/merge";
@@ -21,6 +21,8 @@ import { PrioritySelect } from "./PriorityIcon";
 import { useMentions } from "./MentionMenu";
 import { Badge } from "./db/badge";
 import { Button } from "./db/button";
+import { DatePicker } from "./DatePicker";
+import { AssigneeChips } from "./Assignee";
 import { Input } from "./db/input";
 import { Textarea } from "./db/textarea";
 import { AiIcon } from "./AiIcon";
@@ -181,7 +183,7 @@ export function Capture() {
       const prompt = buildFormulatePrompt({ note, data: getState().data, topicId: contextTopic });
       const res = await runAi<{ entries: FormulatedEntry[] }>("formulate", prompt, FORMULATE_SCHEMA);
       if (cancelRef.current) return;
-      const list = toDrafts(res.entries ?? [], note);
+      const list = toDrafts(resolveFormulated(res.entries ?? [], getState().data), note);
       if (!list.length) showToast("Daraus ließ sich nichts ableiten – etwas mehr schreiben?");
       setRawNote(note);
       setImported(null);
@@ -234,7 +236,7 @@ export function Capture() {
       const prompt = buildImportPrompt({ msg, data: getState().data, topicId: contextTopic });
       const res = await runAi<{ entries: FormulatedEntry[] }>("formulate", prompt, FORMULATE_SCHEMA);
       if (cancelRef.current) return;
-      const list = toDrafts(res.entries ?? [], msg.body);
+      const list = toDrafts(resolveFormulated(res.entries ?? [], getState().data), msg.body);
       setDrafts(list.length ? list : plain());
     } catch (err) {
       if (!cancelRef.current) {
@@ -503,15 +505,13 @@ export function Capture() {
                   {x.kind === "aufgabe" && (
                     <>
                       <div className="flex flex-wrap items-center gap-2">
-                        <Input type="date" size="sm" className="w-40" value={x.due} onChange={(e) => patch(x.key, { due: e.target.value })} />
-                        <SimpleSelect
-                          className="w-36"
-                          value={x.assignee}
-                          onChange={(v) => patch(x.key, { assignee: v })}
-                          options={[{ value: "", label: "Kein Bearbeiter" }, ...[...new Set([...data.assignees, ...(x.assignee ? [x.assignee] : [])])].map((a) => ({ value: a, label: a }))]}
-                        />
+                        <DatePicker className="w-40" ariaLabel="Fällig" placeholder="Kein Termin" value={x.due} onChange={(v) => patch(x.key, { due: v })} />
                         <SimpleSelect className="w-44" ariaLabel="Wiederholung" value={x.recurrence} onChange={(v) => patch(x.key, { recurrence: v })} options={recurrenceOptions(x.recurrence)} />
                         <PrioritySelect value={x.priority ?? (x.urgent ? 4 : 0)} onChange={(p) => patch(x.key, { priority: p, urgent: p === 4 })} />
+                      </div>
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="shrink-0 text-xs text-muted-foreground">Bearbeiter</span>
+                        <AssigneeChips value={x.assignee} onChange={(v) => patch(x.key, { assignee: v })} />
                       </div>
                     </>
                   )}

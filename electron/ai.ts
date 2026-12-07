@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AiRequest, AiResult, ProviderId } from "../src/shared/api";
 import type { CoreContext } from "./context";
-import { claudeInvocation, codexModelFromOutput, effortFor, extractJson, parseClaudeOutput, pickModel, providerLabel, tailText } from "./helpers";
+import { claudeInvocation, codexModelFromOutput, effortFor, extractJson, fallbackFor, fallbackRequest, parseClaudeOutput, pickModel, providerLabel, tailText } from "./helpers";
 import { runLocal } from "./localModel";
 import { runProcess } from "./proc";
 import { cliEnv, resolveBinary } from "./providers";
@@ -146,14 +146,10 @@ async function runCodex(ctx: CoreContext, bin: string, req: AiRequest): Promise<
   }
 }
 
-export async function runAi(ctx: CoreContext, req: AiRequest): Promise<AiResult> {
+async function runOn(ctx: CoreContext, provider: ProviderId, req: AiRequest): Promise<AiResult> {
   const settings = ctx.getSettings();
-  const provider: ProviderId =
-    req?.provider === "codex" || req?.provider === "claude" || req?.provider === "local" ? req.provider : settings.activeProvider;
   const label = providerLabel(settings, provider);
   try {
-    if (!req || typeof req.prompt !== "string" || !req.prompt.trim()) return { ok: false, provider, error: "Leerer Prompt." };
-    if (!req.schema || typeof req.schema !== "object") return { ok: false, provider, error: "Kein JSON-Schema angegeben." };
     if (!settings.providers[provider].enabled) return { ok: false, provider, error: `${label} ist in den Einstellungen deaktiviert.` };
     if (provider === "local") return await runLocal(ctx, req);
     const resolved = await resolveBinary(ctx, provider);
@@ -162,4 +158,22 @@ export async function runAi(ctx: CoreContext, req: AiRequest): Promise<AiResult>
   } catch (e) {
     return { ok: false, provider, error: `${label}: ${(e as Error)?.message ?? String(e)}` };
   }
+}
+
+export async function runAi(ctx: CoreContext, req: AiRequest): Promise<AiResult> {
+  const settings = ctx.getSettings();
+  const provider: ProviderId =
+    req?.provider === "codex" || req?.provider === "claude" || req?.provider === "local" ? req.provider : settings.activeProvider;
+  if (!req || typeof req.prompt !== "string" || !req.prompt.trim()) return { ok: false, provider, error: "Leerer Prompt." };
+  if (!req.schema || typeof req.schema !== "object") return { ok: false, provider, error: "Kein JSON-Schema angegeben." };
+  const first = await runOn(ctx, provider, req);
+  if (first.ok) return first;
+  const fb = fallbackFor(ctx.getSettings(), provider);
+  if (!fb) return first;
+  console.warn(`[ai] ${provider} failed, falling back to ${fb}: ${first.error}`);
+  const second = await runOn(ctx, fb, fallbackRequest(req, fb, ctx.getSettings().fallbackModel));
+  if (second.ok) return { ...second, fallbackFrom: provider, fallbackReason: first.error };
+  return { ok: false, provider, error: `${first.error}
+
+Ausweichen auf ${providerLabel(settings, fb)} ist ebenfalls fehlgeschlagen: ${second.error}` };
 }

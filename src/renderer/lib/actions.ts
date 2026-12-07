@@ -539,6 +539,7 @@ export function removeAssignee(code: string, unassign = false) {
   commit(unassign ? `Bearbeiter ${code} gelöscht` : `Bearbeiter ${code} aus der Liste entfernt`, (d) => {
     d.assignees = d.assignees.filter((a) => a !== code);
     if (d.assigneeColors) delete d.assigneeColors[code];
+    if (d.assigneeInfo) delete d.assigneeInfo[code];
     if (!unassign) return;
     for (const e of [...d.entries, ...d.trash.map((t) => t.entry).filter((x): x is Entry => !!x)]) if (e.assignee === code) e.assignee = null;
     for (const t of d.topics) if (t.defaultAssignee === code) t.defaultAssignee = null;
@@ -566,8 +567,27 @@ export function renameAssignee(from: string, to: string): boolean {
       d.assigneeColors[next] = d.assigneeColors[from];
       delete d.assigneeColors[from];
     }
+    if (d.assigneeInfo && from in d.assigneeInfo) {
+      d.assigneeInfo[next] = d.assigneeInfo[from];
+      delete d.assigneeInfo[from];
+    }
   }, { toast: true });
   return true;
+}
+
+/** Full name and other names of a person ("Max Huber", aliases "Maxi"). Empty values remove the info. */
+export function setAssigneeInfo(code: string, name: string, aliases: string[]) {
+  const clean = { name: name.trim().replace(/\s+/g, " "), aliases: [...new Set(aliases.map((a) => a.trim()).filter(Boolean))] };
+  // The editor saves on close; after a rename or delete the old code is gone and must not come back.
+  if (!getState().data.assignees.includes(code)) return;
+  const cur = getState().data.assigneeInfo?.[code];
+  if ((cur?.name ?? "") === clean.name && (cur?.aliases ?? []).join("|") === clean.aliases.join("|")) return;
+  commit(clean.name ? `Name von ${code}: ${clean.name}` : `Name von ${code} entfernt`, (d) => {
+    const next = { ...(d.assigneeInfo ?? {}) };
+    if (clean.name || clean.aliases.length) next[code] = clean;
+    else delete next[code];
+    d.assigneeInfo = next;
+  });
 }
 
 export function setAssigneeColor(code: string, hue: number | string) {

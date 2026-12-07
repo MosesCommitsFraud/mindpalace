@@ -1,5 +1,7 @@
-import type { AiEffort, AiTask, Entry, ProviderId, ImportedMessage, MindpalaceData } from "../../shared/api";
-import { descendantIds, indexTopics, isOpenTask, isTopicArchived, pathLabel, todayIso } from "./model";
+import type { AiEffort, AiResult, AiTask, Entry, ProviderId, ImportedMessage, MindpalaceData } from "../../shared/api";
+import { providerLabel } from "./providers";
+import { getState, showToast } from "./store";
+import { assigneeNames, descendantIds, indexTopics, isOpenTask, isTopicArchived, pathLabel, todayIso } from "./model";
 
 /* Schemas are "strict" compatible (Codex/OpenAI): every property required, no additional props, no nulls. */
 
@@ -55,6 +57,19 @@ export const STRUCTURE_SCHEMA = {
   properties: { title: str, core: str, bullets: strArr },
 };
 
+/** "MH = Max Huber, auch „Maxi“" – how the AI learns who is behind a code. */
+function personLabel(data: MindpalaceData, code: string): string {
+  const info = data.assigneeInfo?.[code];
+  if (!info) return code;
+  const aka = info.aliases.length ? `, auch „${info.aliases.join("“, „")}“` : "";
+  return `${code}${info.name ? ` = ${info.name}` : ""}${aka}`;
+}
+
+/** Legend of all people for prompts that only show codes. */
+function peopleLegend(data: MindpalaceData): string {
+  return data.assignees.filter((c) => data.assigneeInfo?.[c]).map((c) => `- ${personLabel(data, c)}`).join("\n");
+}
+
 const WEEKDAYS = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
 
 const STYLE_RULES = `Formulierungsregeln:
@@ -78,10 +93,31 @@ export function buildFormulatePrompt(opts: {
   const { note, data, topicId } = opts;
   const idx = indexTopics(data.topics);
   const now = new Date();
-  const topics = data.topics
-    .filter((t) => !isTopicArchived(idx, t.id))
-    .map((t) => pathLabel(idx, t.id))
-    .sort((a, b) => a.localeCompare(b, "de"));
+  const live = data.topics.filter((t) => !isTopicArchived(idx, t.id));
+  const liveIds = new Set(live.map((t) => t.id));
+  // Recent entry titles per topic help to place notes that only name a customer, product or project.
+  const recent = new Map<string, string[]>();
+  for (const e of [...data.entries].sort((a, b) => b.updatedAt - a.updatedAt)) {
+    if (!e.topicId || e.archived || !liveIds.has(e.topicId)) continue;
+    const list = recent.get(e.topicId) ?? [];
+    if (list.length < 3) list.push(e.title.length > 50 ? e.title.slice(0, 50) + "…" : e.title);
+    recent.set(e.topicId, list);
+  }
+  const topics = live
+    .map((t) => {
+      const hints = recent.get(t.id);
+      return `${pathLabel(idx, t.id)}${hints?.length ? ` (${hints.join("; ")})` : ""}`;
+    })
+    .sort((a, b) => a.localeCompare(b, "de"))
+    .slice(0, 250);
+  // People with the topics they work in (topic default assignee first, then open tasks), most frequent first.
+  const people = data.assignees.map((code) => {
+    const count = new Map<string, number>();
+    for (const e of data.entries) if (e.assignee === code && e.topicId && liveIds.has(e.topicId) && isOpenTask(e)) count.set(e.topicId, (count.get(e.topicId) ?? 0) + 1);
+    for (const t of live) if (t.defaultAssignee === code) count.set(t.id, (count.get(t.id) ?? 0) + 100);
+    const where = [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([id]) => pathLabel(idx, id));
+    return `${personLabel(data, code)}${where.length ? ` (arbeitet in: ${where.join("; ")})` : ""}`;
+  });
   let context = "";
   if (topicId) {
     const ids = new Set([topicId, ...descendantIds(idx, topicId)]);
@@ -101,14 +137,25 @@ Regeln für die Einträge:
 - topicPath: passendes vorhandenes Thema als vollständiger Pfad mit „ › “ als Trenner. Passt keines, schlage ein neues vor (auch als Unterthema eines vorhandenen, z. B. „Vertrieb › Angebote“). Leer lassen nur, wenn wirklich nichts passt.
 - due: Fälligkeitsdatum als YYYY-MM-DD, wenn ein Termin genannt wird (relative Angaben wie „freitag“, „morgen“, „nächste woche“ in echtes Datum umrechnen; „freitag“ = der nächste kommende Freitag). Sonst leerer String.
 - urgent: true bei „dringend“, „asap“, „sofort“, „heute noch“, „!!“ o. ä. Nur für Aufgaben.
-- assignee: Nur bei Aufgaben. Kürzel des Bearbeiters, wenn die Notiz eine Person aus der Liste nennt („@MF“, „MF soll …“, „bei MH nachfragen“). Sonst leer. Bekannte Kürzel: ${data.assignees.join(", ") || "(keine)"}.
+- assignee: Nur bei Aufgaben. Kürzel des Bearbeiters, wenn die Notiz eine Person aus „Bekannte Personen“ nennt – per Kürzel („@MF“, „MF soll …“, „von MF“) oder per Name („Max muss noch …“, „Huber kümmert sich“, „bei Maxi nachfragen“). Gib immer das Kürzel aus, GENAU so wie in der Liste, nie den Namen. Sonst leer.
+- Termine, Vorstellungen, Besuche, Präsentationen und Meetings, die jemand vorbereiten oder wahrnehmen muss, sind Aufgaben (z. B. „Produktvorstellung bei Kunde X“).
 - subtasks: nur bei Aufgaben, sonst leer.
 ${RECURRENCE_RULE}
 
 ${STYLE_RULES}
 
-Vorhandene Themen:
+Abgleich mit vorhandenen Themen und Personen (wichtig):
+- Der Nutzer redet oft einfach frei drauflos (Diktat). Namen kommen dann falsch geschrieben, klein, getrennt oder lautschriftlich an: „Litev“/„Lithef“ kann „LITEF“ sein, „MS 2“/„em es zwei“ ist „MS2“, „Schmidt“ kann „Schmitt“ sein. Ordne solche Wörter dem passenden vorhandenen Thema bzw. der vorhandenen Person zu, wenn die Ähnlichkeit klar ist.
+- Prüfe JEDES Wort, das ein Kunde, Projekt, Produkt, Ort oder Kürzel sein könnte, gegen die Themen (samt Unterthemen und Stichworten) und gegen die Personen. Nennt die Notiz mehrere Themen (z. B. Kunde und Produkt), nimm das spezifischste – das, worum es inhaltlich geht.
+- Ein Kürzel, das als Thema geführt wird, ist kein Bearbeiter – und umgekehrt. Die Listen unten sagen, was was ist.
+- Vorhandenes Thema vor neuem Thema. Ein neues Thema nur, wenn wirklich nichts passt; dann möglichst als Unterthema eines vorhandenen.
+- In Titel und Text die Schreibweise aus den Listen verwenden (also „LITEF“, nicht „Litev“).
+
+Vorhandene Themen (in Klammern: Titel der letzten Einträge darin):
 ${topics.length ? topics.map((t) => `- ${t}`).join("\n") : "- (noch keine)"}
+
+Bekannte Personen (Kürzel = Name, weitere Namen; in Klammern: Themen, in denen sie arbeiten):
+${people.length ? people.map((p) => `- ${p}`).join("\n") : "- (keine)"}
 ${context}
 ${opts.noteLabel ?? "Notiz des Nutzers"}:
 """
@@ -196,8 +243,16 @@ ${[e.body, ...e.bullets].filter(Boolean).join("\n")}
 """`;
 }
 
+/** Tells the user that the standard provider failed and the fallback answered. */
+function noteFallback(res: AiResult): void {
+  if (!res.ok || !res.fallbackFrom) return;
+  const settings = getState().settings;
+  showToast(`${providerLabel(res.fallbackFrom, settings)} nicht erreichbar, ${providerLabel(res.provider, settings)} hat geantwortet.`);
+}
+
 export async function runAi<T>(task: AiTask, prompt: string, schema: Record<string, unknown>, effort?: AiEffort): Promise<T> {
   const res = await window.mindpalace.ai.run({ task, prompt, schema, ...(effort ? { effort } : {}) });
+  noteFallback(res);
   if (!res.ok) throw new Error(res.error);
   return res.data as T;
 }
@@ -220,6 +275,7 @@ export async function runAiFull<T>(
     ...(opts.contextWindow ? { contextWindow: opts.contextWindow } : {}),
     ...(typeof opts.thinking === "boolean" ? { thinking: opts.thinking } : {}),
   });
+  noteFallback(res);
   if (!res.ok) throw new Error(res.error);
   return { data: res.data as T, provider: res.provider, model: res.model, durationMs: res.durationMs };
 }
@@ -236,6 +292,49 @@ export interface FormulatedEntry {
   assignee: string;
   /** "", "daily", "weekdays", "weekly", "weekly:2", "monthly", … (see parseRecurrence). */
   recurrence: string;
+}
+
+/** Case, accents, spaces and punctuation don't count: "MS 2" = "ms2", "Litef" = "LITEF". */
+const norm = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]/g, "");
+
+/** Snaps the model's topicPath / assignee onto existing topics and people when they only differ in spelling
+ *  details, or when only the subtopic's name was given ("MS2" for "Produkte › MS2", if unambiguous). */
+export function resolveFormulated(entries: FormulatedEntry[], data: MindpalaceData): FormulatedEntry[] {
+  const idx = indexTopics(data.topics);
+  const live = data.topics.filter((t) => !isTopicArchived(idx, t.id));
+  const byPath = new Map(live.map((t) => [pathLabel(idx, t.id).split(" › ").map(norm).join("/"), t.id]));
+  const byName = new Map<string, string[]>();
+  for (const t of live) byName.set(norm(t.name), [...(byName.get(norm(t.name)) ?? []), t.id]);
+  const topicPathOf = (p: string): string => {
+    const parts = p.split(/\s*(?:›|>|\/)\s*/).filter(Boolean);
+    if (!parts.length) return p;
+    const full = byPath.get(parts.map(norm).join("/"));
+    if (full) return pathLabel(idx, full);
+    const leaf = parts.length === 1 ? byName.get(norm(parts[0])) : undefined;
+    return leaf?.length === 1 ? pathLabel(idx, leaf[0]) : p;
+  };
+  const people = new Map(data.assignees.map((a) => [norm(a), a]));
+  // Full names, first names and aliases also lead to the code – unless two people share them.
+  const byPersonName = new Map<string, string | null>();
+  for (const a of data.assignees)
+    for (const n of assigneeNames(data, a)) {
+      const k = norm(n);
+      if (k && !people.has(k)) byPersonName.set(k, byPersonName.has(k) && byPersonName.get(k) !== a ? null : a);
+    }
+  const codeOf = (raw: string) => {
+    const k = norm(raw.replace(/^@/, ""));
+    return people.get(k) ?? byPersonName.get(k) ?? raw;
+  };
+  return entries.map((x) => ({
+    ...x,
+    topicPath: x.topicPath ? topicPathOf(x.topicPath) : x.topicPath,
+    assignee: x.assignee ? codeOf(x.assignee) : x.assignee,
+  }));
 }
 
 /** Thoughts count as "long" when they are prose (no bullets) over ~280 chars. */
@@ -259,6 +358,7 @@ export interface ChatTurn {
 
 /** Prompt for a question over the Gedankenpalast; `context` comes from search.buildChatContext. */
 export function buildChatPrompt(opts: { question: string; context: string; history: ChatTurn[]; attached?: boolean }): string {
+  const legend = peopleLegend(getState().data);
   const hist = opts.history
     .slice(-6)
     .map((t) => `${t.role === "user" ? "Frage" : "Antwort"}: ${t.text.length > 1500 ? t.text.slice(0, 1500) + " …" : t.text}`)
@@ -272,8 +372,10 @@ Regeln:
 - Kennungen erscheinen in der Antwort NUR in [[…]]; nie als Text („x15“) und nie zum Zählen oder Erwähnen.
 - Datumsangaben relativ zu heute einordnen (z. B. „morgen“, „seit 2 Tagen überfällig“). „Bis Freitag“ = bis zum nächsten Freitag.
 - Steht etwas nicht im Material, sag das offen. Erfinde keine Einträge, Namen, Termine oder Zahlen.
-- Bearbeiter sind Kürzel wie „MF“; nenne sie so.
-${opts.attached ? "- Der Nutzer hat Einträge in den Chat gezogen (Abschnitt „Vom Nutzer angehängte Einträge“). „Das“, „dieser Eintrag“, „die Aufgabe“ usw. meinen diese Einträge. Soll etwas umformuliert, ergänzt oder aufgeteilt werden, gib den fertigen Vorschlag direkt aus.\n" : ""}${hist ? `\nBisheriger Verlauf:\n${hist}\n` : ""}
+- Bearbeiter sind Kürzel wie „MF“; nenne sie so (bei bekanntem Namen gern „Max Huber (MH)“). Fragt der Nutzer nach einem Namen („Was muss Max noch machen?“), ist das Kürzel dieser Person gemeint.
+${legend ? `Personen:
+${legend}
+` : ""}${opts.attached ? "- Der Nutzer hat Einträge in den Chat gezogen (Abschnitt „Vom Nutzer angehängte Einträge“). „Das“, „dieser Eintrag“, „die Aufgabe“ usw. meinen diese Einträge. Soll etwas umformuliert, ergänzt oder aufgeteilt werden, gib den fertigen Vorschlag direkt aus.\n" : ""}${hist ? `\nBisheriger Verlauf:\n${hist}\n` : ""}
 Material:
 """
 ${opts.context}

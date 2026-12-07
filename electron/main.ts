@@ -11,6 +11,7 @@ import { installVcRuntime, vcRuntimeMissing } from "./vcRuntime";
 import { autoUpdateManaged, installCli } from "./cliManager";
 import type { CoreContext } from "./context";
 import { fetchLocalModels } from "./localModel";
+import { configureLocalCaps, localModelCaps } from "./localCaps";
 import { allProviderStatus, codexHome, latestVersion, openLogin } from "./providers";
 import { getSettings, onSettingsChange, updateSettings } from "./settings";
 import * as storage from "./storage";
@@ -55,6 +56,20 @@ const ctx: CoreContext = {
   getSettings,
   fetch: (input, init) => net.fetch(input as string, init as RequestInit),
 };
+
+/** Keys of the shipped brand icons: dist/model-icons (built), src/renderer/public/model-icons (dev). */
+function brandIconKeys(): Set<string> {
+  for (const dir of [path.join(app.getAppPath(), "dist", "model-icons"), path.join(app.getAppPath(), "src", "renderer", "public", "model-icons")]) {
+    try {
+      const keys = (JSON.parse(readFileSync(path.join(dir, "index.json"), "utf8")) as { keys?: unknown }).keys;
+      if (Array.isArray(keys) && keys.length) return new Set(keys.filter((k): k is string => typeof k === "string"));
+    } catch {
+      /* next */
+    }
+  }
+  return new Set();
+}
+configureLocalCaps({ cacheDir: path.join(app.getPath("userData"), "model-caps"), availableKeys: brandIconKeys() });
 
 /** Token/cost history (DevBench usage.summary): enabled providers' transcript folders. */
 const usageSummaryService = new UsageSummaryService({
@@ -475,6 +490,7 @@ function registerIpc(): void {
 
   ipcMain.handle("providers:usageSummary", (_e, input: UsageSummaryInput) => usageSummaryService.summary(input));
   ipcMain.handle("providers:localModels", () => fetchLocalModels(ctx, getSettings().providers.local).catch(() => [] as string[]));
+  ipcMain.handle("providers:localCaps", (_e, refresh: unknown) => localModelCaps(ctx, refresh === true).catch(() => []));
   ipcMain.handle("providers:pickLocalIcon", () => storage.pickIcon());
 
   ipcMain.handle("updates:getState", () => getUpdateState());

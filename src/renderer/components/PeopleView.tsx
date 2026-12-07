@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { CheckIcon, ChevronDownIcon, CopyIcon, ListFilterIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, UsersRoundIcon } from "lucide-react";
-import { addAssignee } from "../lib/actions";
+import { addAssignee, setAssigneeInfo } from "../lib/actions";
 import { AssigneeAvatar, AssigneeEditor } from "./Assignee";
 import { Popover, PopoverPopup, PopoverTrigger } from "./db/popover";
 import { cn } from "../lib/cn";
@@ -47,8 +47,12 @@ export function PeopleView() {
   const [value, setValue] = useState("");
 
   const submit = () => {
-    const v = value.trim().replace(/^@/, "");
-    if (v) addAssignee(v);
+    // "MH Max Huber" = code plus full name in one go.
+    const [code, ...rest] = value.trim().replace(/^@/, "").split(/\s+/);
+    if (code) {
+      addAssignee(code);
+      if (rest.length) setAssigneeInfo(code.toUpperCase(), rest.join(" "), []);
+    }
     setValue("");
     setAdding(false);
   };
@@ -80,7 +84,7 @@ export function PeopleView() {
               if (e.key === "Escape") (setValue(""), setAdding(false));
             }}
             onBlur={submit}
-            placeholder="Kürzel, z. B. MF – Enter zum Anlegen"
+            placeholder="Kürzel und Name, z. B. MH Max Huber – Enter zum Anlegen"
             className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
         </div>
@@ -89,7 +93,7 @@ export function PeopleView() {
       {!codes.length && !adding && (
         <div className={cn(GROUP, "flex flex-col items-center gap-1 px-6 py-12 text-center")}>
           <p className="text-sm font-medium text-foreground">Noch keine Bearbeiter</p>
-          <p className="text-xs text-muted-foreground">Lege Kürzel an, um Aufgaben zuzuteilen – oder schreibe @MF in eine Notiz.</p>
+          <p className="text-xs text-muted-foreground">Lege Kürzel mit Namen an, um Aufgaben zuzuteilen – dann reicht in Notizen auch „Max muss …“ statt @MH.</p>
         </div>
       )}
 
@@ -113,6 +117,7 @@ function PersonCard({ block, managed, defaultOpen = true }: { block: PersonBlock
   const [editOpen, setEditOpen] = useState(false);
   const ctx = useContextMenu();
   const { code, tasks } = block;
+  const fullName = useStore((s) => (code ? s.data.assigneeInfo?.[code]?.name : undefined));
   const urgent = tasks.filter((e) => e.urgent).length;
   return (
     <section className="flex min-w-0 flex-col gap-1.5">
@@ -121,6 +126,7 @@ function PersonCard({ block, managed, defaultOpen = true }: { block: PersonBlock
           <ChevronDownIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", !open && "-rotate-90")} />
           {code && <AssigneeAvatar code={code} />}
           <span className="truncate">{code ?? "Ohne Bearbeiter"}</span>
+          {fullName && <span className="truncate font-normal text-muted-foreground">{fullName}</span>}
         </button>
         <span className="text-xs tabular-nums text-muted-foreground">
           {tasks.length ? `${tasks.length} offen` : "keine offenen Aufgaben"}

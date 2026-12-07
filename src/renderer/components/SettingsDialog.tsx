@@ -4,7 +4,8 @@ import type { ProviderId, ProviderSettings, ProviderStatus } from "../../shared/
 import { cn } from "../lib/cn";
 import { installCli, PROVIDER_IDS, providerLabel, refreshLocalModels, refreshStatus, refreshUsage, useLocalModels, useProviders } from "../lib/providers";
 import { localModelList } from "./providers/modelPreferences";
-import { flushSave, loadFromDisk, showToast, updateSettings, useStore } from "../lib/store";
+import { catalogModels, findCatalogModel } from "../../shared/modelCatalog";
+import { DEFAULT_UI_SIZE, flushSave, loadFromDisk, setUi, showToast, UI_SIZES, updateSettings, useStore } from "../lib/store";
 import { setView, useView, type ViewState } from "../lib/view";
 import { AppModal } from "./db/AppModal";
 import { Button } from "./db/button";
@@ -164,14 +165,37 @@ function currentModelChoice(id: ProviderId, ps: ProviderSettings): string {
   return hit?.value ?? "custom";
 }
 
+/** Options for the fallback model: "" keeps the provider's own setting, then its current models. */
+function fallbackModelOptions(
+  id: ProviderId,
+  current: string,
+  providers: Record<ProviderId, ProviderSettings & { model?: string }>,
+  localList: string[],
+): { value: string; label: string }[] {
+  const own =
+    id === "local"
+      ? providers.local.model || localList[0] || ""
+      : findCatalogModel(id, providers[id].modelDefault)?.name || providers[id].modelDefault || "CLI-Standard";
+  const out = [{ value: "", label: own ? `Eingestelltes Modell (${own})` : "Eingestelltes Modell" }];
+  const models =
+    id === "local"
+      ? localModelList(localList, current).map((m) => ({ value: m.value, label: m.name }))
+      : catalogModels(id)
+          .filter((m) => m.status === "current" || m.slug === current)
+          .map((m) => ({ value: m.slug, label: m.name }));
+  if (current && !models.some((m) => m.value === current)) models.unshift({ value: current, label: current });
+  return [...out, ...models];
+}
+
 function GeneralSettings() {
   const s = useStore((st) => st.settings)!;
   const active = s.activeProvider;
   const ps = s.providers[active];
   const localModels = useLocalModels();
+  const fallback = s.fallbackProvider && s.fallbackProvider !== active ? s.fallbackProvider : null;
   useEffect(() => {
-    if (active === "local") void refreshLocalModels();
-  }, [active]);
+    if (active === "local" || fallback === "local") void refreshLocalModels();
+  }, [active, fallback]);
   const isLocal = active === "local";
   const choice = isLocal ? s.providers.local.model : currentModelChoice(active, ps);
   const options = isLocal
@@ -237,6 +261,46 @@ function GeneralSettings() {
             />
           }
         />
+        <SettingsRow
+          title="Ausweichen auf"
+          description={`Ist ${providerLabel(active, s)} nicht erreichbar oder schlägt fehl, antwortet dieser Anbieter.`}
+          control={
+            <SimpleSelect
+              className="w-full sm:w-48"
+              value={s.fallbackProvider && s.fallbackProvider !== active ? s.fallbackProvider : "none"}
+              onChange={(v) => void updateSettings({ fallbackProvider: v === "none" ? null : (v as ProviderId) })}
+              options={[
+                { value: "none", label: "Nicht ausweichen" },
+                ...PROVIDER_IDS.filter((id) => id !== active).map((id) => ({
+                  value: id,
+                  label: (
+                    <span className="inline-flex min-w-0 items-center gap-2">
+                      <ProviderIcon id={id} size={14} className={id === "claude" ? undefined : "text-foreground/80"} />
+                      <span className="truncate">
+                        {providerLabel(id, s)}
+                        {s.providers[id].enabled ? "" : " (deaktiviert)"}
+                      </span>
+                    </span>
+                  ),
+                })),
+              ]}
+            />
+          }
+        />
+        {fallback && (
+          <SettingsRow
+            title="Ausweichmodell"
+            description={`Welches Modell von ${providerLabel(fallback, s)} beim Ausweichen antwortet.`}
+            control={
+              <SimpleSelect
+                className="w-full sm:w-64"
+                value={s.fallbackModel}
+                onChange={(v) => void updateSettings({ fallbackModel: v })}
+                options={fallbackModelOptions(fallback, s.fallbackModel, s.providers, localModels.list)}
+              />
+            }
+          />
+        )}
       </SettingsSection>
       <SettingsSection title="Speicherort">
         <SettingsRow
@@ -268,8 +332,23 @@ function GeneralSettings() {
 
 function AppearanceSettings() {
   const s = useStore((st) => st.settings)!;
+  const uiSize = useStore((st) => st.ui.uiSize) ?? DEFAULT_UI_SIZE;
   return (
     <SettingsPageContainer>
+      <SettingsSection title="Größe">
+        <SettingsRow
+          title="Schrift und Abstände"
+          description="Skaliert Text, Zeilen und Abstände in der ganzen App: kompakt für mehr Übersicht, größer für bessere Lesbarkeit."
+          control={
+            <SimpleSelect
+              className="w-full sm:w-48"
+              value={String(uiSize)}
+              onChange={(v) => setUi({ uiSize: Number(v) })}
+              options={UI_SIZES.map((o) => ({ value: String(o.value), label: o.label }))}
+            />
+          }
+        />
+      </SettingsSection>
       <SettingsSection id="appearance" title="Darstellung" variant="plain" hideTitle>
         <ThemeLibrary settings={s} />
       </SettingsSection>

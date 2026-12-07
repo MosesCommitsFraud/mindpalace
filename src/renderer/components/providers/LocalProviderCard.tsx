@@ -7,7 +7,8 @@ import { useEffect, useState } from "react";
 
 import type { LocalProviderSettings, ProviderStatus } from "../../../shared/api";
 import { cn } from "../../lib/cn";
-import { PROVIDER_LABEL, refreshLocalModels, refreshStatus, useLocalModels } from "../../lib/providers";
+import { iconKeyLabel } from "../../../shared/modelIcons";
+import { localEffortLabel, PROVIDER_LABEL, refreshLocalCaps, refreshLocalModels, refreshStatus, useLocalAutoIcon, useLocalModelCaps, useLocalModels } from "../../lib/providers";
 import { showToast } from "../../lib/store";
 import { Button } from "../db/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../db/select";
@@ -111,6 +112,42 @@ function LocalModelSelect(props: {
   );
 }
 
+const SERVER_EFFORT = "__server__";
+
+/** Reasoning effort with the levels measured for the model (electron/localCaps.ts), like ProviderEffortRow. */
+function LocalEffortRow(props: {
+  readonly inputId: string;
+  readonly model: string;
+  readonly efforts: ReadonlyArray<string>;
+  readonly effortDefault: string | null;
+  readonly value: string;
+  readonly onChange: (next: string) => void;
+}) {
+  const value = props.efforts.includes(props.value) ? props.value : "";
+  const serverLabel = props.effortDefault ? `Modell-Standard (${localEffortLabel(props.effortDefault)})` : "Modell-Standard";
+  return (
+    <SettingsRow
+      title={<label htmlFor={props.inputId}>Denkaufwand</label>}
+      description={`Vom Server gemessene Stufen für ${props.model}, als reasoning_effort übergeben. Mehr Aufwand dauert länger.`}
+      control={
+        <Select value={value || SERVER_EFFORT} onValueChange={(next) => props.onChange(next === SERVER_EFFORT || next == null ? "" : String(next))}>
+          <SelectTrigger id={props.inputId} size="sm" className="w-full max-w-full @min-[32rem]/settings-row:w-56" aria-label="Denkaufwand">
+            <SelectValue>{value ? localEffortLabel(value) : serverLabel}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="start" alignItemWithTrigger={false}>
+            <SelectItem value={SERVER_EFFORT}>{serverLabel}</SelectItem>
+            {props.efforts.map((e) => (
+              <SelectItem key={e} value={e}>
+                {localEffortLabel(e)}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
+  );
+}
+
 interface LocalProviderCardProps {
   readonly settings: LocalProviderSettings;
   readonly liveProvider: ProviderStatus | undefined;
@@ -209,7 +246,7 @@ function LocalProviderEditor({
   const testConnection = async () => {
     setTesting(true);
     try {
-      await Promise.all([refreshStatus(), refreshLocalModels()]);
+      await Promise.all([refreshStatus(), refreshLocalModels(), refreshLocalCaps(true)]);
     } finally {
       setTesting(false);
     }
@@ -233,6 +270,9 @@ function LocalProviderEditor({
 
   const effectiveModel = settings.model || models.list[0] || "";
   const modelRows = localModelList(models.list, settings.model);
+  const caps = useLocalModelCaps(effectiveModel);
+  const autoIcon = useLocalAutoIcon(effectiveModel);
+  const autoIconLabel = autoIcon?.kind === "brand" ? iconKeyLabel(autoIcon.key) : autoIcon?.kind === "image" && caps?.org ? caps.org : null;
 
   return (
     <>
@@ -292,6 +332,22 @@ function LocalProviderEditor({
             </div>
           }
         />
+        {caps && caps.efforts.length > 0 ? (
+          <LocalEffortRow
+            inputId={`${idPrefix}-effort`}
+            model={effectiveModel}
+            efforts={caps.efforts}
+            effortDefault={caps.effortDefault}
+            value={settings.effortDefault}
+            onChange={(effortDefault) => {
+              // Short tasks (formulating, chat) stay at most at the model's own default level.
+              const cap = caps.effortDefault ? caps.efforts.indexOf(caps.effortDefault) : -1;
+              const i = caps.efforts.indexOf(effortDefault);
+              const effortQuick = effortDefault && cap >= 0 && i > cap ? caps.efforts[cap] : effortDefault;
+              onUpdate({ effortDefault, effortQuick });
+            }}
+          />
+        ) : null}
         <LocalTextRow
           inputId={`${idPrefix}-apiKey`}
           label="API-Schlüssel"
@@ -303,12 +359,17 @@ function LocalProviderEditor({
         />
         <SettingsRow
           title="Icon"
-          description="Optional. PNG, SVG, JPG oder WebP bis 256 KB."
+          description="Wird am Modellnamen erkannt (wie in Talos). Eigenes Icon optional: PNG, SVG, JPG oder WebP bis 256 KB."
           status={
             settings.iconDataUrl ? (
               <span className="inline-flex items-center gap-2">
                 <img src={settings.iconDataUrl} alt="" className="size-5 rounded-[3px] object-contain" />
                 <span className="text-xs text-muted-foreground">Eigenes Icon</span>
+              </span>
+            ) : autoIconLabel ? (
+              <span className="inline-flex items-center gap-2">
+                {titleIconNode}
+                <span className="text-xs text-muted-foreground">Automatisch erkannt: {autoIconLabel}</span>
               </span>
             ) : undefined
           }

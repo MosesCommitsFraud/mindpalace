@@ -434,12 +434,13 @@ export {
 /** Right-click opens the "…" menu at the pointer. Off: a right-click does nothing (the app blocks the browser menu). */
 const RIGHT_CLICK_MENUS = false;
 
-export function useContextMenu() {
+export function useContextMenu(opts: { rightClick?: boolean } = {}) {
+  const rightClick = opts.rightClick ?? RIGHT_CLICK_MENUS;
   const [open, setOpen] = useState(false);
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
   const onContextMenu = useCallback((e: React.MouseEvent) => {
     // Right-click menus are switched off (user decision 2026-12-07): the "…" button is the only way in.
-    if (!RIGHT_CLICK_MENUS) return;
+    if (!rightClick) return;
     // React also bubbles events from portaled popups (this menu, pickers) up the tree: only the element's own DOM counts.
     if (!e.currentTarget.contains(e.target as Node)) return;
     if ((e.target as HTMLElement).closest("input, textarea, [contenteditable=true]")) return;
@@ -447,7 +448,7 @@ export function useContextMenu() {
     e.stopPropagation();
     setPoint({ x: e.clientX, y: e.clientY });
     setOpen(true);
-  }, []);
+  }, [rightClick]);
   const onOpenChange = useCallback((o: boolean) => {
     // Opened by the trigger: anchor to the button again. The point stays while closing so the exit animation stays put.
     if (o) setPoint(null);

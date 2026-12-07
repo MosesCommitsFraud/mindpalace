@@ -67,6 +67,38 @@ export function liveLevel(): number {
   return levelOf(liveBuf);
 }
 let startToken = 0;
+/** Callbacks of the recording that is still opening the mic. */
+let startingCb: DictCallbacks | null = null;
+
+/*
+ * Windows takes seconds (measured 5-30 s) for the first device enumeration / getUserMedia and for the first
+ * AudioContext of a process; afterwards both take ~40 ms. Without a warm-up the first dictation after app start
+ * hung in "starting", and a second click or a released hold key silently cancelled it.
+ * So: enumerate devices and create one AudioContext ahead of time (no mic is opened), and keep that context.
+ */
+let sharedCtx: AudioContext | null = null;
+function audioContext(): AudioContext {
+  if (!sharedCtx || sharedCtx.state === "closed") {
+    try {
+      sharedCtx = new AudioContext({ sampleRate: DICTATION_SAMPLE_RATE });
+    } catch {
+      sharedCtx = new AudioContext();
+    }
+  }
+  return sharedCtx;
+}
+let warm: Promise<void> | null = null;
+/** Opens the audio stack in the background so the first dictation starts right away. Idempotent. */
+export function warmUpDictation(): Promise<void> {
+  warm ??= (async () => {
+    const ctx = audioContext();
+    await Promise.all([
+      navigator.mediaDevices.enumerateDevices().catch(() => undefined),
+      ctx.state === "running" && !rec ? ctx.suspend().catch(() => undefined) : undefined,
+    ]);
+  })();
+  return warm;
+}
 
 function micError(e: unknown): string {
   const name = (e as DOMException)?.name;
@@ -88,16 +120,22 @@ function teardown(r: Rec) {
     /* already disconnected */
   }
   for (const t of r.stream.getTracks()) t.stop();
-  void r.ctx.close().catch(() => undefined);
+  // The context is kept for the next recording (creating one is slow); suspended it costs nothing.
+  if (r.ctx === sharedCtx) void r.ctx.suspend().catch(() => undefined);
+  else void r.ctx.close().catch(() => undefined);
 }
 
 /** Starts recording; no-op when something is already recording or transcribing. */
 export async function startDictation(owner: string, cb: DictCallbacks): Promise<void> {
   if (st.phase !== "idle") return;
   const token = ++startToken;
+  startingCb = cb;
   set({ phase: "starting", owner, level: 0, startedAt: Date.now() });
   // Local engine: load the model while the user speaks.
   void window.mindpalace.dictation.prepare().catch(() => undefined);
+  let ctx = audioContext();
+  // Open the mic and wake the audio context at the same time.
+  const resumed = ctx.state === "running" ? Promise.resolve() : ctx.resume().catch(() => undefined);
   let stream: MediaStream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
@@ -105,19 +143,15 @@ export async function startDictation(owner: string, cb: DictCallbacks): Promise<
     });
   } catch (e) {
     if (token === startToken) set({ phase: "idle", owner: null });
+    if (!rec) void ctx.suspend().catch(() => undefined);
     cb.onError?.(micError(e));
     return;
   }
   if (token !== startToken) {
     // cancelled while the permission prompt / device was opening
     for (const t of stream.getTracks()) t.stop();
+    if (!rec) void ctx.suspend().catch(() => undefined);
     return;
-  }
-  let ctx: AudioContext;
-  try {
-    ctx = new AudioContext({ sampleRate: DICTATION_SAMPLE_RATE });
-  } catch {
-    ctx = new AudioContext();
   }
   let source: MediaStreamAudioSourceNode;
   try {
@@ -125,7 +159,7 @@ export async function startDictation(owner: string, cb: DictCallbacks): Promise<
   } catch {
     // Some setups refuse a 16 kHz context for a 48 kHz device: record native, downsample later.
     void ctx.close();
-    ctx = new AudioContext();
+    ctx = sharedCtx = new AudioContext();
     source = ctx.createMediaStreamSource(stream);
   }
   const proc = ctx.createScriptProcessor(1024, 1, 1);
@@ -145,14 +179,24 @@ export async function startDictation(owner: string, cb: DictCallbacks): Promise<
   source.connect(proc);
   proc.connect(sink);
   sink.connect(ctx.destination);
-  if (ctx.state === "suspended") await Promise.race([ctx.resume().catch(() => undefined), new Promise((r) => setTimeout(r, 500))]);
+  await Promise.race([resumed, new Promise((r) => setTimeout(r, 500))]);
+  if (ctx.state !== "running") await Promise.race([ctx.resume().catch(() => undefined), new Promise((r) => setTimeout(r, 500))]);
   rec = { stream, ctx, source, proc, sink, analyser, chunks, rate: ctx.sampleRate, cb, maxTimer: setTimeout(() => void stopDictation(), MAX_MS) };
-  set({ phase: "recording", startedAt: Date.now() });
+  startingCb = null;
+  // startedAt stays at the click: the UI shows recording from the first moment, the timer must not jump back.
+  set({ phase: "recording" });
 }
 
 /** Ends the recording and transcribes it; the text goes to the starter's onText. */
 export async function stopDictation(): Promise<void> {
-  if (st.phase === "starting") return cancelDictation();
+  if (st.phase === "starting") {
+    // The mic never opened, so there is nothing to transcribe. Say so instead of doing nothing.
+    const cb = startingCb;
+    const long = Date.now() - st.startedAt >= MIN_MS;
+    cancelDictation();
+    if (long) cb?.onError?.("Das Mikrofon war noch nicht bereit. Bitte gleich nochmal versuchen.");
+    return;
+  }
   const r = rec;
   if (!r || st.phase !== "recording") return;
   rec = null;
@@ -180,6 +224,7 @@ export async function stopDictation(): Promise<void> {
 /** Throws the recording away. */
 export function cancelDictation(): void {
   startToken++;
+  startingCb = null;
   if (rec) {
     teardown(rec);
     rec = null;
@@ -207,6 +252,9 @@ export function useHoldToTalk(opts: {
 }) {
   const ref = useRef(opts);
   ref.current = opts;
+  useEffect(() => {
+    if (opts.enabled) void warmUpDictation();
+  }, [opts.enabled]);
   useEffect(() => {
     const spec = opts.enabled ? parseKeySpec(opts.holdKey) : null;
     if (!spec) return;

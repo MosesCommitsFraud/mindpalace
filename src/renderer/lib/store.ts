@@ -14,11 +14,30 @@ export interface UiPrefs {
   treeOpen: Record<string, boolean>;
   /** Folder groups expanded in the main list (drilldown). */
   groupOpen: Record<string, boolean>;
+  /** Picked subfolder chip per folder section (section topic id → picked topic id). Optional: older stored prefs lack it. */
+  folderPick?: Record<string, string>;
   thoughtSort: ThoughtSort;
   taskSort: TaskSort;
   staleDays: number;
   doneOpen: boolean;
   archiveOpen: boolean;
+  /** Interface size: root font size in px. Tailwind sizes are rem, so text and spacing scale together. */
+  uiSize?: number;
+}
+
+/** Interface sizes offered in Settings > Darstellung (root font size in px). */
+export const UI_SIZES = [
+  { value: 15, label: "Kompakt" },
+  { value: 16, label: "Klein" },
+  { value: 17, label: "Standard" },
+  { value: 18, label: "Groß" },
+  { value: 19, label: "Sehr groß" },
+] as const;
+export const DEFAULT_UI_SIZE = 17;
+
+export function applyUiSize(px: number | undefined): void {
+  const v = UI_SIZES.some((s) => s.value === px) ? px! : DEFAULT_UI_SIZE;
+  document.documentElement.style.fontSize = `${v}px`;
 }
 
 const UI_KEY = "mindpalace:ui:v1";
@@ -145,6 +164,7 @@ export function setUi(patch: Partial<UiPrefs> | ((ui: UiPrefs) => Partial<UiPref
   const p = typeof patch === "function" ? patch(state.ui) : patch;
   const ui = { ...state.ui, ...p };
   setState({ ui });
+  if ("uiSize" in p) applyUiSize(ui.uiSize);
   try {
     localStorage.setItem(UI_KEY, JSON.stringify(ui));
   } catch {
@@ -153,6 +173,7 @@ export function setUi(patch: Partial<UiPrefs> | ((ui: UiPrefs) => Partial<UiPref
 }
 
 export async function boot() {
+  applyUiSize(state.ui.uiSize);
   const settings = await window.mindpalace.settings.get();
   setState({ settings });
   applyTheme(settings);

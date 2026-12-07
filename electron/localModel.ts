@@ -2,7 +2,8 @@
 // No Electron imports, so tests can load it with a fake CoreContext and a local HTTP server.
 import type { AiRequest, AiResult, LocalProviderSettings, ProviderStatus } from "../src/shared/api";
 import type { CoreContext } from "./context";
-import { extractJson, providerLabel } from "./helpers";
+import { extractJson, pickModel, providerLabel } from "./helpers";
+import { effortKwargs, knownEfforts } from "./localCaps";
 
 export const LOCAL_AI_TIMEOUT_MS = 120_000;
 export const LOCAL_STATUS_TIMEOUT_MS = 5_000;
@@ -113,7 +114,12 @@ export const LOCAL_SYSTEM_RULES =
 export type ResponseFormatMode = "json_schema" | "json_object" | "none";
 
 /** Request body for one attempt. json_schema asks for strict structured output; the fallbacks put the schema into the prompt. */
-export function buildChatBody(model: string, req: Pick<AiRequest, "prompt" | "schema" | "task">, mode: ResponseFormatMode): Record<string, unknown> {
+export function buildChatBody(
+  model: string,
+  req: Pick<AiRequest, "prompt" | "schema" | "task">,
+  mode: ResponseFormatMode,
+  templateKwargs?: Record<string, unknown> | null,
+): Record<string, unknown> {
   const schemaText = JSON.stringify(req.schema);
   const system = mode === "json_schema" ? LOCAL_SYSTEM_RULES : `${LOCAL_SYSTEM_RULES}\n\nJSON-Schema:\n${schemaText}`;
   const body: Record<string, unknown> = {
@@ -125,6 +131,8 @@ export function buildChatBody(model: string, req: Pick<AiRequest, "prompt" | "sc
     temperature: 0.2,
     stream: false,
   };
+  // e.g. { reasoning_effort: "high" }: only levels measured for this model (localCaps.ts).
+  if (templateKwargs && Object.keys(templateKwargs).length) body.chat_template_kwargs = templateKwargs;
   if (mode === "json_schema") {
     body.response_format = { type: "json_schema", json_schema: { name: `mindpalace_${req.task || "answer"}`, schema: req.schema, strict: true } };
   } else if (mode === "json_object") {
@@ -193,13 +201,17 @@ export async function runLocal(ctx: CoreContext, req: AiRequest, opts: LocalRunO
     if (!model) return fail(`${label}: Der Server meldet keine Modelle.`);
   }
 
+  // Reasoning effort: the chat's choice, else the configured level, sent only when the model measurably has it.
+  const level = (typeof req.effort === "string" && req.effort) || pickModel(req.task, p).effort;
+  const kwargs = level ? effortKwargs(knownEfforts(ctx, p, model), level) : null;
+
   try {
     let lastError = "";
     for (const mode of ["json_schema", "json_object", "none"] as const) {
       const res = await ctx.fetch(`${base}/chat/completions`, {
         method: "POST",
         headers: headers(p, true),
-        body: JSON.stringify(buildChatBody(model, req, mode)),
+        body: JSON.stringify(buildChatBody(model, req, mode, kwargs)),
         signal,
       });
       const text = await res.text();

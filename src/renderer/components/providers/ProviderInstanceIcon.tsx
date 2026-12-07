@@ -9,7 +9,7 @@ import { cn } from "../../lib/cn";
 import { ClaudeAI, type Icon, OpenAI } from "../db/Icons";
 import { LocalModelIcon } from "../ProviderIcon";
 
-// The local model's own icon (or DevBench's ServerIcon) is rendered by LocalModelIcon.
+// The local model's icon (own, detected per model, or DevBench's ServerIcon) is rendered by LocalModelIcon.
 const LocalIcon: Icon = ({ className }) => <LocalModelIcon className={className} />;
 
 const PROVIDER_ICON_BY_PROVIDER: Partial<Record<ProviderId, Icon>> = {
@@ -69,6 +69,8 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   iconClassName?: string;
   badgeClassName?: string;
   indicatorBackground?: string;
+  /** Local provider: the model whose detected icon to show (default: the configured model). */
+  model?: string | null;
 }) {
   const Icon = PROVIDER_ICON_BY_PROVIDER[props.driverKind] ?? null;
   const indicatorBackground = props.indicatorBackground ?? "var(--card)";
@@ -81,7 +83,9 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
         props.className,
       )}
     >
-      {Icon ? (
+      {props.driverKind === "local" ? (
+        <LocalModelIcon model={props.model} className={cn("size-5 shrink-0", iconClassName)} />
+      ) : Icon ? (
         <Icon className={cn("size-5 shrink-0", iconClassName)} aria-hidden />
       ) : (
         // The tile is a size container: below ~18px it keeps one letter and drops the mark.

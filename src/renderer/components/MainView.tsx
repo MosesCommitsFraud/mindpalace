@@ -31,7 +31,7 @@ import {
   CircleCheckIcon,
   CircleIcon,
 } from "lucide-react";
-import type { Entry, MindpalaceData } from "../../shared/api";
+import type { Entry, MindpalaceData, Topic } from "../../shared/api";
 import {
   adoptAssignees,
   adoptableAssignees,
@@ -79,7 +79,7 @@ import {
 } from "../lib/model";
 import { commit, getState, setUi, showToast, useStore } from "../lib/store";
 import { getView, select, setView, useView, type EntryFilter, type Selection } from "../lib/view";
-import { useEntryDrop } from "../lib/dnd";
+import { useDraggingEntry, useEntryDrop } from "../lib/dnd";
 import { NavControls } from "./NavControls";
 import { AiIcon, useAiName } from "./AiIcon";
 import { Capture } from "./Capture";
@@ -97,10 +97,12 @@ import { openTasksOf } from "../lib/exportTasks";
 import { SimpleSelect } from "./SimpleSelect";
 import { DETAILS_CARD, DETAILS_ICON, DETAILS_ROW, GROUP, SECTION_LABEL } from "./styles";
 import { TopicPickerList } from "./TopicPicker";
-import { TopicIcon } from "./TopicIcon";
+import { hueStyle, TOPIC_ICON_TINT, TOPIC_TILE_TINT, topicHue, TopicIcon } from "./TopicIcon";
 import { openTopicSettings } from "./TopicSettingsDialog";
 
 const TWO_COL = 1040;
+/** From here on (27" fullscreen and the like) both columns grow and the page centers in the leftover space. */
+const WIDE = 1480;
 
 export function MainView() {
   const data = useStore((s) => s.data);
@@ -129,6 +131,7 @@ export function MainView() {
   const list = useMemo(() => applyFilters(base, v), [base, v]);
   const st = stats(applyFilters(base, { ...v, filter: "all" }));
   const twoCol = width >= TWO_COL && v.sel.type !== "trash";
+  const wide = twoCol && width >= WIDE;
   const showCapture = v.sel.type !== "trash" && v.sel.type !== "archive";
 
   return (
@@ -142,8 +145,14 @@ export function MainView() {
         </div>
       ) : (
       <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-        <div className={cn("flex w-full gap-8 px-5 pt-4 pb-16 sm:px-6", twoCol ? "items-start" : "flex-col")}>
-          <div className={cn("flex min-w-0 flex-1 flex-col gap-6", twoCol ? "max-w-5xl" : "max-w-7xl")}>
+        <div
+          className={cn(
+            "flex w-full gap-8 px-5 pt-4 pb-16 sm:px-6",
+            twoCol ? "items-start" : "flex-col",
+            wide && "justify-center gap-10 px-8 sm:px-10",
+          )}
+        >
+          <div className={cn("flex min-w-0 flex-1 flex-col gap-6", wide ? "max-w-[84rem]" : twoCol ? "max-w-5xl" : "max-w-7xl")}>
             <PageHeader sel={v.sel} d={d} search={v.search} base={base} />
             {showCapture && <Capture />}
             {!twoCol && v.sel.type !== "trash" && <DetailsCard st={st} sel={v.sel} search={v.search} base={base} inline />}
@@ -160,7 +169,7 @@ export function MainView() {
             )}
           </div>
           {twoCol && (
-            <aside className="sticky top-4 flex w-[clamp(20rem,28%,25rem)] shrink-0 flex-col gap-4">
+            <aside className={cn("sticky top-4 flex shrink-0 flex-col gap-4", wide ? "w-[clamp(24rem,26%,32rem)]" : "w-[clamp(20rem,28%,25rem)]")}>
               <DetailsCard st={st} sel={v.sel} search={v.search} base={base} />
             </aside>
           )}
@@ -234,12 +243,6 @@ function Crumb({ c, last }: { c: { label: string; onClick?: () => void; dropTopi
   );
 }
 
-/** Subfolder row in the entry list; dropping an entry on it moves the entry into that topic. */
-function FolderDrop({ topicId, className, ...props }: { topicId: string } & React.ComponentProps<"div">) {
-  const drop = useEntryDrop((id) => moveEntry(id, topicId));
-  return <div {...props} {...drop.props} className={cn(className, drop.over && "bg-primary/8 shadow-[inset_0_0_0_1px_var(--primary)]")} />;
-}
-
 /* ---------------- page header ---------------- */
 
 function PageHeader({ sel, d, search, base }: { sel: Selection; d: Derived; search: string; base: Entry[] }) {
@@ -250,7 +253,7 @@ function PageHeader({ sel, d, search, base }: { sel: Selection; d: Derived; sear
   const modelLabel = useAiName();
   const trashCount = useStore((s) => s.data.trash.length);
   const sumKey = summaryKey(sel, search);
-  const topicCtx = useContextMenu();
+  const topicCtx = useContextMenu({ rightClick: true });
 
   const summarizeButton = aiOn && sumKey && (
     <Hint label={sel.type === "topic" ? "Fasst das Thema mit allen Unterthemen zusammen" : "Fasst die Einträge dieser Ansicht zusammen"}>
@@ -300,7 +303,7 @@ function PageHeader({ sel, d, search, base }: { sel: Selection; d: Derived; sear
     const agg = d.agg.get(t.id);
     return (
       <Title
-        icon={<TopicIcon topic={t} />}
+        icon={<TopicIcon topic={t} className={TOPIC_ICON_TINT} style={hueStyle(topicHue(topicPath(d.idx, t.id)[0]?.id ?? t.id))} />}
         onContextMenu={renaming ? undefined : topicCtx.onContextMenu}
         extra={
           <>
@@ -898,7 +901,7 @@ function Toolbar({ base }: { base: Entry[] }) {
             const on = assignee === c.code;
             return (
               <Button key={c.label} size="xs" variant={on ? "secondary" : "ghost-muted"} className={cn(on && "ring-1 ring-border")} onClick={() => setView({ assignee: on && c.code ? null : c.code })}>
-                {c.label}
+                {c.code && c.code !== "__none" ? <AssigneePill code={c.code} className="-ms-1 h-4.5 px-1" /> : c.label}
                 {c.code && <span className="tabular-nums opacity-60">{openCount(c.code)}</span>}
               </Button>
             );
@@ -968,9 +971,7 @@ function EntryList({ list, base }: { list: Entry[]; base: Entry[] }) {
   return (
     <div className="flex flex-col gap-4">
       {hasRows ? (
-        <div className={GROUP}>
-          <FolderLevel topicId={rootId} entries={open} d={d} filterActive={filterActive} depth={0} ui={ui} />
-        </div>
+        <FolderSections topicId={rootId} entries={open} all={list} d={d} filterActive={filterActive} ui={ui} />
       ) : (
         <div className={cn(GROUP, "flex flex-col items-center gap-1 px-6 py-10 text-center")}>
           <p className="text-sm font-medium text-foreground">{filterActive ? "Nichts passt zum Filter" : done.length ? "Alles erledigt" : "Noch nichts erfasst"}</p>
@@ -1004,79 +1005,288 @@ function descendants(d: Derived, id: string): string[] {
   return out;
 }
 
+/** What a folder holds, for its heading: counts, urgency, progress and a preview. */
+interface FolderInfo {
+  topic: Topic;
+  /** Open entries anywhere below this folder (filtered). */
+  sub: Entry[];
+  /** Open entries directly in this folder. */
+  own: Entry[];
+  /** Visible subfolders, already filtered. */
+  children: Topic[];
+  open: boolean;
+  openTasks: number;
+  thoughts: number;
+  urgent: boolean;
+  doneCount: number;
+  taskCount: number;
+}
+
+function folderInfo(c: Topic, entries: Entry[], all: Entry[], d: Derived, filterActive: boolean, ui: ReturnType<typeof getState>["ui"]): FolderInfo | null {
+  const ids = new Set([c.id, ...descendants(d, c.id)]);
+  const sub = entries.filter((e) => e.topicId && ids.has(e.topicId));
+  if (filterActive && !sub.length) return null;
+  const tasksAll = all.filter((e) => e.topicId && ids.has(e.topicId) && e.kind === "aufgabe" && !e.archived);
+  return {
+    topic: c,
+    sub,
+    own: entries.filter((e) => e.topicId === c.id),
+    children: (d.idx.children.get(c.id) ?? []).filter((x) => !d.archivedTopic(x.id)),
+    open: !!ui.groupOpen[c.id],
+    openTasks: sub.filter(isOpenTask).length,
+    thoughts: sub.filter((e) => e.kind === "gedanke").length,
+    urgent: sub.some((e) => isOpenTask(e) && e.urgent),
+    doneCount: tasksAll.filter((e) => e.done).length,
+    taskCount: tasksAll.length,
+  };
+}
+
+function countsLabel(f: FolderInfo): string {
+  return [f.openTasks ? `${f.openTasks} offen` : "", f.thoughts ? `${f.thoughts} ${f.thoughts === 1 ? "Gedanke" : "Gedanken"}` : ""].filter(Boolean).join(", ") || "leer";
+}
+
+function toggleFolder(id: string) {
+  setUi((u) => ({ groupOpen: { ...u.groupOpen, [id]: !u.groupOpen[id] } }));
+}
+
 /**
- * Renders a folder's direct entries followed by its subfolders, flat instead of indented:
- * each subfolder is a full-width sticky section header carrying its path relative to the
- * page's topic ("Kampagne › Print"); an open folder's content follows as plain siblings.
+ * A topic page's entries: the topic's own entries in one card, then each direct subfolder as a
+ * section (sticky heading above its own card). Deeper folders are chips below the heading that filter
+ * the card (one chip row per level); entries from deeper folders carry their folder as a tag.
  */
-function FolderLevel({ topicId, entries, d, filterActive, depth, ui, rootId = topicId }: { topicId: string | null; entries: Entry[]; d: Derived; filterActive: boolean; depth: number; ui: ReturnType<typeof getState>["ui"]; rootId?: string | null }) {
+function FolderSections({ topicId, entries, all, d, filterActive, ui }: { topicId: string | null; entries: Entry[]; all: Entry[]; d: Derived; filterActive: boolean; ui: ReturnType<typeof getState>["ui"] }) {
   const direct = entries.filter((e) => e.topicId === topicId);
-  const children = (d.idx.children.get(topicId) ?? []).filter((c) => !d.archivedTopic(c.id));
-  const rootDepth = rootId ? topicPath(d.idx, rootId).length : 0;
+  const folders = (d.idx.children.get(topicId) ?? []).filter((c) => !d.archivedTopic(c.id));
+  const info = (c: Topic) => folderInfo(c, entries, all, d, filterActive, ui);
   return (
     <>
-      {direct.length > 0 && <EntrySection entries={direct} groupTopicId={topicId} />}
-      {children.map((c) => {
-        const ids = new Set([c.id, ...descendants(d, c.id)]);
-        const sub = entries.filter((e) => e.topicId && ids.has(e.topicId));
-        if (filterActive && !sub.length) return null;
-        const open = !!ui.groupOpen[c.id];
-        const openTasks = sub.filter(isOpenTask).length;
-        const thoughts = sub.filter((e) => e.kind === "gedanke").length;
-        const urgent = sub.some((e) => isOpenTask(e) && e.urgent);
-        const subfolders = (d.idx.children.get(c.id) ?? []).filter((x) => !d.archivedTopic(x.id)).length;
-        const parents = topicPath(d.idx, c.id).slice(rootDepth, -1);
-        return (
-          <Fragment key={c.id}>
-            <FolderDrop
-              topicId={c.id}
-              className={cn(
-                "group/folder sticky top-(--entries-toolbar-h,0px) z-10 flex h-10 cursor-pointer items-center gap-2.5 bg-background px-3 first:rounded-t-xl last:rounded-b-xl sm:px-4",
-                "bg-[linear-gradient(var(--color-muted),var(--color-muted))] hover:bg-[linear-gradient(var(--color-accent),var(--color-accent))]",
-              )}
-              onClick={() => setUi((u) => ({ groupOpen: { ...u.groupOpen, [c.id]: !open } }))}
-            >
-              <ChevronDownIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", !open && "-rotate-90")} />
-              <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
-              <span className="flex min-w-0 items-center gap-1.5 text-sm">
-                {parents.map((t) => (
-                  <Fragment key={t.id}>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        select({ type: "topic", id: t.id });
-                      }}
-                      className="min-w-0 shrink cursor-pointer truncate text-muted-foreground hover:text-foreground"
-                    >
-                      {t.name}
-                    </button>
-                    <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground/60" />
-                  </Fragment>
-                ))}
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    select({ type: "topic", id: c.id });
-                  }}
-                  className="min-w-0 shrink-0 cursor-pointer truncate font-medium text-foreground hover:underline hover:underline-offset-4"
-                >
-                  {c.name}
-                </button>
-              </span>
-              {urgent && <PriorityIcon priority={4} />}
-              {!open && subfolders > 0 && (
-                <span className="shrink-0 rounded-sm bg-background/70 px-1.5 text-2xs leading-5 text-muted-foreground">
-                  {subfolders} Unterordner
-                </span>
-              )}
-              <span className="ms-auto shrink-0 text-xs text-muted-foreground tabular-nums">
-                {[openTasks ? `${openTasks} offen` : "", thoughts ? `${thoughts} ${thoughts === 1 ? "Gedanke" : "Gedanken"}` : ""].filter(Boolean).join(", ") || "leer"}
-              </span>
-            </FolderDrop>
-            {open && <FolderLevel topicId={c.id} entries={entries} d={d} filterActive={filterActive} depth={depth + 1} ui={ui} rootId={rootId} />}
-          </Fragment>
-        );
+      {topicId ? (
+        <DirectDrop topicId={topicId} direct={direct} />
+      ) : (
+        direct.length > 0 && (
+          <div className={GROUP}>
+            <EntrySection entries={direct} groupTopicId={topicId} />
+          </div>
+        )
+      )}
+      {folders.map((c) => {
+        const f = info(c);
+        return f && <FolderSection key={c.id} f={f} info={info} d={d} />;
       })}
+    </>
+  );
+}
+
+/**
+ * The page topic's own entries (the card above the folder sections) as a drop area into that topic.
+ * Without own entries the area only shows while an entry from elsewhere is dragged. Not on "Alle
+ * Einträge": a drop there would take entries out of their topic.
+ */
+function DirectDrop({ topicId, direct }: { topicId: string; direct: Entry[] }) {
+  const dragging = useDraggingEntry();
+  const listed = new Set(direct.map((e) => e.id));
+  const topicOf = (id: string) => getState().data.entries.find((e) => e.id === id)?.topicId;
+  const drop = useEntryDrop((id) => moveEntry(id, topicId), { accepts: (id) => !listed.has(id) && topicOf(id) !== topicId, claim: true });
+  const name = useStore((s) => s.data.topics.find((t) => t.id === topicId)?.name ?? "");
+  const offer = dragging !== null && !listed.has(dragging) && topicOf(dragging) !== topicId;
+  if (!direct.length && !offer) return null;
+  return (
+    <div
+      {...drop.props}
+      className={cn(
+        "-mx-2 -my-2 rounded-2xl px-2 py-2 outline-2 outline-offset-0 outline-transparent transition-[background-color,outline-color] duration-100",
+        drop.over && "bg-primary/4 outline-dashed outline-primary/55",
+      )}
+    >
+      {direct.length > 0 ? (
+        <div className={GROUP}>
+          <EntrySection entries={direct} groupTopicId={topicId} />
+        </div>
+      ) : (
+        <div className="flex h-11 items-center justify-center rounded-xl border border-dashed border-border/70 text-xs text-muted-foreground">
+          Direkt in „{name}“ ablegen
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Folder name: click opens the topic, right-click opens the topic menu (icon, rename, move …). */
+function FolderName({ topic, className }: { topic: Topic; className?: string }) {
+  const ctx = useContextMenu({ rightClick: true });
+  return (
+    <>
+      <button
+        onClick={(e) => {
+          e.stopPropagation();
+          select({ type: "topic", id: topic.id });
+        }}
+        onContextMenu={ctx.onContextMenu}
+        className={cn("min-w-0 cursor-pointer truncate text-left hover:underline hover:underline-offset-4", className)}
+      >
+        {topic.name}
+      </button>
+      <span onClick={(e) => e.stopPropagation()} className="contents">
+        <TopicMenu topicId={topic.id} ctx={ctx} trigger={false} />
+      </span>
+    </>
+  );
+}
+
+function FolderSection({ f, info, d }: { f: FolderInfo; info: (c: Topic) => FolderInfo | null; d: Derived }) {
+  const { topic, open } = f;
+  const topicOf = (id: string) => getState().data.entries.find((e) => e.id === id)?.topicId;
+  // The heading takes entries into this folder itself.
+  const headDrop = useEntryDrop((id) => moveEntry(id, topic.id), { accepts: (id) => topicOf(id) !== topic.id, claim: true });
+  // Remembered per section across page changes and restarts (UI prefs in localStorage).
+  const picked = useStore((s) => s.ui.folderPick?.[topic.id] ?? null);
+  const setPicked = (id: string | null) =>
+    setUi((u) => {
+      const next = { ...u.folderPick };
+      if (id) next[topic.id] = id;
+      else delete next[topic.id];
+      return { folderPick: next };
+    });
+  // The chip path from this section down to the picked folder; drops a pick that moved away or vanished.
+  const pathIds = picked ? topicPath(d.idx, picked).map((t) => t.id) : [];
+  const at = pathIds.indexOf(topic.id);
+  const chain = at >= 0 ? pathIds.slice(at + 1) : [];
+  const focusId = chain.at(-1) ?? topic.id;
+  const focus = focusId === topic.id ? f : (info(d.idx.byId.get(focusId)!) ?? f);
+  const shown = focus.sub;
+  const rows: { parent: string; active: string | null; items: FolderInfo[] }[] = [];
+  for (const [i, parent] of [topic.id, ...chain].entries()) {
+    const pf = parent === topic.id ? f : info(d.idx.byId.get(parent)!);
+    const items = (pf?.children ?? []).map(info).filter((x): x is FolderInfo => !!x);
+    if (items.length) rows.push({ parent, active: chain[i] ?? null, items });
+  }
+  // Everything else of the section (chips row gaps, the card, the space around it) takes entries into the
+  // folder the card shows (the picked chip), but not entries that are already listed there.
+  const target = open ? focusId : topic.id;
+  const listed = new Set((open ? shown : []).map((e) => e.id));
+  const drop = useEntryDrop((id) => moveEntry(id, target), { accepts: (id) => !listed.has(id) && topicOf(id) !== target, claim: true });
+  const dropping = drop.over || headDrop.over;
+  const preview = [...f.sub].sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.priority - a.priority).slice(0, 3);
+  const progress = f.taskCount ? f.doneCount / f.taskCount : 0;
+
+  return (
+    <section
+      {...drop.props}
+      className={cn(
+        // Padding reaches into the gap between sections so the whole stretch is one drop area.
+        "relative -mx-2 -my-2 flex flex-col gap-1.5 rounded-2xl px-2 py-2 outline-2 outline-offset-0 outline-transparent transition-[background-color,outline-color] duration-100",
+        dropping && "bg-primary/4 outline-dashed outline-primary/55",
+      )}
+    >
+      <div
+        {...headDrop.props}
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onClick={() => toggleFolder(topic.id)}
+        onKeyDown={(e) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), toggleFolder(topic.id))}
+        className={cn(
+          "group/folder sticky top-(--entries-toolbar-h,0px) z-10 -mx-1 flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-background/90 px-1 backdrop-blur-sm",
+        )}
+      >
+        <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-md border shadow-xs/5", TOPIC_TILE_TINT)} style={hueStyle(topicHue(topicPath(d.idx, topic.id)[0]?.id ?? topic.id))}>
+          <TopicIcon topic={topic} open={open} className="size-3.5" />
+        </span>
+        <FolderName topic={topic} className="shrink-0 text-sm font-semibold text-foreground" />
+        {f.urgent && <PriorityIcon priority={4} />}
+        <ChevronDownIcon className={cn("size-3.5 shrink-0 text-muted-foreground/70 transition-transform group-hover/folder:text-foreground", !open && "-rotate-90")} />
+        <span className="ms-auto flex shrink-0 items-center gap-2.5 text-xs text-muted-foreground tabular-nums">
+          {f.doneCount > 0 && (
+            <Hint label={`${f.doneCount} von ${f.taskCount} Aufgaben erledigt`}>
+              <span className="hidden h-1 w-12 overflow-hidden rounded-full bg-muted sm:block" aria-hidden>
+                <span className="block h-full rounded-full bg-foreground/40" style={{ width: `${Math.round(progress * 100)}%` }} />
+              </span>
+            </Hint>
+          )}
+          {countsLabel(f)}
+        </span>
+      </div>
+
+      {open ? (
+        <>
+          {rows.map((r) => (
+            <div key={r.parent} className="-mx-1 flex min-w-0 items-center gap-1 overflow-x-auto px-1 py-0.5 [scrollbar-width:none]">
+              <FolderChip label="Alle" active={r.active === null} onClick={() => setPicked(r.parent === topic.id ? null : r.parent)} />
+              {r.items.map((c) => (
+                <FolderChip key={c.topic.id} f={c} active={r.active === c.topic.id} onClick={() => setPicked(r.active === c.topic.id ? (r.parent === topic.id ? null : r.parent) : c.topic.id)} />
+              ))}
+            </div>
+          ))}
+          {shown.length > 0 ? (
+            <div className={GROUP}>
+              <EntrySection entries={shown} groupTopicId={focusId} />
+            </div>
+          ) : (
+            <div className="flex h-11 items-center justify-center rounded-xl border border-dashed border-border/70 text-xs text-muted-foreground">
+              Leer. Einträge hierher ziehen.
+            </div>
+          )}
+        </>
+      ) : (
+        f.sub.length > 0 && (
+          <button
+            onClick={() => toggleFolder(topic.id)}
+            className="flex min-w-0 cursor-pointer items-center gap-1.5 overflow-hidden rounded-xl border border-border/60 bg-card/40 px-3 py-2 text-left shadow-xs/5 hover:bg-accent/40 sm:px-4"
+          >
+            {preview.map((e) => (
+              <span key={e.id} className="flex min-w-0 shrink items-center gap-1.5 rounded-md bg-muted/60 px-2 py-0.5 text-xs text-foreground/80">
+                {e.kind === "gedanke" ? (
+                  <LightbulbIcon className="size-3 shrink-0 text-muted-foreground" />
+                ) : e.urgent || e.priority > 0 ? (
+                  <PriorityIcon priority={e.urgent ? 4 : e.priority} className="size-3 shrink-0" />
+                ) : (
+                  <CircleIcon className="size-3 shrink-0 text-muted-foreground" />
+                )}
+                <span className="truncate">{e.title}</span>
+              </span>
+            ))}
+            {f.sub.length > preview.length && <span className="shrink-0 ps-0.5 text-xs text-muted-foreground tabular-nums">+{f.sub.length - preview.length}</span>}
+            {f.children.length > 0 && (
+              <span className="ms-auto flex shrink-0 items-center gap-1 ps-2 text-xs text-muted-foreground">
+                <FolderIcon className="size-3" />
+                {f.children.length}
+              </span>
+            )}
+          </button>
+        )
+      )}
+    </section>
+  );
+}
+
+/** A subfolder's icon in its theme color. */
+function TopicChipIcon({ topic, open }: { topic: Topic; open: boolean }) {
+  const d = derived(useStore((s) => s.data));
+  return <TopicIcon topic={topic} open={open} className={TOPIC_ICON_TINT} style={hueStyle(topicHue(topicPath(d.idx, topic.id)[0]?.id ?? topic.id))} />;
+}
+
+/** Subfolder filter chip: click filters the section, right-click opens the topic menu, entries can be dropped on it. */
+function FolderChip({ f, label, active, onClick }: { f?: FolderInfo; label?: string; active: boolean; onClick: () => void }) {
+  const ctx = useContextMenu({ rightClick: true });
+  const drop = useEntryDrop((id) => f && moveEntry(id, f.topic.id));
+  const count = f ? f.sub.length : null;
+  return (
+    <>
+      <Button
+        size="xs"
+        variant={active ? "secondary" : "ghost-muted"}
+        className={cn("shrink-0", active && "ring-1 ring-border", drop.over && "bg-primary/8 ring-1 ring-primary")}
+        onClick={onClick}
+        onContextMenu={f ? ctx.onContextMenu : undefined}
+        {...(f ? drop.props : {})}
+      >
+        {f && <TopicChipIcon topic={f.topic} open={active} />}
+        {f ? f.topic.name : label}
+        {f?.urgent && <PriorityIcon priority={4} className="size-3" />}
+        {count !== null && <span className="tabular-nums opacity-60">{count}</span>}
+        {f && f.children.length > 0 && <ChevronRightIcon className={cn("opacity-50 transition-transform", active && "rotate-90")} />}
+      </Button>
+      {f && <TopicMenu topicId={f.topic.id} ctx={ctx} trigger={false} />}
     </>
   );
 }

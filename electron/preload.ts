@@ -44,6 +44,7 @@ const api: MindpalaceApi = {
     onInstallProgress: (cb) => subscribe<CliInstallProgress>("providers:installProgress", cb),
     usageSummary: (input) => ipcRenderer.invoke("providers:usageSummary", input),
     localModels: () => ipcRenderer.invoke("providers:localModels"),
+    localCaps: (refresh?: boolean) => ipcRenderer.invoke("providers:localCaps", !!refresh),
     pickLocalIcon: () => ipcRenderer.invoke("providers:pickLocalIcon"),
   },
 

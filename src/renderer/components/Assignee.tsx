@@ -1,7 +1,7 @@
 // People (assignee short codes): colored pill/avatar and the editor (rename, color, delete).
 import { CheckIcon, PlusIcon, Trash2Icon, UserRoundXIcon } from "lucide-react";
-import { useRef, useState } from "react";
-import { removeAssignee, renameAssignee, setAssigneeColor } from "../lib/actions";
+import { useEffect, useRef, useState } from "react";
+import { removeAssignee, renameAssignee, setAssigneeColor, setAssigneeInfo } from "../lib/actions";
 import { cn } from "../lib/cn";
 import { ASSIGNEE_HUES, assigneeHue } from "../lib/model";
 import { useStore } from "../lib/store";
@@ -36,8 +36,9 @@ export function useAssigneeHue(code: string): number {
 
 export function AssigneePill({ code, className }: { code: string; className?: string }) {
   const tint = useAssigneeTint(code);
+  const name = useStore((s) => s.data.assigneeInfo?.[code]?.name);
   return (
-    <span className={cn("inline-flex h-5 shrink-0 items-center rounded-sm px-1.5 text-2xs leading-none font-semibold tracking-wide", tint.className, className)} style={tint.style}>
+    <span title={name || undefined} className={cn("inline-flex h-5 shrink-0 items-center rounded-sm px-1.5 text-2xs leading-none font-semibold tracking-wide", tint.className, className)} style={tint.style}>
       <span className={CAPS_CENTER}>{code}</span>
     </span>
   );
@@ -74,10 +75,19 @@ export function AssigneeEditor({ code, onDone }: { code: string; onDone?: () => 
   const colorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openTasks = useStore((s) => s.data.entries.filter((e) => e.kind === "aufgabe" && !e.done && e.assignee === code).length);
   const [name, setName] = useState(code);
+  const info = useStore((s) => s.data.assigneeInfo?.[code]);
+  const [fullName, setFullName] = useState(info?.name ?? "");
+  const [aliases, setAliases] = useState((info?.aliases ?? []).join(", "));
   const [confirm, setConfirm] = useState(false);
   const save = () => {
     if (renameAssignee(code, name)) onDone?.();
   };
+  /** Saved on blur / Enter, so typing stays one undo step. */
+  const saveInfo = () => setAssigneeInfo(code, fullName, aliases.split(/[,;]/));
+  // Closing the popover (Escape, click outside) unmounts without a blur: save what was typed.
+  const latest = useRef({ fullName, aliases });
+  latest.current = { fullName, aliases };
+  useEffect(() => () => setAssigneeInfo(code, latest.current.fullName, latest.current.aliases.split(/[,;]/)), [code]);
   return (
     <div className="flex w-full min-w-72 flex-col gap-3 p-3">
       <div className="flex items-center gap-2">
@@ -94,6 +104,31 @@ export function AssigneeEditor({ code, onDone }: { code: string; onDone?: () => 
         <Button size="sm" disabled={!name.trim() || name.trim() === code} onClick={save}>
           Umbenennen
         </Button>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs font-medium text-muted-foreground">Voller Name</span>
+        <Input
+          size="sm"
+          value={fullName}
+          placeholder="z. B. Max Huber"
+          aria-label="Voller Name"
+          onChange={(e) => setFullName(e.target.value)}
+          onBlur={saveInfo}
+          onKeyDown={(e) => e.key === "Enter" && saveInfo()}
+        />
+        <span className="mt-1 text-xs font-medium text-muted-foreground">Wird auch genannt</span>
+        <Input
+          size="sm"
+          value={aliases}
+          placeholder="z. B. Maxi, Herr Huber"
+          aria-label="Weitere Namen, durch Komma getrennt"
+          onChange={(e) => setAliases(e.target.value)}
+          onBlur={saveInfo}
+          onKeyDown={(e) => e.key === "Enter" && saveInfo()}
+        />
+        <span className="text-2xs text-muted-foreground">
+          Sagst du in einer Notiz „{fullName.trim().split(/\s+/)[0] || "Max"} muss …“, ordnet die KI die Aufgabe {code} zu.
+        </span>
       </div>
       <div className="flex flex-col gap-1.5">
         <span className="text-xs font-medium text-muted-foreground">Farbe</span>
@@ -161,6 +196,38 @@ export function AssigneeEditor({ code, onDone }: { code: string; onDone?: () => 
           </Button>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Assignees as clickable pills: one click assigns, a second click on the active one removes it. Replaces the
+ *  "Kein Bearbeiter" dropdown in forms. A code that is set but not (yet) in the list still shows up. */
+export function AssigneeChips({ value, onChange, className }: { value: string; onChange: (code: string) => void; className?: string }) {
+  const assignees = useStore((s) => s.data.assignees);
+  const info = useStore((s) => s.data.assigneeInfo);
+  const codes = [...new Set([...assignees, ...(value ? [value] : [])])];
+  if (!codes.length) return <span className={cn("text-xs text-muted-foreground", className)}>Noch keine Bearbeiter</span>;
+  return (
+    <div role="radiogroup" aria-label="Bearbeiter" className={cn("flex min-w-0 flex-wrap items-center gap-1", className)}>
+      {codes.map((c) => {
+        const on = c === value;
+        return (
+          <button
+            key={c}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            title={`${info?.[c]?.name ? `${info[c].name} (${c})` : c} ${on ? "entfernen" : "zuweisen"}`}
+            onClick={() => onChange(on ? "" : c)}
+            className={cn(
+              "cursor-pointer rounded-sm outline-none transition-[opacity,box-shadow] focus-visible:ring-2 focus-visible:ring-ring",
+              on ? "ring-2 ring-foreground/70 ring-offset-1 ring-offset-background" : "opacity-45 hover:opacity-100",
+            )}
+          >
+            <AssigneePill code={c} />
+          </button>
+        );
+      })}
     </div>
   );
 }
