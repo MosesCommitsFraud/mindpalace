@@ -3,7 +3,7 @@
 # - Pushing a tag vX.Y.Z (or vX.Y.Z-<pre>) builds that commit.
 # - "Run workflow" with a version builds the selected commit and creates tag v<version> on it.
 #   With "dry run" it only builds and keeps the installer as a workflow artifact.
-# - electron-builder uploads the Setup exe, its .blockmap and latest.yml to a *draft* release.
+# - electron-builder uploads the Setup exe and latest.yml (plus a .blockmap if it builds one) to a *draft* release.
 #   Only after every file is uploaded the release is published, so the update feed never points
 #   at a release whose installer or latest.yml is missing.
 # - Versions with a hyphen (1.2.0-beta.1) become prereleases; only the "Beta" update channel sees them.
@@ -177,7 +177,7 @@ jobs:
           set -euo pipefail
           assets="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
           echo "$assets"
-          for required in "Mindpalace-Setup-$VERSION.exe" "Mindpalace-Setup-$VERSION.exe.blockmap" "latest.yml"; do
+          for required in "Mindpalace-Setup-$VERSION.exe" "latest.yml"; do
             if ! grep -qxF "$required" <<< "$assets"; then
               echo "::error::$required is missing from the draft release; not publishing."
               exit 1
