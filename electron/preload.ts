@@ -53,6 +53,29 @@ const api: MindpalaceApi = {
     onState: (cb) => subscribe<UpdateState>("updates:state", cb),
   },
 
+  dictation: {
+    status: () => ipcRenderer.invoke("dictation:status"),
+    test: () => ipcRenderer.invoke("dictation:test"),
+    prepare: () => ipcRenderer.invoke("dictation:prepare"),
+    transcribe: (wav) => ipcRenderer.invoke("dictation:transcribe", wav),
+    models: () => ipcRenderer.invoke("dictation:models"),
+    downloadModel: (id) => ipcRenderer.invoke("dictation:downloadModel", id),
+    cancelDownload: (id) => ipcRenderer.invoke("dictation:cancelDownload", id),
+    deleteModel: (id) => ipcRenderer.invoke("dictation:deleteModel", id),
+    openModelsFolder: () => ipcRenderer.invoke("dictation:openModelsFolder"),
+    installRuntime: () => ipcRenderer.invoke("dictation:installRuntime"),
+    onModelProgress: (cb) => subscribe<LocalModelProgress>("dictation:modelProgress", cb),
+  },
+
+  quick: {
+    submit: (payload) => ipcRenderer.invoke("quick:submit", payload),
+    hide: () => ipcRenderer.send("quick:hide"),
+    resize: (height) => ipcRenderer.send("quick:resize", height),
+    onShow: (cb) => subscribe<void>("quick:show", () => cb()),
+    takePending: () => ipcRenderer.invoke("quick:takePending"),
+    onCapture: (cb) => subscribe<QuickCapturePayload>("quick:capture", cb),
+  },
+
   window: {
     setBadge: (count, dataUrl) => ipcRenderer.send("window:setBadge", count, dataUrl),
     onQuickCapture: (cb) => subscribe<void>("window:quickCapture", () => cb()),

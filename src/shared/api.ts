@@ -298,6 +298,40 @@ export interface MindpalaceApi {
     onState(cb: (s: UpdateState) => void): () => void;
   };
 
+  dictation: {
+    status(): Promise<DictationStatus>;
+    /** Checks the configured engine end to end (server: /models + a short silent clip; local: model load + clip). */
+    test(): Promise<DictationTestResult>;
+    /** Local engine: loads the model while the user is still speaking. No-op for other engines. */
+    prepare(): Promise<void>;
+    /** 16 kHz mono PCM16 WAV bytes (src/shared/wav.ts encodeWav). */
+    transcribe(wav: Uint8Array): Promise<DictationResult>;
+    /** Built-in model catalog with download state. */
+    models(): Promise<LocalModelInfo[]>;
+    /** Downloads a model from Hugging Face (resumes, verifies SHA-256). Resolves when done; progress via onModelProgress. */
+    downloadModel(id: string): Promise<{ ok: true } | { ok: false; error: string }>;
+    cancelDownload(id: string): Promise<void>;
+    deleteModel(id: string): Promise<void>;
+    openModelsFolder(): Promise<void>;
+    /** Downloads and runs Microsoft's Visual C++ runtime installer (UAC prompt). */
+    installRuntime(): Promise<{ ok: true } | { ok: false; error: string }>;
+    onModelProgress(cb: (p: LocalModelProgress) => void): () => void;
+  };
+
+  quick: {
+    /** Quick-capture window: hand a note to the main window and hide. */
+    submit(payload: QuickCapturePayload): Promise<void>;
+    hide(): void;
+    /** Quick-capture window: fit the window to its content height (px). */
+    resize(height: number): void;
+    /** Quick-capture window: fired each time the window is shown. */
+    onShow(cb: () => void): () => void;
+    /** Main window: captures that arrived before it was ready; also marks it ready for pushes. */
+    takePending(): Promise<QuickCapturePayload[]>;
+    /** Main window: a capture from the quick window. */
+    onCapture(cb: (p: QuickCapturePayload) => void): () => void;
+  };
+
   window: {
     /** Taskbar overlay with the number of open tasks (0 = none). */
     setBadge(count: number, dataUrl: string | null): void;

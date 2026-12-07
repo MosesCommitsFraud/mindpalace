@@ -158,7 +158,15 @@ function createWindow(): BrowserWindow {
   win.on("move", scheduleSave);
   win.on("close", () => saveWindowState(win));
   win.on("closed", () => {
-    if (mainWindow === win) mainWindow = null;
+    if (mainWindow === win) {
+      mainWindow = null;
+      captureReady = false;
+      // The hidden quick-capture window must not keep the app alive.
+      if (quickWindow && !quickWindow.isDestroyed()) quickWindow.destroy();
+    }
+  });
+  win.webContents.on("did-start-loading", () => {
+    if (mainWindow === win) captureReady = false;
   });
 
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -255,6 +263,117 @@ function sendAll(channel: string, payload?: unknown): void {
 }
 
 /* ------------------------------------------------------------------ */
+/* Quick capture ("Schnellerfassung"): small always-on-top composer    */
+/* ------------------------------------------------------------------ */
+
+const QUICK_WIDTH = 680;
+let quickWindow: BrowserWindow | null = null;
+/** The main renderer has loaded its data and asked for pending captures. */
+let captureReady = false;
+const pendingCaptures: QuickCapturePayload[] = [];
+
+function createQuickWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: QUICK_WIDTH,
+    height: 170,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: "#00000000",
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: false,
+    title: "Mindpalace – Schnellerfassung",
+    icon: iconPath(),
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      spellcheck: true,
+      autoplayPolicy: "no-user-gesture-required",
+    },
+  });
+  win.setAlwaysOnTop(true, "pop-up-menu");
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isHttpUrl(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  win.webContents.on("will-navigate", (e) => e.preventDefault());
+  if (isDev) {
+    win.webContents.on("before-input-event", (e, input) => {
+      if (input.type === "keyDown" && input.control && input.shift && input.key.toLowerCase() === "i") {
+        win.webContents.openDevTools({ mode: "detach" });
+        e.preventDefault();
+      }
+    });
+  }
+  win.on("closed", () => {
+    if (quickWindow === win) quickWindow = null;
+  });
+  if (DEV_URL) void win.loadURL(`${DEV_URL}#quick`);
+  else void win.loadFile(path.join(app.getAppPath(), "dist", "index.html"), { hash: "quick" });
+  return win;
+}
+
+function positionQuickWindow(win: BrowserWindow): void {
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const a = display.workArea;
+  const [, h] = win.getSize();
+  win.setBounds({ x: Math.round(a.x + (a.width - QUICK_WIDTH) / 2), y: Math.round(a.y + a.height * 0.24), width: QUICK_WIDTH, height: h });
+}
+
+function showQuickWindow(): void {
+  if (!quickWindow || quickWindow.isDestroyed()) quickWindow = createQuickWindow();
+  const win = quickWindow;
+  const reveal = () => {
+    positionQuickWindow(win);
+    win.show();
+    win.focus();
+    win.webContents.send("quick:show");
+  };
+  if (win.webContents.isLoading()) win.webContents.once("did-finish-load", reveal);
+  else reveal();
+}
+
+function toggleQuickWindow(): void {
+  if (quickWindow && !quickWindow.isDestroyed() && quickWindow.isVisible() && quickWindow.isFocused()) quickWindow.hide();
+  else showQuickWindow();
+}
+
+function deliverCapture(p: QuickCapturePayload): void {
+  if (mainWindow && !mainWindow.isDestroyed() && captureReady) {
+    mainWindow.webContents.send("quick:capture", p);
+    return;
+  }
+  pendingCaptures.push(p);
+  if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createWindow();
+}
+
+/** Microphone access for dictation: only the app's own pages, audio only. Other permissions keep Electron's defaults for the app. */
+function registerPermissions(): void {
+  const isAppOrigin = (url: string | undefined) => !!url && isAppUrl(url);
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+    const url = (details as { requestingUrl?: string }).requestingUrl || wc.getURL();
+    if (permission === "media") {
+      const types = (details as { mediaTypes?: string[] }).mediaTypes ?? [];
+      callback(isAppOrigin(url) && types.every((t) => t === "audio"));
+      return;
+    }
+    callback(isAppOrigin(url));
+  });
+  session.defaultSession.setPermissionCheckHandler((wc, permission, origin) => {
+    const url = origin || wc?.getURL() || "";
+    if (permission === "media") return isAppOrigin(url);
+    return isAppOrigin(url);
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* Global hotkey / theme                                               */
 /* ------------------------------------------------------------------ */
 
@@ -267,10 +386,7 @@ function registerHotkey(accel: string): void {
   }
   if (!accel) return;
   try {
-    const ok = globalShortcut.register(accel, () => {
-      const win = showWindow();
-      win.webContents.send("window:quickCapture");
-    });
+    const ok = globalShortcut.register(accel, () => toggleQuickWindow());
     if (ok) registeredHotkey = accel;
     else console.warn(`[hotkey] ${accel} is already in use`);
   } catch (e) {
@@ -283,16 +399,15 @@ function applyTheme(s: Settings): void {
   updateTitleBarOverlay();
 }
 
-/** Keep the native window controls in step with the page background (light / dark). */
+/** Keep the window background (shown while resizing) in step with the page (light / dark). */
 function updateTitleBarOverlay(): void {
-  if (process.platform !== "win32") return;
   const dark = nativeTheme.shouldUseDarkColors;
   for (const w of BrowserWindow.getAllWindows()) {
+    if (w === quickWindow) continue; // transparent, frameless
     try {
-      w.setTitleBarOverlay({ color: dark ? "#000000" : BG, symbolColor: dark ? "#d4d4d8" : "#3f3f46", height: 48 });
       w.setBackgroundColor(dark ? "#000000" : BG);
     } catch {
-      /* window without overlay */
+      /* ignore */
     }
   }
 }
@@ -345,6 +460,50 @@ function registerIpc(): void {
   ipcMain.handle("updates:download", () => downloadUpdate());
   ipcMain.handle("updates:install", () => installUpdate());
 
+  const dctx = dictationContext();
+  ipcMain.handle("dictation:status", () => dictation.status(dctx));
+  ipcMain.handle("dictation:test", () => dictation.test(dctx));
+  ipcMain.handle("dictation:prepare", () => dictation.prepare(dctx));
+  ipcMain.handle("dictation:transcribe", (_e, wav: Uint8Array) => dictation.transcribe(dctx, wav));
+  ipcMain.handle("dictation:models", () => dictation.models(dctx));
+  ipcMain.handle("dictation:downloadModel", async (_e, id: string) => {
+    try {
+      await dctx.local.download(String(id));
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: (e as Error).message };
+    }
+  });
+  ipcMain.handle("dictation:cancelDownload", (_e, id: string) => dctx.local.cancelDownload(String(id)));
+  ipcMain.handle("dictation:deleteModel", (_e, id: string) => dctx.local.remove(String(id)));
+  ipcMain.handle("dictation:installRuntime", async () => {
+    const r = await installVcRuntime({ tempDir: app.getPath("temp"), fetch: net.fetch as unknown as typeof fetch });
+    resetRuntimeCheck();
+    return r;
+  });
+  ipcMain.handle("dictation:openModelsFolder", async () => {
+    mkdirSync(dctx.local.modelsDir, { recursive: true });
+    await shell.openPath(dctx.local.modelsDir);
+  });
+
+  ipcMain.handle("quick:submit", (_e, p: QuickCapturePayload) => {
+    if (!p || typeof p.text !== "string" || !p.text.trim()) return;
+    quickWindow?.hide();
+    deliverCapture({ text: p.text.slice(0, 20_000), topicId: typeof p.topicId === "string" ? p.topicId : null, at: Date.now() });
+  });
+  ipcMain.on("quick:hide", () => quickWindow?.hide());
+  ipcMain.on("quick:resize", (e, height: number) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    if (!win || win !== quickWindow || !Number.isFinite(height)) return;
+    const h = Math.max(80, Math.min(640, Math.round(height)));
+    const b = win.getBounds();
+    if (b.height !== h) win.setBounds({ ...b, height: h });
+  });
+  ipcMain.handle("quick:takePending", (e) => {
+    if (mainWindow && e.sender === mainWindow.webContents) captureReady = true;
+    return pendingCaptures.splice(0);
+  });
+
   ipcMain.on("window:setBadge", (e, count: number, dataUrl: string | null) => {
     const win = BrowserWindow.fromWebContents(e.sender);
     if (!win || process.platform !== "win32") return;
@@ -381,7 +540,11 @@ function registerIpc(): void {
 /* Lifecycle                                                           */
 /* ------------------------------------------------------------------ */
 
-app.on("second-instance", () => showWindow());
+// `Mindpalace.exe --quick-capture` (e.g. from a shortcut or script) opens the quick-capture window.
+app.on("second-instance", (_e, argv) => {
+  if (argv.includes("--quick-capture")) showQuickWindow();
+  else showWindow();
+});
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
