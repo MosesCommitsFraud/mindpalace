@@ -2,7 +2,8 @@
 //   electron/main.ts    -> dist-electron/main.cjs
 //   electron/preload.ts -> dist-electron/preload.cjs
 import { build } from "esbuild";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -29,7 +30,13 @@ export async function buildElectron({ minify = false } = {}) {
   const icon = path.join(root, "build/icon.png");
   if (existsSync(icon)) {
     copyFileSync(icon, path.join(outdir, "icon.png"));
-    writeFileSync(path.join(outdir, "icon.ico"), pngToIco(readFileSync(icon)));
+    // npm run icon writes a multi-size build/icon.ico; fall back to wrapping the PNG. The content
+    // hash in the file name busts Windows' taskbar icon cache when the icon changes.
+    const icoSrc = path.join(root, "build/icon.ico");
+    const ico = existsSync(icoSrc) ? readFileSync(icoSrc) : pngToIco(readFileSync(icon));
+    const hash = createHash("sha1").update(ico).digest("hex").slice(0, 8);
+    for (const f of readdirSync(outdir)) if (/^icon(-[0-9a-f]+)?\.ico$/.test(f)) rmSync(path.join(outdir, f));
+    writeFileSync(path.join(outdir, `icon-${hash}.ico`), ico);
   }
 }
 

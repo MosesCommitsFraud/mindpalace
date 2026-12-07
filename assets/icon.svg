@@ -1,6 +1,48 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="8" fill="#5b5bf0"/>
-  <rect x="9" y="6.5" width="14" height="5" rx="1.6" fill="#fff" fill-opacity=".45"/>
-  <rect x="7.5" y="11" width="17" height="5.5" rx="1.8" fill="#fff" fill-opacity=".7"/>
-  <rect x="6" y="16" width="20" height="10" rx="2.2" fill="#fff"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b3e46"/>
+      <stop offset="1" stop-color="#0c0d10"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".35"/>
+      <stop offset=".5" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".08"/>
+    </linearGradient>
+    <linearGradient id="c1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7d828d"/>
+      <stop offset="1" stop-color="#5a5e67"/>
+    </linearGradient>
+    <linearGradient id="c2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c3c7cf"/>
+      <stop offset="1" stop-color="#9ca1ab"/>
+    </linearGradient>
+    <linearGradient id="c3" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e2e5ea"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="sh" x="-20%" y="-30%" width="140%" height="170%">
+      <feDropShadow dx="0" dy=".7" stdDeviation=".6" flood-color="#000" flood-opacity=".45"/>
+    </filter>
+  </defs>
+  <!-- glass tile -->
+  <rect width="32" height="32" rx="7.4" fill="url(#bg)"/>
+  <rect x=".35" y=".35" width="31.3" height="31.3" rx="7.1" fill="none" stroke="url(#rim)" stroke-width=".7"/>
+  <!-- stacked cards, back to front; each one is opaque and covers the one behind -->
+  <g filter="url(#sh)">
+    <rect x="9.5" y="5" width="13" height="12" rx="2.2" fill="url(#c1)"/>
+    <rect x="9.7" y="5.2" width="12.6" height="11.6" rx="2" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width=".4"/>
+  </g>
+  <g filter="url(#sh)">
+    <rect x="7.75" y="9.5" width="16.5" height="12" rx="2.4" fill="url(#c2)"/>
+    <rect x="7.95" y="9.7" width="16.1" height="11.6" rx="2.2" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width=".4"/>
+  </g>
+  <g filter="url(#sh)">
+    <rect x="6" y="14.5" width="20" height="11.5" rx="2.8" fill="url(#c3)"/>
+    <rect x="6.6" y="14.9" width="18.8" height="4.2" rx="2.1" fill="url(#sheen)" opacity=".55"/>
+  </g>
 </svg>

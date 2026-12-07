@@ -1,6 +1,6 @@
 // Electron main process for Mindpalace.
 import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, screen, session, shell } from "electron";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AiRequest, ChatsFile, CliInstallProgress, MindpalaceData, ProviderId, QuickCapturePayload, Settings, UpdateState } from "../src/shared/api";
@@ -35,8 +35,10 @@ app.setAppUserModelId(APP_ID);
 /** Windows: ties the taskbar button (and its thumbnail) to the Mindpalace icon, also for electron.exe in dev. */
 function setTaskbarIcon(win: BrowserWindow): void {
   if (process.platform !== "win32") return;
-  // Packaged: the exe carries the icon. Dev: build-electron.mjs writes icon.ico next to main.cjs.
-  const ico = app.isPackaged ? process.execPath : path.join(__dirname, "icon.ico");
+  // Packaged: the exe carries the icon. Dev: build-electron.mjs writes icon-<hash>.ico next to main.cjs;
+  // the hash in the name makes Windows drop its cached taskbar icon when the icon changes.
+  const devIco = app.isPackaged ? null : readdirSync(__dirname).find((f) => /^icon-[0-9a-f]+\.ico$/.test(f));
+  const ico = app.isPackaged ? process.execPath : path.join(__dirname, devIco ?? "icon.ico");
   if (!existsSync(ico)) return;
   win.setAppDetails({ appId: APP_ID, appIconPath: ico, appIconIndex: 0, relaunchDisplayName: "Mindpalace" });
 }
@@ -158,6 +160,8 @@ function createWindow(): BrowserWindow {
     },
   });
   setTaskbarIcon(win);
+  // Windows shows its system menu (Wiederherstellen, Verschieben, ...) on right-clicks in the drag areas: not wanted here.
+  win.on("system-context-menu", (e) => e.preventDefault());
   if (state.maximized) win.maximize();
   win.once("ready-to-show", () => win.show());
 
