@@ -77,7 +77,7 @@ function normalizeAssigneeInfo(raw: unknown): Record<string, AssigneeInfo> {
   return out;
 }
 
-/** "Max Huber" for "MH", or null when no name is stored. */
+/** "Lena Krüger" for "LK", or null when no name is stored. */
 export function assigneeName(data: Pick<MindpalaceData, "assigneeInfo">, code: string): string | null {
   return data.assigneeInfo?.[code]?.name || null;
 }

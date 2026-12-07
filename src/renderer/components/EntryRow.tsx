@@ -5,7 +5,6 @@ import {
   ArrowRightLeftIcon,
   BellIcon,
   CalendarIcon,
-  CheckIcon,
   CopyIcon,
   FolderIcon,
   LightbulbIcon,
@@ -46,12 +45,12 @@ import { derived } from "../lib/derive";
 import { assigneeHue, displayTitle, priorityFields, todayIso, formatDate, formatDue, isOverdue, parseAssigneeTag, pathLabel, topicPath } from "../lib/model";
 import { commit, getState, showToast, useStore } from "../lib/store";
 import { copyEntry } from "../lib/exportTasks";
-import { setView, useView } from "../lib/view";
+import { openPerson, setView, useView } from "../lib/view";
 import { Badge } from "./db/badge";
 import { Button } from "./db/button";
 import { DatePicker } from "./DatePicker";
 import { Input } from "./db/input";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger, MenuTrigger, MenuGroupLabel, useContextMenu } from "./db/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger, MenuTrigger, MenuGroup, MenuGroupLabel, useContextMenu } from "./db/menu";
 import { defaultRemindAt, formatReminder, isoOf, parseRecurrence, recurrenceLabel, recurrenceToString, timeOf } from "../../shared/reminders";
 import { defaultReminderTime } from "../lib/actions";
 import { RecurrenceMark, ReminderBell, ReminderMenuItems, SourceBadge } from "./Reminders";
@@ -59,11 +58,12 @@ import { Popover, PopoverPopup, PopoverTrigger } from "./db/popover";
 import { Spinner } from "./db/spinner";
 import { Textarea } from "./db/textarea";
 import { AiIcon } from "./AiIcon";
+import { DONE_TONE, ProgressCount } from "./Progress";
 import { Hint } from "./Hint";
 import { SimpleSelect } from "./SimpleSelect";
 import { TaskCheck } from "./TaskCheck";
 import { PriorityIcon, PriorityOptions, PrioritySelect, priorityLabel } from "./PriorityIcon";
-import { AssigneeAvatar, AssigneeChips } from "./Assignee";
+import { AssigneeChips } from "./Assignee";
 import { TopicPickerList } from "./TopicPicker";
 import { EntryPickerList, LinkChip } from "./EntryChip";
 
@@ -71,67 +71,56 @@ import { AssigneePill } from "./Assignee";
 import { hueStyle, TOPIC_TILE_TINT, useTopicHue } from "./TopicIcon";
 export { AssigneePill };
 
-/** Avatar of the assignee (click = change). Without one, a "+ person" icon for the hover slot. */
-function AssigneePicker({ entry, empty }: { entry: Entry; empty?: boolean }) {
+/** The assignee's tag: click opens that person on the Bearbeiter page. */
+function AssigneeTag({ code }: { code: string }) {
+  const name = useStore((s) => s.data.assigneeInfo?.[code]?.name);
+  return (
+    <Hint label={`${name ? `${name} (${code})` : code} – auf der Bearbeiter-Seite öffnen`}>
+      <button
+        type="button"
+        className="inline-flex h-5 cursor-pointer items-center rounded-sm outline-none hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring dark:hover:brightness-110"
+        onClick={(e) => {
+          e.stopPropagation();
+          openPerson(code);
+        }}
+      >
+        <AssigneePill code={code} />
+      </button>
+    </Hint>
+  );
+}
+
+/** "+ person" icon in the hover slot of a task without assignee: pick one. */
+function AssigneePicker({ entry }: { entry: Entry }) {
   const assignees = useStore((s) => s.data.assignees);
   return (
     <Menu>
-      <Hint label={entry.assignee ? `Bearbeiter: ${entry.assignee}` : "Bearbeiter zuweisen"}>
-        {empty ? (
-          <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label="Bearbeiter zuweisen" />} onClick={(e) => e.stopPropagation()}>
-            <UserRoundPlusIcon />
-          </MenuTrigger>
-        ) : (
-          <MenuTrigger className="inline-flex h-5 cursor-pointer items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={(e) => e.stopPropagation()}>
-            <AssigneePill code={entry.assignee!} />
-          </MenuTrigger>
-        )}
+      <Hint label="Bearbeiter zuweisen">
+        <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label="Bearbeiter zuweisen" />} onClick={(e) => e.stopPropagation()}>
+          <UserRoundPlusIcon />
+        </MenuTrigger>
       </Hint>
       <MenuPopup align="end">
-        <MenuGroupLabel>Bearbeiter</MenuGroupLabel>
-        {assignees.length === 0 && <div className="px-2 py-1.5 text-xs text-muted-foreground">Noch keine Bearbeiter angelegt.</div>}
-        {assignees.map((a) => (
-          <MenuItem key={a} onClick={() => updateEntry(entry.id, { assignee: a }, `Bearbeiter ${a}`)}>
-            <AssigneePill code={a} className="min-w-9 justify-center" />
-            {entry.assignee === a && <CheckIcon className="ms-auto size-3.5" />}
-          </MenuItem>
-        ))}
-        {entry.assignee && (
-          <>
-            <MenuSeparator />
-            <MenuItem onClick={() => updateEntry(entry.id, { assignee: null }, "Bearbeiter entfernt")}>
-              <XIcon />
-              Ohne Bearbeiter
+        <MenuGroup>
+          <MenuGroupLabel>Bearbeiter</MenuGroupLabel>
+          {assignees.length === 0 && <div className="px-2 py-1.5 text-xs text-muted-foreground">Noch keine Bearbeiter angelegt.</div>}
+          {assignees.map((a) => (
+            <MenuItem key={a} onClick={() => updateEntry(entry.id, { assignee: a }, `Bearbeiter ${a}`)}>
+              <AssigneePill code={a} className="min-w-9 justify-center" />
             </MenuItem>
-          </>
-        )}
+          ))}
+        </MenuGroup>
       </MenuPopup>
     </Menu>
   );
 }
 
-/** Small ring that fills with the done share of the subtasks. */
-function ProgressRing({ done, total }: { done: number; total: number }) {
-  const r = 5;
-  const c = 2 * Math.PI * r;
-  return (
-    <svg viewBox="0 0 14 14" className="size-3.5 shrink-0 -rotate-90" aria-hidden>
-      <circle cx="7" cy="7" r={r} fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2" />
-      <circle cx="7" cy="7" r={r} fill="none" stroke="var(--primary)" strokeWidth="2" strokeLinecap="round" strokeDasharray={`${(done / total) * c} ${c}`} />
-    </svg>
-  );
-}
-
 /**
- * Subtask progress: one segment per subtask (a continuous bar past 10), filled segments shift from orange to green
- * as the task gets done; a check once everything is ticked. On narrow rows it shrinks to the ring.
+ * Subtask progress, kept minimal: a slim line and "2/5" (shorter line on narrow rows); done = a green check.
+ * Click expands the subtasks.
  */
 function SubtaskMeter({ done, total, onClick }: { done: number; total: number; onClick: () => void }) {
-  const share = total ? done / total : 0;
   const complete = total > 0 && done === total;
-  // Hue walks from orange (45) to green (150) with the share done.
-  const style = { ["--meter-hue" as string]: Math.round(45 + 105 * share) } as React.CSSProperties;
-  const FILL = "bg-[oklch(0.74_0.17_var(--meter-hue))] dark:bg-[oklch(0.76_0.16_var(--meter-hue))]";
   return (
     <button
       type="button"
@@ -139,34 +128,12 @@ function SubtaskMeter({ done, total, onClick }: { done: number; total: number; o
         e.stopPropagation();
         onClick();
       }}
-      style={style}
       className={cn(
-        "inline-flex h-5 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-1.5 text-xs font-medium whitespace-nowrap tabular-nums transition-colors",
-        complete
-          ? "border-[oklch(0.85_0.07_150)] bg-[oklch(0.96_0.04_150)] text-[oklch(0.45_0.12_150)] dark:border-[oklch(0.42_0.08_150)] dark:bg-[oklch(0.3_0.06_150)] dark:text-[oklch(0.85_0.1_150)]"
-          : "border-border/70 bg-background/60 text-foreground/75 hover:border-border hover:text-foreground",
+        "inline-flex h-5 shrink-0 cursor-pointer items-center rounded-sm px-1 outline-none transition-colors hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring",
+        complete && DONE_TONE,
       )}
     >
-      <span className="@md/entry:hidden">
-        <ProgressRing done={done} total={total} />
-      </span>
-      {complete ? (
-        <CheckIcon className="hidden size-3 @md/entry:block" strokeWidth={3} aria-hidden />
-      ) : total <= 10 ? (
-        <span className="hidden items-center gap-0.5 @md/entry:flex" aria-hidden>
-          {Array.from({ length: total }, (_, i) => (
-            <span key={i} className={cn("h-2.5 w-2 rounded-[3px] transition-colors", i < done ? FILL : "bg-foreground/12")} />
-          ))}
-        </span>
-      ) : (
-        <span className="hidden h-2.5 w-20 overflow-hidden rounded-full bg-foreground/12 @md/entry:block" aria-hidden>
-          <span className={cn("block h-full rounded-full", FILL)} style={{ width: `${Math.round(share * 100)}%` }} />
-        </span>
-      )}
-      <span>
-        {done}
-        <span className="opacity-55">/{total}</span>
-      </span>
+      <ProgressCount done={done} total={total} lineClassName="w-7 @lg/entry:w-12" />
     </button>
   );
 }
@@ -363,7 +330,7 @@ export function EntryRow({
               <RecurrenceMark entry={entry} />
             </span>
             {entry.due && !entry.done && <span className={cn("text-xs whitespace-nowrap tabular-nums", isOverdue(entry) ? "font-medium text-destructive" : "text-foreground/70")}>{formatDue(entry.due)}</span>}
-            {isTask && entry.assignee && (archiveView ? <AssigneePill code={entry.assignee} /> : <AssigneePicker entry={entry} />)}
+            {isTask && entry.assignee && (archiveView ? <AssigneePill code={entry.assignee} /> : <AssigneeTag code={entry.assignee} />)}
           </div>
         </div>
 
@@ -450,7 +417,7 @@ export function EntryRow({
           <>
             {isTask && !entry.done && !entry.assignee && (
               <span className="hidden @md/entry:contents">
-                <AssigneePicker entry={entry} empty />
+                <AssigneePicker entry={entry} />
               </span>
             )}
             {isTask && !entry.done && (
@@ -607,8 +574,10 @@ function PriorityPicker({ entry }: { entry: Entry }) {
         </MenuTrigger>
       </Hint>
       <MenuPopup align="end">
-        <MenuGroupLabel>Priorität</MenuGroupLabel>
-        <PriorityOptions value={entry.priority} onPick={(p) => setPriority(entry.id, p)} Item={MenuItem} />
+        <MenuGroup>
+          <MenuGroupLabel>Priorität</MenuGroupLabel>
+          <PriorityOptions value={entry.priority} onPick={(p) => setPriority(entry.id, p)} Item={MenuItem} />
+        </MenuGroup>
       </MenuPopup>
     </Menu>
   );

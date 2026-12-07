@@ -1,12 +1,12 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckIcon, ChevronDownIcon, CopyIcon, ListFilterIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, UsersRoundIcon } from "lucide-react";
 import { addAssignee, setAssigneeInfo } from "../lib/actions";
-import { AssigneeAvatar, AssigneeEditor } from "./Assignee";
+import { AssigneeEditor, AssigneePill } from "./Assignee";
 import { Popover, PopoverPopup, PopoverTrigger } from "./db/popover";
 import { cn } from "../lib/cn";
 import { copyTasks, openTasksOf, peopleCodes, type PersonBlock } from "../lib/exportTasks";
 import { showToast, useStore } from "../lib/store";
-import { select } from "../lib/view";
+import { select, setView, useView } from "../lib/view";
 import { Button } from "./db/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger, useContextMenu } from "./db/menu";
 import { EntryRow } from "./EntryRow";
@@ -47,7 +47,7 @@ export function PeopleView() {
   const [value, setValue] = useState("");
 
   const submit = () => {
-    // "MH Max Huber" = code plus full name in one go.
+    // Code plus full name in one go: the first word is the code, the rest the name.
     const [code, ...rest] = value.trim().replace(/^@/, "").split(/\s+/);
     if (code) {
       addAssignee(code);
@@ -84,7 +84,7 @@ export function PeopleView() {
               if (e.key === "Escape") (setValue(""), setAdding(false));
             }}
             onBlur={submit}
-            placeholder="Kürzel und Name, z. B. MH Max Huber – Enter zum Anlegen"
+            placeholder="Kürzel, optional mit Namen dahinter – Enter zum Anlegen"
             className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
         </div>
@@ -93,7 +93,7 @@ export function PeopleView() {
       {!codes.length && !adding && (
         <div className={cn(GROUP, "flex flex-col items-center gap-1 px-6 py-12 text-center")}>
           <p className="text-sm font-medium text-foreground">Noch keine Bearbeiter</p>
-          <p className="text-xs text-muted-foreground">Lege Kürzel mit Namen an, um Aufgaben zuzuteilen – dann reicht in Notizen auch „Max muss …“ statt @MH.</p>
+          <p className="text-xs text-muted-foreground">Lege Kürzel mit Namen an, um Aufgaben zuzuteilen – dann reicht in Notizen auch der Name statt des Kürzels.</p>
         </div>
       )}
 
@@ -117,15 +117,24 @@ function PersonCard({ block, managed, defaultOpen = true }: { block: PersonBlock
   const [editOpen, setEditOpen] = useState(false);
   const ctx = useContextMenu();
   const { code, tasks } = block;
+  const ref = useRef<HTMLElement>(null);
+  // Arrived here from a person's tag: open the card, scroll to it and flash it once.
+  const focus = useView((v) => !!code && v.focusPerson === code);
+  useEffect(() => {
+    if (!focus) return;
+    setOpen(true);
+    requestAnimationFrame(() => ref.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
+    const t = setTimeout(() => setView({ focusPerson: null }), 1600);
+    return () => clearTimeout(t);
+  }, [focus]);
   const fullName = useStore((s) => (code ? s.data.assigneeInfo?.[code]?.name : undefined));
   const urgent = tasks.filter((e) => e.urgent).length;
   return (
-    <section className="flex min-w-0 flex-col gap-1.5">
+    <section ref={ref} className={cn("flex min-w-0 scroll-mt-4 flex-col gap-1.5 rounded-lg transition-colors", focus && "animate-[pulse_1.2s_ease-out_1] bg-primary/6")}>
       <div className="flex h-8 items-center gap-2 px-1" onContextMenu={code ? ctx.onContextMenu : undefined}>
         <button className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm text-sm font-semibold text-foreground outline-none" onClick={() => setOpen(!open)}>
           <ChevronDownIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", !open && "-rotate-90")} />
-          {code && <AssigneeAvatar code={code} />}
-          <span className="truncate">{code ?? "Ohne Bearbeiter"}</span>
+          {code ? <AssigneePill code={code} /> : <span className="truncate">Ohne Bearbeiter</span>}
           {fullName && <span className="truncate font-normal text-muted-foreground">{fullName}</span>}
         </button>
         <span className="text-xs tabular-nums text-muted-foreground">

@@ -23,6 +23,8 @@ export interface ViewState {
   staleOnly: boolean;
   /** Entry to scroll to + flash. */
   focusEntry: string | null;
+  /** Person (code) on the Bearbeiter page to scroll to + flash. */
+  focusPerson: string | null;
   /** Entry ids with expanded body / bullets in the list. */
   expanded: Record<string, boolean>;
   settingsOpen: false | "general" | "appearance" | "providers" | "usage" | "updates" | "dictation" | "notifications";
@@ -54,6 +56,7 @@ let view: ViewState = {
   searchArchive: false,
   staleOnly: false,
   focusEntry: null,
+  focusPerson: null,
   expanded: {},
   settingsOpen: false,
   sidebarOpen: false,
@@ -134,6 +137,11 @@ export function useView<T>(sel: (v: ViewState) => T): T {
 
 export function select(sel: Selection) {
   setView({ sel, staleOnly: false, search: "", sidebarOpen: false, chatOpen: false });
+}
+
+/** A person's tag was clicked: open the Bearbeiter page at that person. */
+export function openPerson(code: string) {
+  setView({ sel: { type: "people" }, focusPerson: code, staleOnly: false, search: "", sidebarOpen: false, chatOpen: false });
 }
 
 export function sameSel(a: Selection, b: Selection) {

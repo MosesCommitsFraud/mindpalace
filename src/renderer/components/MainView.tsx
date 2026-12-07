@@ -64,7 +64,9 @@ import { cn } from "../lib/cn";
 import { applyFilters, baseEntries, derived, isStale, stats, type Derived } from "../lib/derive";
 import {
   DAY,
+  daysUntil,
   formatDate,
+  formatDue,
   formatDateTime,
   isOpenTask,
   pathLabel,
@@ -90,6 +92,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "./db/popover";
 import { Spinner } from "./db/spinner";
 import { ToggleGroup, ToggleGroupItem } from "./db/toggle-group";
 import { AssigneePill, Bullet, EntryRow } from "./EntryRow";
+import { DONE_TONE, DoneCheck, ProgressCount, ProgressLine } from "./Progress";
 import { Hint } from "./Hint";
 import { CopyTasksButton, PeopleView } from "./PeopleView";
 import { PriorityIcon } from "./PriorityIcon";
@@ -428,8 +431,19 @@ async function summarize(key: string, base: Entry[]) {
   try {
     const data = getState().data;
     const prompt = isViewKey(key) ? buildEntriesSummaryPrompt(data, viewLabel(key), base.filter((e) => !e.archived)) : buildSummaryPrompt(data, key);
-    const res = await runAi<{ summary: string; thoughts: string[]; nextSteps: string[] }>("summarize", prompt, SUMMARY_SCHEMA);
-    const text = ["Kern", res.summary.trim(), "", "Wichtigste Gedanken", ...res.thoughts.map((s) => `- ${s}`), "", "Offen & nächste Schritte", ...res.nextSteps.map((s) => `- ${s}`)].join("\n");
+    const res = await runAi<{ items: { who: string; when: string; what: string }[]; facts: string[] }>("summarize", prompt, SUMMARY_SCHEMA);
+    const clean = (x: string) => x.replace(/[|\n]+/g, " ").trim();
+    const items = res.items
+      .map((i) => ({ who: clean(i.who), when: /^\d{4}-\d{2}-\d{2}$/.test(i.when.trim()) ? i.when.trim() : "", what: clean(i.what) }))
+      .filter((i) => i.what)
+      .sort((a, b) => (a.when || "9999").localeCompare(b.when || "9999"));
+    const facts = res.facts.map(clean).filter(Boolean);
+    // "Wer · Wann · Was" rows as "who | YYYY-MM-DD | what"; the date is rendered relative ("morgen") at display time.
+    const text = [
+      "Wer · Wann · Was",
+      ...items.map((i) => `- ${i.who} | ${i.when} | ${i.what}`),
+      ...(facts.length ? ["", "Festgehalten", ...facts.map((f) => `- ${f}`)] : []),
+    ].join("\n");
     if (isViewKey(key)) setViewSummary(key, text);
     else setTopicSummary(key, text);
     setUi((ui) => ({ groupOpen: { ...ui.groupOpen, [`sum:${key}`]: true } }));
@@ -445,8 +459,28 @@ function UrgentStatIcon({ className }: { className?: string }) {
   return <PriorityIcon priority={4} className={cn(className, "[&>rect:first-child]:fill-current", !className?.includes("text-destructive") && "text-muted-foreground/60")} />;
 }
 
+/** Done share of the view's tasks: label, "3 von 8" and percent above a full-width line. */
+function TopicProgress({ done, total }: { done: number; total: number }) {
+  const complete = done >= total;
+  const pct = Math.round((done / total) * 100);
+  return (
+    <button type="button" onClick={() => setView({ filter: complete ? "erledigt" : "offen" })} className="flex w-full cursor-pointer flex-col gap-2 text-left">
+      <span className="flex w-full items-center gap-2 text-[13px]">
+        <span className="font-medium text-foreground/80">{complete ? "Alles erledigt" : "Fortschritt"}</span>
+        <span className={cn("ms-auto flex items-center gap-1.5 tabular-nums", complete ? DONE_TONE : "text-muted-foreground")}>
+          {complete && <DoneCheck />}
+          {done} von {total} Aufgaben
+          {!complete && <span className="font-medium text-foreground/80">{pct} %</span>}
+        </span>
+      </span>
+      {!complete && <ProgressLine done={done} total={total} className="h-1.5 w-full" />}
+    </button>
+  );
+}
+
 function DetailsCard({ st, sel, search, base, inline }: { st: ReturnType<typeof stats>; sel: Selection; search: string; base: Entry[]; inline?: boolean }) {
   const sumKey = summaryKey(sel, search);
+  const tasks = st.open + st.done;
   const rows = [
     { icon: CircleDotIcon, label: "Offene Aufgaben", value: st.open, filter: "offen" as EntryFilter },
     { icon: UrgentStatIcon, label: "Dringend", value: st.urgent, tone: st.urgent ? "text-destructive" : "", filter: "offen" as EntryFilter },
@@ -459,6 +493,11 @@ function DetailsCard({ st, sel, search, base, inline }: { st: ReturnType<typeof 
   if (inline)
     return (
       <div className={cn(GROUP, "@container/stats grid grid-cols-5 overflow-hidden")}>
+        {tasks > 0 && (
+          <div className="col-span-full border-b border-border/50 px-3 py-2.5 @2xl/stats:px-4">
+            <TopicProgress done={st.done} total={tasks} />
+          </div>
+        )}
         {rows.map((r) => (
           <button
             key={r.label}
@@ -481,6 +520,11 @@ function DetailsCard({ st, sel, search, base, inline }: { st: ReturnType<typeof 
     );
   return (
     <div className={DETAILS_CARD}>
+      {tasks > 0 && (
+        <div className="border-b border-border/65 px-4 pt-3.5 pb-3">
+          <TopicProgress done={st.done} total={tasks} />
+        </div>
+      )}
       <div className="flex flex-col p-1.5">
         {rows.map((r) => (
           <button key={r.label} className={DETAILS_ROW} onClick={() => setView({ filter: r.filter })}>
@@ -506,7 +550,7 @@ function SummaryBlock({ sumKey, base }: { sumKey: string; base: Entry[] }) {
   const [busy, setBusy] = useState(false);
   const ctx = useContextMenu();
   if (!summary) return null;
-  const blocks = summary.text.split(/\n(?=Kern|Wichtigste Gedanken|Offen & nächste Schritte)/);
+  const blocks = summary.text.split(/\n(?=Kern|Wichtigste Gedanken|Offen & nächste Schritte|Wer · Wann · Was|Festgehalten)/);
   return (
     <div className="p-1.5">
       <div className="flex items-center gap-1" onContextMenu={ctx.onContextMenu}>
@@ -540,11 +584,36 @@ function SummaryBlock({ sumKey, base }: { sumKey: string; base: Entry[] }) {
         </Menu>
       </div>
       {open && (
-        <div className="flex flex-col gap-3 px-2.5 pt-1 pb-2 text-[13px] leading-relaxed text-foreground/80 select-text">
+        <div className="flex min-w-0 flex-col gap-3 px-2.5 pt-1 pb-2 text-[13px] leading-relaxed text-foreground/80 select-text [overflow-wrap:anywhere]">
           {blocks.map((b, i) => {
             const [head, ...rest] = b.trim().split("\n");
             const bullets = rest.filter((l) => l.startsWith("- ")).map((l) => l.slice(2));
             const prose = rest.filter((l) => l.trim() && !l.startsWith("- ")).join(" ");
+            // Stored as "who | YYYY-MM-DD | what" rows; read as plain text lines: "MH: Spesen erstellen – bis morgen".
+            if (head === "Wer · Wann · Was")
+              return (
+                <div key={i}>
+                  <div className="text-xs font-medium text-muted-foreground">Offen</div>
+                  {bullets.length === 0 ? (
+                    <p className="text-muted-foreground">Nichts offen.</p>
+                  ) : (
+                    <ul className="list-disc space-y-0.5 ps-4">
+                      {bullets.map((x, j) => {
+                        const [who = "", rawWhen = "", ...what] = x.split("|").map((p) => p.trim());
+                        const when = /^\d{4}-\d{2}-\d{2}$/.test(rawWhen) ? rawWhen : "";
+                        const overdue = !!when && daysUntil(when) < 0;
+                        return (
+                          <li key={j} className="marker:text-muted-foreground/60">
+                            {who && what.length > 0 && <span className="font-medium text-foreground">{who}: </span>}
+                            {what.join(" | ") || [who, rawWhen].filter(Boolean).join(" ")}
+                            {when && <span className={cn("whitespace-nowrap text-muted-foreground", overdue && "text-destructive")}> – {overdue ? formatDue(when) : `bis ${formatDue(when)}`}</span>}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              );
             return (
               <div key={i}>
                 <div className="text-xs font-medium text-muted-foreground">{head}</div>
@@ -1041,10 +1110,6 @@ function folderInfo(c: Topic, entries: Entry[], all: Entry[], d: Derived, filter
   };
 }
 
-function countsLabel(f: FolderInfo): string {
-  return [f.openTasks ? `${f.openTasks} offen` : "", f.thoughts ? `${f.thoughts} ${f.thoughts === 1 ? "Gedanke" : "Gedanken"}` : ""].filter(Boolean).join(", ") || "leer";
-}
-
 function toggleFolder(id: string) {
   setUi((u) => ({ groupOpen: { ...u.groupOpen, [id]: !u.groupOpen[id] } }));
 }
@@ -1167,7 +1232,6 @@ function FolderSection({ f, info, d }: { f: FolderInfo; info: (c: Topic) => Fold
   const drop = useEntryDrop((id) => moveEntry(id, target), { accepts: (id) => !listed.has(id) && topicOf(id) !== target, claim: true });
   const dropping = drop.over || headDrop.over;
   const preview = [...f.sub].sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.priority - a.priority).slice(0, 3);
-  const progress = f.taskCount ? f.doneCount / f.taskCount : 0;
 
   return (
     <section
@@ -1196,14 +1260,15 @@ function FolderSection({ f, info, d }: { f: FolderInfo; info: (c: Topic) => Fold
         {f.urgent && <PriorityIcon priority={4} />}
         <ChevronDownIcon className={cn("size-3.5 shrink-0 text-muted-foreground/70 transition-transform group-hover/folder:text-foreground", !open && "-rotate-90")} />
         <span className="ms-auto flex shrink-0 items-center gap-2.5 text-xs text-muted-foreground tabular-nums">
-          {f.doneCount > 0 && (
+          {f.taskCount > 0 && (
             <Hint label={`${f.doneCount} von ${f.taskCount} Aufgaben erledigt`}>
-              <span className="hidden h-1 w-12 overflow-hidden rounded-full bg-muted sm:block" aria-hidden>
-                <span className="block h-full rounded-full bg-foreground/40" style={{ width: `${Math.round(progress * 100)}%` }} />
+              <span className="inline-flex">
+                <ProgressCount done={f.doneCount} total={f.taskCount} lineClassName="w-8 sm:w-14" />
               </span>
             </Hint>
           )}
-          {countsLabel(f)}
+          {f.thoughts > 0 && <span>{f.thoughts} {f.thoughts === 1 ? "Gedanke" : "Gedanken"}</span>}
+          {!f.taskCount && !f.thoughts && "leer"}
         </span>
       </div>
 

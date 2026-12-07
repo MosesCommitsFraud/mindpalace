@@ -46,8 +46,14 @@ export const STEPS_SCHEMA = {
 export const SUMMARY_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["summary", "thoughts", "nextSteps"],
-  properties: { summary: str, thoughts: strArr, nextSteps: strArr },
+  required: ["items", "facts"],
+  properties: {
+    items: {
+      type: "array",
+      items: { type: "object", additionalProperties: false, required: ["who", "when", "what"], properties: { who: str, when: str, what: str } },
+    },
+    facts: strArr,
+  },
 };
 
 export const STRUCTURE_SCHEMA = {
@@ -57,7 +63,7 @@ export const STRUCTURE_SCHEMA = {
   properties: { title: str, core: str, bullets: strArr },
 };
 
-/** "MH = Max Huber, auch „Maxi“" – how the AI learns who is behind a code. */
+/** "LK = Lena Krüger, auch „Leni“" – how the AI learns who is behind a code. */
 function personLabel(data: MindpalaceData, code: string): string {
   const info = data.assigneeInfo?.[code];
   if (!info) return code;
@@ -137,7 +143,7 @@ Regeln für die Einträge:
 - topicPath: passendes vorhandenes Thema als vollständiger Pfad mit „ › “ als Trenner. Passt keines, schlage ein neues vor (auch als Unterthema eines vorhandenen, z. B. „Vertrieb › Angebote“). Leer lassen nur, wenn wirklich nichts passt.
 - due: Fälligkeitsdatum als YYYY-MM-DD, wenn ein Termin genannt wird (relative Angaben wie „freitag“, „morgen“, „nächste woche“ in echtes Datum umrechnen; „freitag“ = der nächste kommende Freitag). Sonst leerer String.
 - urgent: true bei „dringend“, „asap“, „sofort“, „heute noch“, „!!“ o. ä. Nur für Aufgaben.
-- assignee: Nur bei Aufgaben. Kürzel des Bearbeiters, wenn die Notiz eine Person aus „Bekannte Personen“ nennt – per Kürzel („@MF“, „MF soll …“, „von MF“) oder per Name („Max muss noch …“, „Huber kümmert sich“, „bei Maxi nachfragen“). Gib immer das Kürzel aus, GENAU so wie in der Liste, nie den Namen. Sonst leer.
+- assignee: Nur bei Aufgaben. Kürzel des Bearbeiters, wenn die Notiz eine Person aus „Bekannte Personen“ nennt – per Kürzel („@MF“, „MF soll …“, „von MF“) oder per Name („Lena muss noch …“, „Krüger kümmert sich“, „bei Leni nachfragen“). Gib immer das Kürzel aus, GENAU so wie in der Liste, nie den Namen. Sonst leer.
 - Termine, Vorstellungen, Besuche, Präsentationen und Meetings, die jemand vorbereiten oder wahrnehmen muss, sind Aufgaben (z. B. „Produktvorstellung bei Kunde X“).
 - subtasks: nur bei Aufgaben, sonst leer.
 ${RECURRENCE_RULE}
@@ -215,10 +221,13 @@ export function buildEntriesSummaryPrompt(data: MindpalaceData, what: string, li
     `${e.assignee ? ` [${e.assignee}]` : ""}${e.due ? ` (fällig ${e.due})` : ""} — Ort: ${pathLabel(idx, e.topicId)}` +
     `${e.body ? `\n  ${e.body}` : ""}${e.bullets.map((b) => `\n  • ${b}`).join("")}` +
     `${e.subtasks.map((s) => `\n  ${s.done ? "☑" : "☐"} ${s.text}`).join("")}`;
-  return `Fasse ${what} zusammen. Unten stehen die Gedanken und Aufgaben dazu (mit Unteraufgaben und ggf. Unterthema). Deutsch, knapp, sachlich.
-- summary: „Kern“ – 2–3 Sätze, worum es geht und wo es steht.
-- thoughts: „Wichtigste Gedanken“ – 3–6 Stichpunkte.
-- nextSteps: „Offen & nächste Schritte“ – offene Aufgaben/Unteraufgaben und sinnvolle nächste Schritte, nur aus dem Material abgeleitet, im Infinitiv.
+  return `Fasse ${what} knallhart zusammen: wer macht was bis wann. Unten stehen die Gedanken und Aufgaben dazu.
+- items: jede offene Aufgabe bzw. offene Unteraufgabe als eine Zeile, die zusammengehöriges bündelt. Erledigtes weglassen.
+  - who: Kürzel des Bearbeiters genau wie in [ ] angegeben, sonst leerer String.
+  - when: Fälligkeit als JJJJ-MM-TT, sonst leerer String. Nichts erfinden.
+  - what: was konkret zu tun ist, im Infinitiv, max. ~70 Zeichen.
+- facts: höchstens 4 harte Fakten aus den Gedanken (Entscheidungen, Zahlen, Termine), je ein kurzer Satz. Leer lassen, wenn es keine gibt.
+VERBOTEN: Einleitungen, Beschreibungen worum es im Thema geht oder was für Aufgaben das sind (also nicht „X bündelt Aufgaben rund um …“), Bewertungen, allgemeine Ratschläge.
 Reiner Text ohne Markdown-Zeichen.
 ${STYLE_RULES}
 
@@ -372,7 +381,7 @@ Regeln:
 - Kennungen erscheinen in der Antwort NUR in [[…]]; nie als Text („x15“) und nie zum Zählen oder Erwähnen.
 - Datumsangaben relativ zu heute einordnen (z. B. „morgen“, „seit 2 Tagen überfällig“). „Bis Freitag“ = bis zum nächsten Freitag.
 - Steht etwas nicht im Material, sag das offen. Erfinde keine Einträge, Namen, Termine oder Zahlen.
-- Bearbeiter sind Kürzel wie „MF“; nenne sie so (bei bekanntem Namen gern „Max Huber (MH)“). Fragt der Nutzer nach einem Namen („Was muss Max noch machen?“), ist das Kürzel dieser Person gemeint.
+- Bearbeiter sind Kürzel wie „MF“; nenne sie so (bei bekanntem Namen gern „Lena Krüger (LK)“). Fragt der Nutzer nach einem Namen („Was muss Lena noch machen?“), ist das Kürzel dieser Person gemeint.
 ${legend ? `Personen:
 ${legend}
 ` : ""}${opts.attached ? "- Der Nutzer hat Einträge in den Chat gezogen (Abschnitt „Vom Nutzer angehängte Einträge“). „Das“, „dieser Eintrag“, „die Aufgabe“ usw. meinen diese Einträge. Soll etwas umformuliert, ergänzt oder aufgeteilt werden, gib den fertigen Vorschlag direkt aus.\n" : ""}${hist ? `\nBisheriger Verlauf:\n${hist}\n` : ""}

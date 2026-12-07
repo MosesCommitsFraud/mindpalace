@@ -94,7 +94,7 @@ export interface TrashItem {
 }
 
 export interface AssigneeInfo {
-  /** Full name, e.g. "Max Huber". */
+  /** Full name, e.g. "Lena Krüger". */
   name: string;
   /** Further names or nicknames the person is called by. */
   aliases: string[];
@@ -108,8 +108,8 @@ export interface MindpalaceData {
   assignees: string[];
   /** Chosen color per assignee code: a palette hue (0-359) or a free "#rrggbb"; others get one derived from the code. */
   assigneeColors?: Record<string, number | string>;
-  /** Who is behind a code: full name and other names the person goes by ("Max", "Maxi"), so notes can say
-   *  "Max muss …" instead of "MH muss …". Keyed by code like assigneeColors. */
+  /** Who is behind a code: full name and other names the person goes by ("Lena", "Leni"), so notes can say
+   *  "Lena muss …" instead of "LK muss …". Keyed by code like assigneeColors. */
   assigneeInfo?: Record<string, AssigneeInfo>;
   /** Hints dismissed per topic ("Nicht jetzt"): topicId|"all" -> until timestamp. */
   snoozedStaleHint: Record<string, number>;

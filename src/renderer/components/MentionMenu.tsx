@@ -75,7 +75,7 @@ export function useMentions({
     if (!token) return [];
     const d = derived(data);
     const q = token.query.toLowerCase();
-    // People are found by code and by name ("@max" finds MH = Max Huber).
+    // People are found by code and by name ("@lena" finds LK = Lena Krüger).
     const keys = (c: string) => [c, ...assigneeNames(data, c)].map((s) => s.toLowerCase());
     const people: Item[] = [...new Set(data.assignees)]
       .filter((c) => !q || keys(c).some((k) => k.includes(q)))

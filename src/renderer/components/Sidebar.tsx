@@ -3,7 +3,6 @@ import {
   ArchiveIcon,
   CheckIcon,
   ChevronDownIcon,
-  ChevronsUpDownIcon,
   CircleUserRoundIcon,
   FolderIcon,
   FolderOpenIcon,
@@ -15,18 +14,15 @@ import {
   Settings2Icon,
   SquarePenIcon,
   Trash2Icon,
-  ChevronLeftIcon,
   CornerDownRightIcon,
   ExternalLinkIcon,
   FlameIcon,
-  PencilIcon,
   Redo2Icon,
   Undo2Icon,
   XIcon,
 } from "lucide-react";
 import type { Entry, Topic } from "../../shared/api";
 import {
-  addAssignee,
   addEntries,
   addSubtask,
   archiveEntries,
@@ -45,20 +41,17 @@ import {
 import { cn } from "../lib/cn";
 import { beginEntryDrag, setDragGhost } from "../lib/dnd";
 import { archiveTree, derived } from "../lib/derive";
-import { assigneeName, assigneeNames, parseAssigneeTag, sortTasks } from "../lib/model";
+import { parseAssigneeTag, sortTasks } from "../lib/model";
 import { DEFAULT_SIDEBAR, DEFAULT_UI_SIZE, redoLast, setUi, undoLast, useStore } from "../lib/store";
 import { openNewNote, sameSel, select, setView, useView, type Selection } from "../lib/view";
 import { Button } from "./db/button";
 import { Input } from "./db/input";
-import { Popover, PopoverPopup, PopoverTrigger } from "./db/popover";
-import { AssigneePill } from "./EntryRow";
-import { AssigneeEditor } from "./Assignee";
 import { PriorityIcon, PriorityOptions, priorityLabel } from "./PriorityIcon";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger, useContextMenu } from "./db/menu";
 import { TopicMenu } from "./TopicMenu";
 import { AppLogo } from "./Logo";
 import { openTopicSettings } from "./TopicSettingsDialog";
-import { hueStyle, TOPIC_ICON_TINT, TopicIcon, useTopicHue } from "./TopicIcon";
+import { hueStyle, TOPIC_TILE_TINT, TopicIcon, useTopicHue } from "./TopicIcon";
 import { SidebarFooter } from "./SidebarFooter";
 import { TaskCheck } from "./TaskCheck";
 import { Hint } from "./Hint";
@@ -71,6 +64,14 @@ const ROW =
   "group/row relative flex h-8 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left text-sm outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 /** z-1 + inset ring: neighbouring rows' hover background must not paint over (and visually cut) the selection. */
 const ROW_SELECTED = "row-selected z-1 bg-sidebar-row-selected text-sidebar-foreground font-medium shadow-xs/5 ring-1 ring-inset ring-sidebar-border/70";
+/**
+ * Linear-style tree: a top-level topic shows a colored tile, everything below it plain gray icons, and
+ * each level's icon sits under the name of the row above it. Hierarchy reads from that contrast and
+ * alignment, without guide lines or backgrounds. Every row's text starts 26px after its icon start
+ * (16px icon + 10px gap; the tile is 20px wide, pulled 2px out, with an 8px gap).
+ */
+const LEVEL = 26;
+const indent = (depth: number) => depth * LEVEL;
 const ROW_DROP = "bg-primary/8 ring-1 ring-inset ring-primary/60";
 const ICON = "size-4 shrink-0 text-(--sidebar-icon-color)";
 const COUNT = "ms-auto shrink-0 text-xs tabular-nums text-sidebar-muted-foreground";
@@ -136,7 +137,7 @@ export function Sidebar() {
       style={{ width }}
     >
       {/* Title row: brand, like DevBench's sidebar chrome. */}
-      <div className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2.5 px-4">
+      <div className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2.5 px-4.5">
         {/* Logo + wordmark lead home: all entries, search cleared, chat closed. */}
         <button
           type="button"
@@ -144,11 +145,12 @@ export function Sidebar() {
           title="Zur Startseite"
           className="-mx-1 flex min-w-0 cursor-pointer items-end gap-2 rounded-md px-1 py-0.5 outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <AppLogo size={19} />
-          {/* Ascender ("d", 0.73em in Outfit) to baseline spans the logo's drawn height (19px * 21/22);
+          <AppLogo size={16} />
+          {/* Ascender ("d", 0.73em in Outfit) to baseline spans the logo's drawn height (16px * 21/22);
               the box is trimmed to cap height and baseline so it lines up with the logo's bottom edge,
-              which sits 0.43px above the SVG's. Descenders hang below, as in a printed wordmark. */}
-          <span className="mb-[0.43px] min-w-0 font-brand text-[24.85px] leading-none font-semibold tracking-[-0.03em] [text-box:trim-both_cap_alphabetic]">
+              which sits 0.36px above the SVG's. Descenders hang below, as in a printed wordmark.
+              Kept a size below the title row's height so the brand has air around it. */}
+          <span className="mb-[0.36px] min-w-0 font-brand text-[20.92px] leading-none font-semibold tracking-[-0.025em] [text-box:trim-both_cap_alphabetic]">
             mindpalace
           </span>
         </button>
@@ -272,7 +274,7 @@ function InlineInput({
   const [v, setV] = useState("");
   const [error, setError] = useState<string | null>(null);
   return (
-    <div className="flex flex-col gap-1.5 py-1" style={{ paddingInlineStart: depth * 14 }}>
+    <div className="flex flex-col gap-1.5 py-1" style={{ paddingInlineStart: indent(depth) }}>
       {children}
       <Input
         autoFocus
@@ -362,6 +364,8 @@ function TopicNode({ topic, depth }: { topic: Topic; depth: number }) {
   const ctx = useContextMenu({ rightClick: true });
   const hue = useTopicHue(topic.id);
 
+  // Hierarchy = indent plus lighter icons and text on deeper levels; no guide lines or trays (they clash
+  // with the rows' hover background).
   return (
     <div className="relative">
       <div
@@ -382,10 +386,16 @@ function TopicNode({ topic, depth }: { topic: Topic; depth: number }) {
           selected && ROW_SELECTED,
           drop.over && ROW_DROP,
         )}
-        style={{ paddingInlineStart: `calc(var(--sidebar-row-content-inset) + ${depth * 14}px)` }}
+        style={{ paddingInlineStart: `calc(var(--sidebar-row-content-inset) + ${indent(depth)}px)` }}
         {...drop.props}
       >
-        <TopicIcon topic={topic} open={open && hasKids} className={cn("size-4 shrink-0", TOPIC_ICON_TINT, depth > 0 && "opacity-75")} style={hueStyle(hue)} />
+        {depth === 0 ? (
+          <span className={cn("-mx-0.5 flex size-5 shrink-0 items-center justify-center rounded-[5px] border", TOPIC_TILE_TINT)} style={hueStyle(hue)}>
+            <TopicIcon topic={topic} open={open && hasKids} className="size-3" />
+          </span>
+        ) : (
+          <TopicIcon topic={topic} open={open && hasKids} className="size-4 shrink-0 text-sidebar-muted-foreground" />
+        )}
         <span className="min-w-0 flex-1 truncate">{topic.name}</span>
         {agg.urgent > 0 && <PriorityIcon priority={4} className="size-3" />}
         {agg.open > 0 && <span className="shrink-0 text-xs tabular-nums text-sidebar-muted-foreground group-hover/row:hidden">{agg.open}</span>}
@@ -454,14 +464,7 @@ function TopicNode({ topic, depth }: { topic: Topic; depth: number }) {
         </InlineInput>
       )}
       {open && hasKids && (
-        <div className="group/tree relative">
-          {/* Indent guide under the parent's icon: hidden at rest (indent and the lighter icons carry the
-              hierarchy), it fades in only while the pointer is over the subtree. */}
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-y-1.5 w-px rounded-full bg-sidebar-foreground/12 opacity-0 transition-opacity duration-200 group-hover/tree:opacity-100"
-            style={{ left: `calc(var(--sidebar-row-content-inset) + ${depth * 14 + 7.5}px)` }}
-          />
+        <div className="relative">
           {children.map((c) => (
             <TopicNode key={c.id} topic={c} depth={depth + 1} />
           ))}
@@ -478,7 +481,7 @@ function TaskNode({ entry, depth }: { entry: Entry; depth: number }) {
   const open = useStore((s) => !!s.ui.treeOpen[`e:${entry.id}`]);
   const [adding, setAdding] = useState(false);
   const setOpen = (v: boolean) => setUi((ui) => ({ treeOpen: { ...ui.treeOpen, [`e:${entry.id}`]: v } }));
-  const pad = (n: number) => ({ paddingInlineStart: `calc(var(--sidebar-row-content-inset) + ${n * 14}px)` });
+  const pad = (n: number) => ({ paddingInlineStart: `calc(var(--sidebar-row-content-inset) + ${indent(n)}px)` });
   const ctx = useContextMenu();
   const openEntry = () => {
     if (entry.topicId) select({ type: "topic", id: entry.topicId });
@@ -667,7 +670,7 @@ function ArchiveNode({ topic, depth, show, sel }: { topic: Topic; depth: number;
         role="button"
         tabIndex={0}
         className={cn(ROW, "text-sidebar-muted-foreground", sameSel(sel, { type: "archive", topicId: topic.id }) && ROW_SELECTED)}
-        style={{ paddingInlineStart: `calc(var(--sidebar-row-content-inset) + ${depth * 14}px)` }}
+        style={{ paddingInlineStart: `calc(var(--sidebar-row-content-inset) + ${indent(depth)}px)` }}
         onClick={() => select({ type: "archive", topicId: topic.id })}
       >
         <TopicIcon topic={topic} className={cn(ICON, "[stroke-dasharray:3_2]", !archived && "opacity-50")} />
@@ -687,153 +690,21 @@ function ArchiveNode({ topic, depth, show, sel }: { topic: Topic; depth: number;
   );
 }
 
-/** Bearbeiter: a sidebar row that opens a roomy dropdown to filter by, add and remove assignees. */
+/** Bearbeiter: opens the Bearbeiter page (filter, add, edit people live there). */
 function AssigneeDropdown() {
-  const data = useStore((s) => s.data);
-  const d = derived(data);
+  const d = derived(useStore((s) => s.data));
   const sel = useView((v) => v.sel);
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
   const current = sel.type === "assignee" ? sel.code : null;
   const openCount = (code: string) => d.active.filter((e) => e.kind === "aufgabe" && !e.done && e.assignee === code).length;
-  const query = q.trim().toUpperCase();
-  // Found by code or by name ("max" finds MH = Max Huber).
-  const list = data.assignees.filter((a) => !query || a.includes(query) || assigneeNames(data, a).some((n) => n.toUpperCase().includes(query)));
-  const canAdd = !!query && /^[A-Z0-9ÄÖÜ]{1,8}$/.test(query) && !data.assignees.includes(query) && !data.assignees.some((a) => assigneeNames(data, a).some((n) => n.toUpperCase() === query));
-  const pick = (code: string) => {
-    select({ type: "assignee", code });
-    setOpen(false);
-    setQ("");
-  };
-  const add = () => {
-    if (!canAdd) return;
-    addAssignee(query);
-    setQ("");
-  };
-
   return (
-    <Popover open={open} onOpenChange={(o) => (setOpen(o), !o && (setQ(""), setEditing(null)))}>
-      <PopoverTrigger
-        render={
-          <button
-            className={cn(ROW, "font-medium text-sidebar-foreground/90", (current || open || sel.type === "people") && ROW_SELECTED)}
-          />
-        }
-      >
-        <CircleUserRoundIcon className={ICON} />
-        <span className="flex-1 truncate text-left">{current ? `Bearbeiter: ${current}` : "Bearbeiter"}</span>
-        {current && <span className={COUNT}>{openCount(current)}</span>}
-        <ChevronsUpDownIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
-      </PopoverTrigger>
-      <PopoverPopup side="right" align="start" sideOffset={8} padding="none" className="w-80">
-        {editing ? (
-          <div className="flex flex-col">
-            <button
-              onClick={() => setEditing(null)}
-              className="flex h-9 cursor-pointer items-center gap-1.5 border-b border-border/60 px-3 text-left text-xs text-muted-foreground hover:text-foreground"
-            >
-              <ChevronLeftIcon className="size-3.5" /> Alle Bearbeiter
-            </button>
-            <AssigneeEditor code={editing} onDone={() => setEditing(null)} />
-          </div>
-        ) : (
-        <div className="flex flex-col">
-          <div className="flex items-center justify-between px-3 pt-3 pb-2">
-            <span className="text-sm font-semibold text-foreground">Bearbeiter</span>
-            <span className="text-xs text-muted-foreground">{data.assignees.length} Kürzel</span>
-          </div>
-          <div className="px-3 pb-2">
-            <Input
-              autoFocus
-              nativeInput
-              size="sm"
-              value={q}
-              placeholder="Name oder Kürzel suchen, neues Kürzel anlegen"
-              onChange={(e) => setQ(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  if (list.length === 1 && list[0] === query) pick(list[0]);
-                  else add();
-                }
-              }}
-            />
-          </div>
-          <div className="max-h-80 overflow-y-auto border-t border-border/60 p-1">
-            {list.map((a) => {
-              const n = openCount(a);
-              return (
-                <div
-                  key={a}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => pick(a)}
-                  onKeyDown={(e) => e.key === "Enter" && pick(a)}
-                  onContextMenu={(e) => (e.preventDefault(), e.stopPropagation(), setEditing(a))}
-                  className="group/assignee flex min-h-9 py-1 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm text-foreground outline-none hover:bg-accent focus-visible:bg-accent"
-                >
-                  <AssigneePill code={a} className="min-w-9 justify-center" />
-                  <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                    {assigneeName(data, a) && <span className="truncate text-foreground">{assigneeName(data, a)}</span>}
-                    <span className={cn("truncate text-muted-foreground", assigneeName(data, a) && "text-xs")}>
-                      {n ? `${n} offene ${n === 1 ? "Aufgabe" : "Aufgaben"}` : "keine offenen Aufgaben"}
-                    </span>
-                  </span>
-                  {current === a && <CheckIcon className="size-4 shrink-0 text-foreground" />}
-                  <Hint label={`${a} bearbeiten: Name, Farbe, löschen`}>
-                    <Button
-                      size="icon-xs"
-                      variant="ghost-muted"
-                      aria-label={`${a} bearbeiten`}
-                      className="opacity-0 group-hover/assignee:opacity-100 focus-visible:opacity-100"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setEditing(a);
-                      }}
-                    >
-                      <PencilIcon />
-                    </Button>
-                  </Hint>
-                </div>
-              );
-            })}
-            {!list.length && !canAdd && <p className="px-2 py-4 text-center text-xs text-muted-foreground">Kein Bearbeiter gefunden</p>}
-            {canAdd && (
-              <button
-                onClick={add}
-                className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2 text-left text-sm text-foreground outline-none hover:bg-accent focus-visible:bg-accent"
-              >
-                <PlusIcon className="size-4 shrink-0 text-muted-foreground" />
-                <span className="flex-1 truncate">
-                  Bearbeiter <span className="font-semibold">{query}</span> anlegen
-                </span>
-              </button>
-            )}
-          </div>
-          <div className="border-t border-border/60 p-1">
-            <button
-              onClick={() => (select({ type: "people" }), setOpen(false), setQ(""))}
-              className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-2 text-left text-sm text-foreground outline-none hover:bg-accent"
-            >
-              <LayersIcon className="size-4 shrink-0 text-muted-foreground" />
-              <span className="flex-1 truncate">Übersicht: alle Aufgaben nach Bearbeiter</span>
-            </button>
-          </div>
-          {current && (
-            <div className="border-t border-border/60 p-1">
-              <button
-                onClick={() => (select({ type: "all" }), setOpen(false))}
-                className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-2 text-left text-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground"
-              >
-                <XIcon className="size-4 shrink-0" />
-                Filter aufheben
-              </button>
-            </div>
-          )}
-        </div>
-        )}
-      </PopoverPopup>
-    </Popover>
+    <button
+      onClick={() => select({ type: "people" })}
+      className={cn(ROW, "font-medium text-sidebar-foreground/90", (current || sel.type === "people") && ROW_SELECTED)}
+    >
+      <CircleUserRoundIcon className={ICON} />
+      <span className="flex-1 truncate text-left">{current ? `Bearbeiter: ${current}` : "Bearbeiter"}</span>
+      {current && <span className={COUNT}>{openCount(current)}</span>}
+    </button>
   );
 }
 

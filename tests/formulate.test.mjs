@@ -16,29 +16,29 @@ const T = (id, name, parentId = null) => ({ id, name, parentId, archived: false,
 const data = model.normalizeData({
   topics: [T("k", "Kunden"), T("l", "LITEF", "k"), T("p", "Produkte", "l")],
   entries: [],
-  assignees: ["MH", "MS2", "JK"],
-  assigneeInfo: { MH: { name: "Max Huber", aliases: ["Maxi"] }, MS2: { name: "Markus Schmitt", aliases: [] }, JK: { name: "Max Klein", aliases: [] } },
+  assignees: ["LK", "MS2", "JK"],
+  assigneeInfo: { LK: { name: "Lena Krüger", aliases: ["Leni"] }, MS2: { name: "Markus Schmitt", aliases: [] }, JK: { name: "Lena Brandt", aliases: [] } },
 });
 const entry = (x) => ({ kind: "aufgabe", title: "t", body: "", bullets: [], topicPath: "", due: "", urgent: false, subtasks: [], assignee: "", recurrence: "", ...x });
 
 test("resolveFormulated snaps topics and people onto existing ones", () => {
   const [a, b, c, d, e] = ai.resolveFormulated(
-    [entry({ topicPath: "litef", assignee: "ms 2" }), entry({ topicPath: "Kunden > Litef > produkte", assignee: "Markus Schmitt" }), entry({ assignee: "Maxi" }), entry({ assignee: "Max" }), entry({ topicPath: "Neu › Thema", assignee: "Huber" })],
+    [entry({ topicPath: "litef", assignee: "ms 2" }), entry({ topicPath: "Kunden > Litef > produkte", assignee: "Markus Schmitt" }), entry({ assignee: "Leni" }), entry({ assignee: "Lena" }), entry({ topicPath: "Neu › Thema", assignee: "Krüger" })],
     data,
   );
   assert.equal(a.topicPath, "Kunden › LITEF");
   assert.equal(a.assignee, "MS2");
   assert.equal(b.topicPath, "Kunden › LITEF › Produkte");
   assert.equal(b.assignee, "MS2");
-  assert.equal(c.assignee, "MH");
-  assert.equal(d.assignee, "Max", "two people are called Max: left for the user");
+  assert.equal(c.assignee, "LK");
+  assert.equal(d.assignee, "Lena", "two people are called Lena: left for the user");
   assert.equal(e.topicPath, "Neu › Thema");
-  assert.equal(e.assignee, "Huber", "surname alone is not a stored name");
+  assert.equal(e.assignee, "Krüger", "surname alone is not a stored name");
 });
 
 test("formulate prompt names the people behind the codes", () => {
-  const p = ai.buildFormulatePrompt({ note: "Max muss das Angebot schicken", data, topicId: null });
-  assert.match(p, /MH = Max Huber, auch „Maxi“/);
+  const p = ai.buildFormulatePrompt({ note: "Lena muss das Angebot schicken", data, topicId: null });
+  assert.match(p, /LK = Lena Krüger, auch „Leni“/);
   assert.match(p, /Kunden › LITEF › Produkte/);
 });
 

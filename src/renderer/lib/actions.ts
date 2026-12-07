@@ -575,7 +575,7 @@ export function renameAssignee(from: string, to: string): boolean {
   return true;
 }
 
-/** Full name and other names of a person ("Max Huber", aliases "Maxi"). Empty values remove the info. */
+/** Full name and other names of a person ("Lena Krüger", aliases "Leni"). Empty values remove the info. */
 export function setAssigneeInfo(code: string, name: string, aliases: string[]) {
   const clean = { name: name.trim().replace(/\s+/g, " "), aliases: [...new Set(aliases.map((a) => a.trim()).filter(Boolean))] };
   // The editor saves on close; after a rename or delete the old code is gone and must not come back.
