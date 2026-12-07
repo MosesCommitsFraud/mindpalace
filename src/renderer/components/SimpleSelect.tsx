@@ -24,10 +24,12 @@ export function SimpleSelect<T extends string>({
     <Select value={value} onValueChange={(v) => v !== null && onChange(v as T)}>
       <SelectTrigger
         size={size}
+        variant={variant === "ghost" ? "ghost" : "default"}
         aria-label={ariaLabel}
+        // Ghost selects sit inline in toolbars and hints; a faint border and fill keep them recognisable as dropdowns.
         className={
           variant === "ghost"
-            ? `w-auto min-w-0 border-transparent bg-transparent font-medium text-muted-foreground shadow-none hover:bg-accent hover:text-foreground dark:bg-transparent ${className ?? ""}`
+            ? `w-auto min-w-0 border-border/70 bg-muted/40 font-medium text-muted-foreground shadow-xs/5 [&_svg]:!opacity-100 ${className ?? ""}`
             : className
         }
       >

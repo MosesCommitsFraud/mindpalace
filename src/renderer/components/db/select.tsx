@@ -62,7 +62,7 @@ function SelectTrigger({
     >
       {children}
       <SelectPrimitive.Icon data-slot="select-icon">
-        {icon ?? <ChevronDownIcon className="-me-1 size-3.5 opacity-70" />}
+        {icon ?? <ChevronDownIcon className="-me-1 size-3.5 text-foreground/70 opacity-100" />}
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   );
