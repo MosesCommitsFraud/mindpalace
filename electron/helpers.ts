@@ -144,6 +144,14 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
   if (typeof patch.globalHotkey === "string") out.globalHotkey = patch.globalHotkey.trim();
   if (typeof patch.autoCheckUpdates === "boolean") out.autoCheckUpdates = patch.autoCheckUpdates;
   if (patch.updateChannel === "latest" || patch.updateChannel === "beta") out.updateChannel = patch.updateChannel;
+  if (isObject(patch.dictation)) out.dictation = mergeDictation(out.dictation, patch.dictation);
+  out.notifications = { ...base.notifications };
+  if (isObject(patch.notifications)) {
+    const n = patch.notifications;
+    if (typeof n.enabled === "boolean") out.notifications.enabled = n.enabled;
+    if (typeof n.defaultReminderTime === "string" && (n.defaultReminderTime === "" || /^\d{2}:\d{2}$/.test(n.defaultReminderTime)))
+      out.notifications.defaultReminderTime = n.defaultReminderTime;
+  }
   return out;
 }
 

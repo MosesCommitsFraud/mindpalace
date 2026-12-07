@@ -16,6 +16,8 @@ import { getSettings, onSettingsChange, updateSettings } from "./settings";
 import * as storage from "./storage";
 import { checkForUpdates, downloadUpdate, getUpdateState, initUpdater, installUpdate } from "./updater";
 import { allUsage } from "./usage";
+import { parseImportFile, parseTextImport } from "./importParse";
+import { initReminders, setSchedule as setReminderSchedule, testNotification } from "./reminders";
 import { UsageSummaryService, type UsageSourceDir } from "./usageHistory";
 import { RatesStore } from "./usagePricing";
 import type { UsageSummaryInput } from "../src/shared/api";
@@ -569,6 +571,13 @@ void app.whenReady().then(() => {
   });
 
   initUpdater((s: UpdateState) => sendAll("updates:state", s));
+  initReminders({
+    icon: iconPath,
+    dispatch: (action, focus) => {
+      const win = focus ? showWindow() : mainWindow;
+      win?.webContents.send("reminders:action", action);
+    },
+  });
   mainWindow = createWindow();
   updateTitleBarOverlay();
   registerHotkey(settings.globalHotkey);

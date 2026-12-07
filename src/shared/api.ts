@@ -16,6 +16,15 @@ export interface Subtask {
   done: boolean;
 }
 
+/** Repeating tasks: checking one off creates the next occurrence. interval defaults to 1. */
+export interface Recurrence {
+  kind: "daily" | "weekly" | "monthly" | "weekdays";
+  interval?: number;
+}
+
+/** Where an imported entry came from (badge in the list; details in entry.original). */
+export type ImportSource = "outlook" | "teams" | "mail" | "text" | "web";
+
 export interface Entry {
   id: string;
   kind: EntryKind;
@@ -26,6 +35,9 @@ export interface Entry {
   bullets: string[];
   topicId: string | null; // null = "Unsortiert"
   due: string | null; // ISO date YYYY-MM-DD
+  /** Tasks: 0 keine, 1 niedrig, 2 mittel, 3 hoch, 4 dringend. */
+  priority: Priority;
+  /** Same as priority === 4 (kept for older files, exports and the AI). */
   urgent: boolean;
   done: boolean;
   doneAt: number | null;
@@ -41,6 +53,14 @@ export interface Entry {
   updatedAt: number;
   /** Custom sort order within its folder (lower first). */
   order: number;
+  /** Reminder time (ms epoch), null = none. Tasks with a due date get the default reminder on creation. */
+  remindAt: number | null;
+  /** Tasks only: repeat rule, null = once. */
+  recurrence: Recurrence | null;
+  /** Set when the entry was created from an Outlook/Teams/clipboard import. */
+  source: ImportSource | null;
+  /** Ids of related entries ("Verknüpfen"), kept symmetric on both sides. */
+  links: string[];
 }
 
 export interface TopicSummary {
@@ -137,6 +157,92 @@ export interface Settings {
   globalHotkey: string; // Electron accelerator, "" = off. Default "Alt+Shift+N"
   autoCheckUpdates: boolean;
   updateChannel: "latest" | "beta";
+  notifications: NotificationSettings;
+  /** Voice dictation (mic in the composer and in the quick-capture window). */
+  dictation: DictationSettings;
+}
+
+/* ------------------------------------------------------------------ */
+/* Dictation (like Hex: hold a key, speak, release → text)            */
+/* ------------------------------------------------------------------ */
+
+/** "server" = OpenAI-compatible /audio/transcriptions (e.g. vLLM on a DGX); "local" = built-in engine (transcribe.cpp, Hex's models). */
+export type DictationEngine = "off" | "server" | "local";
+
+export interface DictationSettings {
+  engine: DictationEngine;
+  /** ISO 639-1 code ("de", "en") or "auto". */
+  language: string;
+  /** e.g. "http://talos:8000/v1" – Mindpalace posts to {serverUrl}/audio/transcriptions. */
+  serverUrl: string;
+  serverModel: string; // default "cohere-transcribe"
+  serverApiKey: string; // optional, sent as Bearer token
+  /** Local model id from the built-in catalog (Hex's ids), e.g. "parakeet_v3", "cohere_transcribe". */
+  localModel: string;
+  /** In-app hold-to-talk key (KeyboardEvent.code with modifiers), e.g. "Ctrl+Space"; "" = off. Tap = toggle. */
+  holdKey: string;
+  /** After dictating in the composer, run "Ausformulieren" right away. */
+  autoFormulate: boolean;
+}
+
+export interface LocalModelProgress {
+  id: string;
+  state: "downloading" | "verifying" | "done" | "error" | "cancelled" | "removed";
+  receivedBytes: number;
+  totalBytes: number;
+  error?: string;
+}
+
+export interface LocalModelInfo {
+  id: string;
+  name: string;
+  note: string | null;
+  /** ISO codes; "*" = any language. */
+  languages: string[];
+  detectsLanguage: boolean;
+  bytes: number;
+  /** Word error rate in percent (Hex's figures), null if unpublished. */
+  wer: number | null;
+  realtime: string;
+  /** Hugging Face repository the file comes from. */
+  repository: string;
+  installed: boolean;
+  /** Currently in memory. */
+  loaded: boolean;
+  /** Running download, if any. */
+  progress: LocalModelProgress | null;
+}
+
+export interface DictationStatus {
+  engine: DictationEngine;
+  /** Configured well enough to try (server URL set / local model downloaded). Not a reachability check. */
+  ready: boolean;
+  /** German one-liner for the UI. */
+  message: string;
+  local: { modelsDir: string; model: string; installed: boolean; loaded: boolean };
+  /** Local engine on Windows: the Visual C++ runtime the engine's DLLs need is not installed. */
+  runtimeMissing?: boolean;
+}
+
+/** durationMs = length of the audio, elapsedMs = time the engine took. */
+export type DictationResult = { ok: true; text: string; durationMs: number; elapsedMs: number } | { ok: false; error: string };
+
+export type DictationTestResult = { ok: true; message: string } | { ok: false; error: string };
+
+/** Sent from the quick-capture window to the main window, which creates the entry and formulates it. */
+export interface QuickCapturePayload {
+  text: string;
+  /** null = AI picks the topic ("automatisch"). */
+  topicId: string | null;
+  at: number;
+}
+
+
+export interface NotificationSettings {
+  /** Native reminder notifications on/off. */
+  enabled: boolean;
+  /** "HH:MM" on the due day for new tasks with a due date; "" = no default reminder. */
+  defaultReminderTime: string;
 }
 
 /* ------------------------------------------------------------------ */
