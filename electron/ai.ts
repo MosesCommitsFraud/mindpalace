@@ -134,12 +134,14 @@ async function runCodex(ctx: CoreContext, bin: string, req: AiRequest): Promise<
 
 export async function runAi(ctx: CoreContext, req: AiRequest): Promise<AiResult> {
   const settings = ctx.getSettings();
-  const provider: ProviderId = req?.provider === "codex" || req?.provider === "claude" ? req.provider : settings.activeProvider;
-  const label = PROVIDER_LABELS[provider];
+  const provider: ProviderId =
+    req?.provider === "codex" || req?.provider === "claude" || req?.provider === "local" ? req.provider : settings.activeProvider;
+  const label = providerLabel(settings, provider);
   try {
     if (!req || typeof req.prompt !== "string" || !req.prompt.trim()) return { ok: false, provider, error: "Leerer Prompt." };
     if (!req.schema || typeof req.schema !== "object") return { ok: false, provider, error: "Kein JSON-Schema angegeben." };
     if (!settings.providers[provider].enabled) return { ok: false, provider, error: `${label} ist in den Einstellungen deaktiviert.` };
+    if (provider === "local") return await runLocal(ctx, req);
     const resolved = await resolveBinary(ctx, provider);
     if (!resolved) return { ok: false, provider, error: `${label} wurde nicht gefunden. Bitte in den Einstellungen installieren.` };
     return provider === "claude" ? await runClaude(ctx, resolved.path, req) : await runCodex(ctx, resolved.path, req);

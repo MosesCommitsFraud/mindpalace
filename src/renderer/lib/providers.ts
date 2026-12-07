@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { CliInstallProgress, ProviderId, ProviderStatus, ProviderUsage, UpdateState } from "../../shared/api";
+import type { CliInstallProgress, ProviderId, ProviderStatus, ProviderUsage, Settings, UpdateState } from "../../shared/api";
 
 interface PState {
   status: ProviderStatus[] | null;
@@ -77,4 +77,41 @@ export function startProviderWatch() {
   window.mindpalace.updates.onState((update) => set({ update }));
 }
 
-export const PROVIDER_LABEL: Record<ProviderId, string> = { claude: "Claude Code", codex: "Codex" };
+export const PROVIDER_LABEL: Record<ProviderId, string> = { claude: "Claude Code", codex: "Codex", local: "Lokales Modell" };
+
+/** The provider's name for the UI: the local model's display name (e.g. "Talos"), otherwise the CLI label. */
+export function providerLabel(id: ProviderId, settings: Settings | null | undefined): string {
+  if (id === "local") return settings?.providers.local?.displayName?.trim() || PROVIDER_LABEL.local;
+  return PROVIDER_LABEL[id];
+}
+
+/** All providers in list order (settings page, Allgemein picker, onboarding). */
+export const PROVIDER_IDS: readonly ProviderId[] = ["claude", "codex", "local"];
+
+/* Local model ids from GET {baseUrl}/models, shared by the provider page and the Allgemein picker. */
+
+let localModels: { list: string[]; loading: boolean } = { list: [], loading: false };
+const lm = new Set<() => void>();
+
+export async function refreshLocalModels(): Promise<string[]> {
+  localModels = { ...localModels, loading: true };
+  for (const l of lm) l();
+  let list: string[] = [];
+  try {
+    list = await window.mindpalace.providers.localModels();
+  } finally {
+    localModels = { list, loading: false };
+    for (const l of lm) l();
+  }
+  return list;
+}
+
+export function useLocalModels(): { list: string[]; loading: boolean } {
+  return useSyncExternalStore(
+    (l) => {
+      lm.add(l);
+      return () => lm.delete(l);
+    },
+    () => localModels,
+  );
+}

@@ -7,7 +7,8 @@ import { cn } from "../../lib/cn";
 import { ClaudeAI, type Icon, OpenAI } from "../db/Icons";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 
-const PROVIDER_ICON: Record<ProviderId, Icon> = { codex: OpenAI, claude: ClaudeAI };
+// The local model has no usage history or limits, so it never shows up here (neutral dot if it did).
+const PROVIDER_ICON: Partial<Record<ProviderId, Icon>> = { codex: OpenAI, claude: ClaudeAI };
 
 export function ProviderInstanceIcon({
   driverKind,

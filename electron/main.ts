@@ -282,6 +282,8 @@ function registerIpc(): void {
   });
 
   ipcMain.handle("providers:usageSummary", (_e, input: UsageSummaryInput) => usageSummaryService.summary(input));
+  ipcMain.handle("providers:localModels", () => fetchLocalModels(ctx, getSettings().providers.local).catch(() => [] as string[]));
+  ipcMain.handle("providers:pickLocalIcon", () => storage.pickIcon());
 
   ipcMain.handle("updates:getState", () => getUpdateState());
   ipcMain.handle("updates:check", () => checkForUpdates());

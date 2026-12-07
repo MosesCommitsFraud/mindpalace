@@ -6,19 +6,18 @@
 // with "last checked" in the header.
 import { useEffect, useRef, useState } from "react";
 
-import type { ProviderId, ProviderSettings } from "../../../shared/api";
+import type { LocalProviderSettings, ProviderId, ProviderSettings } from "../../../shared/api";
 import { cn } from "../../lib/cn";
-import { refreshStatus, useProviders } from "../../lib/providers";
+import { PROVIDER_IDS, refreshStatus, useProviders } from "../../lib/providers";
 import { getState, updateSettings, useStore } from "../../lib/store";
 import { Button } from "../db/button";
 import { ScrollArea } from "../db/scroll-area";
 import { SettingsGroup } from "../db/settings/SettingsGroup";
 import { SettingsPageContainer, SettingsSection } from "../db/settings/settingsLayout";
 import { SharedTooltipTrigger } from "../db/shared-tooltip";
+import { LocalProviderCard } from "./LocalProviderCard";
 import { ProviderInstanceCard } from "./ProviderInstanceCard";
 import { RefreshIcon } from "./RefreshIcon";
-
-const PROVIDER_IDS: readonly ProviderId[] = ["claude", "codex"];
 
 const providerCardHeightClassName =
   "@min-[48rem]/providers:h-[min(44rem,calc(100dvh-11rem))] @min-[48rem]/providers:min-h-[32rem]";
@@ -94,18 +93,37 @@ function ProvidersSettingsContent({ initialProvider }: { readonly initialProvide
     void updateSettings({ providers: { ...current.providers, [id]: { ...current.providers[id], ...patch } } });
   };
 
-  const renderProviderInstance = (id: ProviderId, mode: "list" | "editor") => (
-    <ProviderInstanceCard
-      key={id}
-      instanceId={id}
-      settings={settings.providers[id]}
-      liveProvider={serverProviders?.find((candidate) => candidate.id === id)}
-      mode={mode}
-      selected={mode === "list" && selectedInstanceId === id}
-      onSelect={mode === "list" ? () => setSelectedInstanceId(id) : undefined}
-      onUpdate={(patch) => updateInstance(id, patch)}
-    />
-  );
+  const updateLocal = (patch: Partial<LocalProviderSettings>) => {
+    const current = getState().settings ?? settings;
+    const reconnect = patch.baseUrl !== undefined || patch.apiKey !== undefined || patch.enabled !== undefined || patch.model !== undefined;
+    void updateSettings({ providers: { ...current.providers, local: { ...current.providers.local, ...patch } } }).then(() => {
+      if (reconnect) void refreshStatus();
+    });
+  };
+
+  const renderProviderInstance = (id: ProviderId, mode: "list" | "editor") =>
+    id === "local" ? (
+      <LocalProviderCard
+        key={id}
+        settings={settings.providers.local}
+        liveProvider={serverProviders?.find((candidate) => candidate.id === id)}
+        mode={mode}
+        selected={mode === "list" && selectedInstanceId === id}
+        onSelect={mode === "list" ? () => setSelectedInstanceId(id) : undefined}
+        onUpdate={(patch) => updateLocal(patch)}
+      />
+    ) : (
+      <ProviderInstanceCard
+        key={id}
+        instanceId={id}
+        settings={settings.providers[id]}
+        liveProvider={serverProviders?.find((candidate) => candidate.id === id)}
+        mode={mode}
+        selected={mode === "list" && selectedInstanceId === id}
+        onSelect={mode === "list" ? () => setSelectedInstanceId(id) : undefined}
+        onUpdate={(patch) => updateInstance(id, patch)}
+      />
+    );
 
   return (
     <SettingsSection

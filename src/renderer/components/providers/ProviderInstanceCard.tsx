@@ -12,6 +12,7 @@ import { PROVIDER_LABEL, useProviders } from "../../lib/providers";
 import { showToast } from "../../lib/store";
 import { Button } from "../db/button";
 import { useCopyToClipboard } from "../db/hooks/useCopyToClipboard";
+import { Input } from "../db/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "../db/popover";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../db/select";
 import { SettingsRow, SettingsSection } from "../db/settings/settingsLayout";
@@ -21,9 +22,9 @@ import { Switch } from "../db/switch";
 import { CodexSetupSection } from "./CodexSetupSection";
 import { DraftInput } from "./DraftInput";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
-import { PROVIDER_MODELS, setHiddenModels, useHiddenModels } from "./modelPreferences";
+import { PROVIDER_MODELS, type ProviderModel, setHiddenModels, useHiddenModels } from "./modelPreferences";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
-import { ProviderInstallationRow, runProviderInstall } from "./ProviderInstallationRow";
+import { ProviderInstallationRow, ProviderSetupSection, runProviderInstall } from "./ProviderInstallationRow";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ProviderModelsSection } from "./ProviderModelsSection";
 import {
@@ -38,6 +39,7 @@ import {
   type ProviderVersionAdvisory,
 } from "./providerStatus";
 import { ProviderAuthEmail } from "./RedactedSensitiveText";
+import { useProviderLogin } from "./useProviderLogin";
 
 export function ProviderStatusDiagnostic({
   detail,
@@ -93,23 +95,33 @@ export function ProviderVersionUpdateAction(props: {
   );
 }
 
-const EFFORT_OPTIONS = [
-  { value: "", label: "CLI-Standard" },
-  { value: "low", label: "Niedrig" },
-  { value: "medium", label: "Mittel" },
-  { value: "high", label: "Hoch" },
-] as const;
+const NO_MODELS: ReadonlyArray<ProviderModel> = [];
+
+/** Levels each CLI accepts (claude --effort, codex model_reasoning_effort). */
+function effortOptions(id: ProviderId): ReadonlyArray<{ value: string; label: string }> {
+  const base = [
+    { value: "", label: "CLI-Standard" },
+    { value: "low", label: "Niedrig" },
+    { value: "medium", label: "Mittel" },
+    { value: "high", label: "Hoch" },
+    { value: "xhigh", label: "Sehr hoch" },
+  ];
+  return id === "claude" ? [...base, { value: "max", label: "Maximal" }] : base;
+}
 
 /** Effort select in DevBench's ProviderSettingsForm "settings" layout. */
 function EffortSelect({
   inputId,
+  provider,
   value,
   onChange,
 }: {
   readonly inputId: string;
+  readonly provider: ProviderId;
   readonly value: string;
   readonly onChange: (next: string) => void;
 }) {
+  const EFFORT_OPTIONS = effortOptions(provider);
   const current = EFFORT_OPTIONS.find((option) => option.value === value);
   return (
     <Select value={value} onValueChange={(next) => onChange(String(next ?? ""))}>
@@ -181,7 +193,7 @@ function ProviderRuntimeFields({
       <ProviderSettingsTextRow
         inputId={`${idPrefix}-binaryPath`}
         label="Programmpfad"
-        description={`Pfad zur ${instanceId === "claude" ? "Claude" : "Codex"}-Programmdatei. Leer lassen für automatische Erkennung.`}
+        description={`Pfad zur ${instanceId === "claude" ? "Claude" : instanceId === "codex" ? "Codex" : instanceId}-Programmdatei. Leer lassen für automatische Erkennung.`}
         value={settings.binaryPath}
         placeholder={instanceId}
         onCommit={(binaryPath) => onUpdate({ binaryPath })}
@@ -196,23 +208,96 @@ function ProviderRuntimeFields({
           onCommit={(homePath) => onUpdate({ homePath })}
         />
       ) : null}
+      <ProviderEffortRow instanceId={instanceId} settings={settings} onUpdate={onUpdate} />
+    </>
+  );
+}
+
+function ProviderEffortRow({
+  instanceId,
+  settings,
+  onUpdate,
+}: {
+  readonly instanceId: ProviderId;
+  readonly settings: ProviderSettings;
+  readonly onUpdate: (patch: Partial<ProviderSettings>) => void;
+}) {
+  const idPrefix = `provider-instance-${instanceId}`;
+  return (
+    <SettingsRow
+      title={<label htmlFor={`${idPrefix}-effort`}>Denkaufwand</label>}
+      description={
+        <span id={`${idPrefix}-effort-description`}>
+          {instanceId === "claude"
+            ? "Wird als --effort übergeben."
+            : instanceId === "codex"
+              ? "Wird als model_reasoning_effort übergeben."
+              : null}{" "}
+          Mehr Aufwand dauert länger und verbraucht mehr Kontingent.
+        </span>
+      }
+      control={
+        <EffortSelect
+          inputId={`${idPrefix}-effort`}
+          provider={instanceId}
+          value={settings.effortDefault}
+          // Short tasks (formulating, chat) stay a step lighter than the default effort.
+          onChange={(next) => onUpdate({ effortDefault: next, effortQuick: next === "high" || next === "xhigh" || next === "max" ? "medium" : next })}
+        />
+      }
+    />
+  );
+}
+
+/**
+ * DevBench's CodexManagedRuntimeFields: the binary Mindpalace picked is shown read-only.
+ * Mindpalace keeps CODEX_HOME and the effort as real settings, so those stay editable.
+ */
+function CodexManagedRuntimeFields({
+  provider,
+  settings,
+  onUpdate,
+}: {
+  readonly provider: ProviderStatus | undefined;
+  readonly settings: ProviderSettings;
+  readonly onUpdate: (patch: Partial<ProviderSettings>) => void;
+}) {
+  const idPrefix = "provider-instance-codex";
+  const executablePath = provider?.binaryPath ?? "";
+  return (
+    <>
       <SettingsRow
-        title={<label htmlFor={`${idPrefix}-effort`}>Denkaufwand</label>}
-        description={
-          <span id={`${idPrefix}-effort-description`}>
-            {instanceId === "claude" ? "Wird als --effort übergeben." : "Wird als model_reasoning_effort übergeben."} Mehr
-            Aufwand dauert länger und verbraucht mehr Kontingent.
-          </span>
-        }
+        title="Programmpfad"
+        description="Von Mindpalace gewählt."
         control={
-          <EffortSelect
-            inputId={`${idPrefix}-effort`}
-            value={settings.effortDefault}
-            // Short tasks stay one step lighter than the default effort.
-            onChange={(next) => onUpdate({ effortDefault: next, effortQuick: next === "high" ? "medium" : next })}
-          />
+          <div className="w-full sm:w-80">
+            <Input
+              aria-label="Codex-Programmpfad"
+              value={executablePath}
+              title={executablePath}
+              placeholder="Nicht installiert"
+              disabled
+            />
+          </div>
         }
       />
+      <SettingsRow
+        title={<label htmlFor={`${idPrefix}-homePath`}>CODEX_HOME-Pfad</label>}
+        description="Gemeinsame Codex-Konfiguration, Sitzungen und Zustand."
+        control={
+          <div className="w-full sm:w-80">
+            <DraftInput
+              id={`${idPrefix}-homePath`}
+              aria-label="Codex-Home-Pfad"
+              value={settings.homePath}
+              placeholder="~/.codex"
+              onCommit={(next) => onUpdate({ homePath: next.trim() })}
+              spellCheck={false}
+            />
+          </div>
+        }
+      />
+      <ProviderEffortRow instanceId="codex" settings={settings} onUpdate={onUpdate} />
     </>
   );
 }
@@ -257,9 +342,18 @@ export function ProviderInstanceCard({
   const updateProblem = !isUpdating && install?.phase === "error" ? (install.message ?? null) : null;
   const VersionAdvisoryIcon = ArrowUpCircleIcon;
   const onRunVersionAction = readOnly ? undefined : () => void runProviderInstall(instanceId);
-  const displayName = PROVIDER_LABEL[instanceId];
+  const displayName = (PROVIDER_LABEL as Partial<Record<ProviderId, string>>)[instanceId] ?? instanceId;
   const hiddenModels = useHiddenModels(instanceId);
   const { copyToClipboard } = useCopyToClipboard();
+  const login = useProviderLogin(instanceId);
+  // Like DevBench, "Einrichtung" only appears while there is something to set up. Once the CLI is
+  // installed and signed in, the Status row already names the account and offers to switch it.
+  const setupDone =
+    !!liveProvider &&
+    liveProvider.installed &&
+    liveProvider.auth.status === "authenticated" &&
+    !isUpdating &&
+    !updateProblem;
 
   const titleIconNode = (
     <ProviderInstanceIcon
@@ -487,28 +581,60 @@ export function ProviderInstanceCard({
     </>
   );
 
-  const runtimeFields = <ProviderRuntimeFields instanceId={instanceId} settings={settings} onUpdate={onUpdate} />;
-  // DevBench folds the runtime of a Codex it manages itself; Mindpalace does the same for its managed copy.
+  // DevBench's managed Codex setup (install + ChatGPT sign-in in one row) applies to Mindpalace's managed
+  // copy and to a Codex that is not installed yet; an existing CLI gets the generic runtime + account rows.
+  const codexManagedSetup =
+    instanceId === "codex" && (liveProvider?.source === "managed" || (liveProvider !== undefined && !liveProvider.installed));
+  // DevBench folds the runtime of a Codex it manages itself and shows the paths it chose read-only.
   const foldRuntime = instanceId === "codex" && liveProvider?.source === "managed";
+  const runtimeFields = foldRuntime ? (
+    <CodexManagedRuntimeFields provider={liveProvider} settings={settings} onUpdate={onUpdate} />
+  ) : (
+    <ProviderRuntimeFields instanceId={instanceId} settings={settings} onUpdate={onUpdate} />
+  );
 
   return (
     <>
       <SettingsSection title={displayName} icon={titleIconNode} headerAction={editorHeaderAction}>
-        <SettingsRow title="Status" status={statusContent} />
+        <SettingsRow
+          title="Status"
+          status={
+            <>
+              {statusContent}
+              {setupDone && login.awaiting ? <p>Schließe die Anmeldung im Terminalfenster ab.</p> : null}
+              {setupDone && login.error ? <p className="text-destructive [overflow-wrap:anywhere]">{login.error}</p> : null}
+            </>
+          }
+          control={
+            setupDone ? (
+              login.awaiting ? (
+                <Button size="sm" variant="ghost-muted" disabled={readOnly} onClick={login.cancel}>
+                  Abbrechen
+                </Button>
+              ) : (
+                <Button size="sm" variant="outline" disabled={readOnly || !enabled} onClick={() => void login.start()}>
+                  Konto wechseln
+                </Button>
+              )
+            ) : undefined
+          }
+        />
       </SettingsSection>
 
+      {setupDone ? null : (
       <SettingsSection title="Einrichtung">
-        {instanceId === "codex" ? (
+        {codexManagedSetup ? (
           <CodexSetupSection provider={liveProvider} enabled={enabled} readOnly={readOnly} />
         ) : (
-          <>
+          <ProviderSetupSection label={`${displayName}-Einrichtung`}>
+            <ProviderInstallationRow id={instanceId} provider={liveProvider} readOnly={readOnly} />
             {liveProvider ? (
               <ProviderAuthenticationSection provider={liveProvider} enabled={enabled} readOnly={readOnly} />
             ) : null}
-            <ProviderInstallationRow id={instanceId} provider={liveProvider} readOnly={readOnly} />
-          </>
+          </ProviderSetupSection>
         )}
       </SettingsSection>
+      )}
 
       {foldRuntime ? (
         <div
@@ -544,7 +670,7 @@ export function ProviderInstanceCard({
           </p>
           <ProviderModelsSection
             instanceId={instanceId}
-            models={PROVIDER_MODELS[instanceId]}
+            models={PROVIDER_MODELS[instanceId] ?? NO_MODELS}
             settings={settings}
             hiddenModels={hiddenModels}
             onHiddenModelsChange={(next) => setHiddenModels(instanceId, next)}

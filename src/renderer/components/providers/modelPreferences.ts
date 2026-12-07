@@ -10,7 +10,7 @@ export interface ProviderModel {
   readonly value: string;
 }
 
-export const PROVIDER_MODELS: Record<ProviderId, ReadonlyArray<ProviderModel>> = {
+export const PROVIDER_MODELS: Partial<Record<ProviderId, ReadonlyArray<ProviderModel>>> = {
   claude: [
     { slug: "haiku", name: "Claude Haiku", value: "haiku" },
     { slug: "sonnet", name: "Claude Sonnet", value: "sonnet" },
@@ -21,7 +21,16 @@ export const PROVIDER_MODELS: Record<ProviderId, ReadonlyArray<ProviderModel>> =
     { slug: "gpt-5.5", name: "GPT-5.5", value: "gpt-5.5" },
     { slug: "gpt-5.4-mini", name: "GPT-5.4 mini", value: "gpt-5.4-mini" },
   ],
+  // Filled at runtime from the server's GET /models (see localModelList).
+  local: [],
 };
+
+/** The local server's models as ProviderModel rows, plus the configured one if the server does not list it. */
+export function localModelList(serverModels: ReadonlyArray<string>, configured: string): ProviderModel[] {
+  const ids = [...serverModels];
+  if (configured && !ids.includes(configured)) ids.unshift(configured);
+  return ids.map((id) => ({ slug: id, name: id, value: id }));
+}
 
 /** Which of the two model slots ("schnell" for short tasks, "Standard" otherwise) use this model. */
 export function modelRoles(model: ProviderModel, settings: ProviderSettings): string[] {

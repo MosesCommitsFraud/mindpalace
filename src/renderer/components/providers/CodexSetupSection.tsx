@@ -9,7 +9,7 @@ import { useProviders } from "../../lib/providers";
 import { Button } from "../db/button";
 import { OpenAI } from "../db/Icons";
 import { SettingsRow } from "../db/settings/settingsLayout";
-import { ProviderInstallationRow, runProviderInstall } from "./ProviderInstallationRow";
+import { runProviderInstall } from "./ProviderInstallationRow";
 import { installProgressLabel, isInstallActive } from "./providerStatus";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { useProviderLogin } from "./useProviderLogin";
@@ -41,8 +41,8 @@ export function CodexSetupSection({
   const authActive = login.awaiting;
   const unavailable = readOnly || !enabled || !provider;
   const busy = authActive || installActive;
-  // Install failures show on the Installation row below.
-  const error = login.error;
+  // As in DevBench's managed setup, install failures show under the account row.
+  const error = login.error ?? (progress?.phase === "error" ? (progress.message ?? "Installation fehlgeschlagen.") : null);
 
   const setup = async () => {
     if (unavailable || busy) return;
@@ -115,7 +115,6 @@ export function CodexSetupSection({
           </div>
         }
       />
-      <ProviderInstallationRow id="codex" provider={provider} readOnly={readOnly} />
       {error ? (
         <p role="alert" className="px-3 py-2 text-xs text-destructive sm:px-4">
           {error}

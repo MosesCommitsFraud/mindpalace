@@ -6,6 +6,7 @@ import path from "node:path";
 import type { ProviderId, ProviderStatus } from "../src/shared/api";
 import { fetchWithTimeout, type CoreContext } from "./context";
 import { claudePlanLabel, codexPlanLabel, compareVersions, decodeJwtPayload, parseVersion, PROVIDER_LABELS } from "./helpers";
+import { localStatus } from "./localModel";
 import { runProcess, whichAll } from "./proc";
 
 export const CLAUDE_RELEASES = "https://downloads.claude.ai/claude-code-releases";
@@ -290,7 +291,7 @@ export async function providerStatus(ctx: CoreContext, id: ProviderId): Promise<
 }
 
 export async function allProviderStatus(ctx: CoreContext): Promise<ProviderStatus[]> {
-  return Promise.all((["claude", "codex"] as const).map((id) => providerStatus(ctx, id)));
+  return Promise.all([...(["claude", "codex"] as const).map((id) => providerStatus(ctx, id)), localStatus(ctx)]);
 }
 
 /* ------------------------------------------------------------------ */

@@ -529,7 +529,7 @@ export function UsageLimitsSection({
   readonly now: number;
 }) {
   if (usage === null) return <UsageLimitsSkeleton />;
-  const order = (id: ProviderId) => PROVIDER_ORDER.indexOf(id);
+  const order = (id: ProviderUsage["id"]) => PROVIDER_ORDER.indexOf(id);
   const visible = usage
     .filter((entry) => !hiddenProviders.has(entry.id))
     .sort((left, right) => order(left.id) - order(right.id));

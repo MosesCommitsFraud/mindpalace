@@ -1,6 +1,8 @@
+import { ServerIcon } from "lucide-react";
 import type { SVGProps } from "react";
 import type { ProviderId } from "../../shared/api";
 import { cn } from "../lib/cn";
+import { useStore } from "../lib/store";
 
 // Provider marks copied from DevBench (apps/web/src/components/Icons.tsx).
 type Icon = React.FC<SVGProps<SVGSVGElement>>;
@@ -31,7 +33,27 @@ export const ClaudeAI: Icon = ({ className, ...props }) => (
   </svg>
 );
 
+/** The local model's mark: the user's own icon (settings.providers.local.iconDataUrl) or DevBench's server icon. */
+export function LocalModelIcon({ size, className }: { size?: number; className?: string }) {
+  const iconDataUrl = useStore((s) => s.settings?.providers.local?.iconDataUrl ?? "");
+  if (iconDataUrl) {
+    return (
+      <img
+        src={iconDataUrl}
+        alt=""
+        aria-hidden
+        draggable={false}
+        width={size}
+        height={size}
+        className={cn("shrink-0 rounded-[3px] object-contain", className)}
+      />
+    );
+  }
+  return <ServerIcon width={size} height={size} className={cn("shrink-0", className)} aria-hidden />;
+}
+
 export function ProviderIcon({ id, size = 16, className }: { id: ProviderId; size?: number; className?: string }) {
+  if (id === "local") return <LocalModelIcon size={size} className={className} />;
   const C = id === "claude" ? ClaudeAI : OpenAI;
   return <C width={size} height={size} className={cn("shrink-0", className)} aria-hidden />;
 }

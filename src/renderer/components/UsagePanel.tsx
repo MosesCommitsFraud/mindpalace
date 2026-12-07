@@ -9,6 +9,7 @@ import { Hint } from "./Hint";
 export const PROVIDER_COLOR: Record<ProviderId, string> = {
   claude: "#d97757",
   codex: "var(--contrast-foreground, var(--foreground))",
+  local: "var(--muted-foreground)",
 };
 
 /** Remaining-quota bar, as DevBench's WindowBar (track inset 1.5, provider colour fill). */
@@ -35,7 +36,7 @@ export function LimitWindows({ usage }: { usage: ProviderUsage }) {
               <span className="truncate text-muted-foreground">{w.label}</span>
               <span className="ms-auto shrink-0 font-medium text-foreground tabular-nums">{remaining}% übrig</span>
             </span>
-            <Hint label={w.resetsAt ? `${remaining}% übrig · setzt zurück ${resetIn(w.resetsAt)}` : `${remaining}% übrig`}>
+            <Hint label={w.resetsAt ? `${remaining}% übrig, setzt zurück ${resetIn(w.resetsAt)}` : `${remaining}% übrig`}>
               <span className="relative h-6 cursor-default rounded-full">
                 <span className="absolute inset-x-0 inset-y-1.5 rounded-full bg-muted" />
                 {remaining > 0 && (

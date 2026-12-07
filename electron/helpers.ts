@@ -30,6 +30,20 @@ export const DEFAULT_SETTINGS: Settings = {
       effortDefault: "medium",
       homePath: "",
     },
+    local: {
+      enabled: false,
+      binaryPath: "",
+      modelQuick: "",
+      modelDefault: "",
+      effortQuick: "",
+      effortDefault: "",
+      homePath: "",
+      baseUrl: "",
+      displayName: "Talos",
+      model: "",
+      apiKey: "",
+      iconDataUrl: "",
+    },
   },
   markdownMirror: true,
   globalHotkey: "Alt+Shift+N",
@@ -61,10 +75,19 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
   if (!isObject(patch)) return out;
   if (patch.dataDir === null || typeof patch.dataDir === "string") out.dataDir = patch.dataDir || null;
   if (patch.theme === "light" || patch.theme === "dark" || patch.theme === "system") out.theme = patch.theme;
-  if (patch.activeProvider === "claude" || patch.activeProvider === "codex") out.activeProvider = patch.activeProvider;
+  if (typeof patch.themeId === "string" && patch.themeId) out.themeId = patch.themeId;
+  if (isObject(patch.themeHalves)) {
+    const h = patch.themeHalves;
+    out.themeHalves = {
+      ...(typeof h.light === "string" && h.light ? { light: h.light } : {}),
+      ...(typeof h.dark === "string" && h.dark ? { dark: h.dark } : {}),
+    };
+  }
+  if (patch.activeProvider === "claude" || patch.activeProvider === "codex" || patch.activeProvider === "local") out.activeProvider = patch.activeProvider;
   if (isObject(patch.providers)) {
     out.providers.claude = mergeProvider(out.providers.claude, patch.providers.claude);
     out.providers.codex = mergeProvider(out.providers.codex, patch.providers.codex);
+    out.providers.local = mergeLocalProvider(out.providers.local, patch.providers.local);
   }
   if (typeof patch.markdownMirror === "boolean") out.markdownMirror = patch.markdownMirror;
   if (typeof patch.globalHotkey === "string") out.globalHotkey = patch.globalHotkey.trim();
@@ -463,4 +486,9 @@ export function releaseNotesToText(notes: unknown): string | null {
   return null;
 }
 
-export const PROVIDER_LABELS: Record<ProviderId, string> = { claude: "Claude Code", codex: "Codex" };
+export const PROVIDER_LABELS: Record<ProviderId, string> = { claude: "Claude Code", codex: "Codex", local: "Lokales Modell" };
+
+/** Label for messages: the local provider's display name, otherwise the fixed CLI label. */
+export function providerLabel(settings: Settings, id: ProviderId): string {
+  return id === "local" ? settings.providers.local.displayName || PROVIDER_LABELS.local : PROVIDER_LABELS[id];
+}

@@ -104,9 +104,10 @@ export interface ProviderVersionAdvisory {
 }
 
 /** Shell command that updates a CLI Mindpalace did not install itself. */
-const SYSTEM_UPDATE_COMMAND: Record<ProviderId, string> = {
+const SYSTEM_UPDATE_COMMAND: Partial<Record<ProviderId, string>> = {
   claude: "claude update",
   codex: "npm install -g @openai/codex@latest",
+  local: "",
 };
 
 export function getProviderVersionAdvisoryPresentation(
@@ -121,7 +122,7 @@ export function getProviderVersionAdvisoryPresentation(
       ? `Update verfügbar: ${versionLabel} installieren.`
       : "Update verfügbar: neueste Version installieren.",
     // The managed copy updates itself in place; a system install can also be updated by hand.
-    updateCommand: provider.source === "managed" ? null : SYSTEM_UPDATE_COMMAND[provider.id],
+    updateCommand: provider.source === "managed" ? null : (SYSTEM_UPDATE_COMMAND[provider.id] ?? null),
     emphasis: "normal",
     targetVersion: null,
   };

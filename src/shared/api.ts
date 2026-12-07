@@ -104,12 +104,34 @@ export interface ProviderSettings {
   homePath: string;
 }
 
+/**
+ * "Lokales Modell": an OpenAI-compatible server (e.g. the team's vLLM "Talos" at http://<ip>:8000/v1).
+ * The CLI fields of ProviderSettings stay as harmless defaults.
+ */
+export interface LocalProviderSettings extends ProviderSettings {
+  /** e.g. "http://10.0.0.5:8000/v1". A URL without a path gets "/v1" appended. */
+  baseUrl: string;
+  /** Shown everywhere instead of "Lokales Modell". Default "Talos". */
+  displayName: string;
+  /** Model id as listed by GET {baseUrl}/models. Empty = first listed model. */
+  model: string;
+  /** Optional bearer token. */
+  apiKey: string;
+  /** Optional custom icon as data URL (png/svg/jpg/webp, ≤ 256 KB). "" = default server icon. */
+  iconDataUrl: string;
+}
+
 export interface Settings {
   /** Folder that holds mindpalace.json and the Markdown mirror. Null until chosen in onboarding. */
   dataDir: string | null;
+  /** Appearance mode: light, dark or follow the system. */
   theme: ThemeMode;
+  /** DevBench theme: "default" (standard palette) or a built-in id ("grove", "ocean", "ember", "iris"). */
+  themeId: string;
+  /** Per-appearance overrides of themeId, as DevBench's theme halves: a theme id for light and/or dark. */
+  themeHalves: { light?: string; dark?: string };
   activeProvider: ProviderId;
-  providers: Record<ProviderId, ProviderSettings>;
+  providers: Record<CliProviderId, ProviderSettings> & { local: LocalProviderSettings };
   /** Write Markdown files per topic next to mindpalace.json on every save. */
   markdownMirror: boolean;
   globalHotkey: string; // Electron accelerator, "" = off. Default "Alt+Shift+N"
@@ -132,7 +154,16 @@ export interface AiRequest {
 }
 
 export type AiResult =
-  | { ok: true; data: unknown; provider: ProviderId; model: string | null; durationMs: number; costUsd?: number }
+  | {
+      ok: true;
+      data: unknown;
+      provider: ProviderId;
+      model: string | null;
+      durationMs: number;
+      costUsd?: number;
+      /** Token counts when the provider reports them (local OpenAI-compatible server). */
+      usage?: { inputTokens: number; outputTokens: number };
+    }
   | { ok: false; error: string; provider: ProviderId };
 
 /* ------------------------------------------------------------------ */
@@ -173,7 +204,8 @@ export interface UsageWindow {
 }
 
 export interface ProviderUsage {
-  id: ProviderId;
+  /** Only CLI providers have subscription limits; the local model is never listed. */
+  id: CliProviderId;
   available: boolean;
   plan?: string;
   windows: UsageWindow[];
@@ -252,6 +284,10 @@ export interface MindpalaceApi {
      * Rejects with "Usage read failed (invalidWindow|scanFailed): ..." on a bad window.
      */
     usageSummary(input: UsageSummaryInput): Promise<UsageSummary>;
+    /** Model ids from GET {providers.local.baseUrl}/models (empty when unreachable). */
+    localModels(): Promise<string[]>;
+    /** File dialog for the local provider's icon (png/svg/jpg/webp ≤ 256 KB). null = cancelled. */
+    pickLocalIcon(): Promise<{ ok: true; dataUrl: string } | { ok: false; error: string } | null>;
   };
 
   updates: {
