@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import type { AiRequest, AiResult, ProviderId } from "../src/shared/api";
 import type { CoreContext } from "./context";
-import { codexModelFromOutput, extractJson, parseClaudeOutput, pickModel, PROVIDER_LABELS, tailText } from "./helpers";
+import { codexModelFromOutput, effortFor, extractJson, parseClaudeOutput, pickModel, providerLabel, tailText } from "./helpers";
+import { runLocal } from "./localModel";
 import { runProcess } from "./proc";
 import { cliEnv, resolveBinary } from "./providers";
 
@@ -68,8 +69,16 @@ function failureMessage(label: string, r: { timedOut: boolean; error?: string; s
   return `${label} ist fehlgeschlagen (Exit-Code ${r.code ?? "?"})${detail ? `: ${detail}` : "."}`;
 }
 
+/** Chat composer model choice; only plain model ids reach the CLI arguments. */
+export function modelOverride(req: AiRequest): string | undefined {
+  if (typeof req.model !== "string") return undefined;
+  return req.model.replace(/[^\w.:/@-]/g, "").slice(0, 120);
+}
+
 async function runClaude(ctx: CoreContext, bin: string, req: AiRequest): Promise<AiResult> {
-  const { model, effort } = pickModel(req.task, ctx.getSettings().providers.claude);
+  const picked = pickModel(req.task, ctx.getSettings().providers.claude);
+  const model = modelOverride(req) ?? picked.model;
+  const effort = effortFor("claude", req.effort) || picked.effort;
   const started = Date.now();
   const r = await runProcess(bin, claudeArgs(JSON.stringify(req.schema), model, effort), {
     input: req.prompt,
@@ -96,7 +105,9 @@ async function runClaude(ctx: CoreContext, bin: string, req: AiRequest): Promise
 }
 
 async function runCodex(ctx: CoreContext, bin: string, req: AiRequest): Promise<AiResult> {
-  const { model, effort } = pickModel(req.task, ctx.getSettings().providers.codex);
+  const picked = pickModel(req.task, ctx.getSettings().providers.codex);
+  const model = modelOverride(req) ?? picked.model;
+  const effort = effortFor("codex", req.effort) || picked.effort;
   const io = path.join(os.tmpdir(), "mindpalace-ai-io", randomUUID());
   await fsp.mkdir(io, { recursive: true });
   const schemaFile = path.join(io, "schema.json");

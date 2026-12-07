@@ -156,8 +156,16 @@ export function mergeSettings(base: Settings, patch: unknown): Settings {
 }
 
 /** formulate + steps run on the quick model, summarize + structure on the default model. */
+/** Maps a composer thinking level to the CLI's value; "" when unknown or not set. */
+export function effortFor(provider: ProviderId, level: unknown): string {
+  if (level !== "low" && level !== "medium" && level !== "high" && level !== "xhigh" && level !== "max") return "";
+  if (level === "max") return provider === "codex" ? "xhigh" : "max";
+  return level;
+}
+
 export function pickModel(task: AiTask, p: ProviderSettings): { model: string; effort: string } {
-  const quick = task === "formulate" || task === "steps";
+  // chat: interactive answers over a capped context; merge: small rewrite of two entries.
+  const quick = task === "formulate" || task === "steps" || task === "chat" || task === "merge";
   return quick ? { model: p.modelQuick, effort: p.effortQuick } : { model: p.modelDefault, effort: p.effortDefault };
 }
 

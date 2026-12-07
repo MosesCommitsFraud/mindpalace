@@ -438,6 +438,8 @@ function registerIpc(): void {
   ipcMain.handle("storage:exportZip", (_e, fileName: string, bytes: Uint8Array) => storage.exportZip(fileName, bytes));
   ipcMain.handle("storage:saveAs", (_e, fileName: string, json: string) => storage.saveAs(fileName, json));
   ipcMain.handle("storage:importJson", () => storage.importJson());
+  ipcMain.handle("storage:loadChats", () => storage.loadChats());
+  ipcMain.handle("storage:saveChats", (_e, chats: ChatsFile) => storage.saveChats(chats));
 
   ipcMain.handle("ai:run", (_e, req: AiRequest) => runAi(ctx, req));
 

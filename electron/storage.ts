@@ -2,9 +2,10 @@
 import { app, BrowserWindow, dialog, shell } from "electron";
 import { existsSync, promises as fsp } from "node:fs";
 import path from "node:path";
-import type { LoadResult, MindpalaceData } from "../src/shared/api";
-import { backupsToDelete, isSafeRelativePath, localDateStamp } from "./helpers";
+import type { ChatsFile, LoadResult, MindpalaceData } from "../src/shared/api";
+import { backupsToDelete, isSafeRelativePath, LOCAL_ICON_MAX_BYTES, localDateStamp } from "./helpers";
 import { getSettings } from "./settings";
+import { backupJsonFromZip } from "./zip";
 
 const DATA_FILE = "mindpalace.json";
 const BACKUP_DIR = ".backups";
@@ -228,5 +229,69 @@ export async function importJson(): Promise<string | null> {
   };
   const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
   if (r.canceled || !r.filePaths[0]) return null;
-  return (await fsp.readFile(r.filePaths[0], "utf8")).replace(/^﻿/, "");
+  const file = r.filePaths[0];
+  const buf = await fsp.readFile(file);
+  // A ZIP backup (Mindpalace or the Gedankenbuch artifact): read the JSON inside.
+  if (buf.length >= 4 && buf.readUInt32LE(0) === 0x04034b50) {
+    const json = backupJsonFromZip(buf);
+    if (json == null) throw new Error("In der ZIP-Datei liegt keine mindpalace.json oder gedankenbuch.json.");
+    return json;
+  }
+  return buf.toString("utf8").replace(/^﻿/, "");
+}
+
+const ICON_MIME: Record<string, string> = { ".png": "image/png", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
+
+/** Open dialog for the local provider's icon; a data URL (≤ LOCAL_ICON_MAX_BYTES), an error, or null when cancelled. */
+export async function pickIcon(): Promise<{ ok: true; dataUrl: string } | { ok: false; error: string } | null> {
+  const win = parentWindow();
+  const opts: Electron.OpenDialogOptions = {
+    title: "Icon wählen",
+    defaultPath: app.getPath("pictures"),
+    properties: ["openFile"],
+    filters: [{ name: "Bilder", extensions: ["png", "svg", "jpg", "jpeg", "webp"] }],
+  };
+  const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+  if (r.canceled || !r.filePaths[0]) return null;
+  const file = r.filePaths[0];
+  const mime = ICON_MIME[path.extname(file).toLowerCase()];
+  if (!mime) return { ok: false, error: "Nur PNG, SVG, JPG oder WebP." };
+  const stat = await fsp.stat(file);
+  if (stat.size > LOCAL_ICON_MAX_BYTES) return { ok: false, error: `Die Datei ist zu groß (max. ${LOCAL_ICON_MAX_BYTES / 1024} KB).` };
+  const bytes = await fsp.readFile(file);
+  return { ok: true, dataUrl: `data:${mime};base64,${bytes.toString("base64")}` };
+}
+
+/* ---------------- chats.json ("Fragen") ---------------- */
+
+const CHATS_FILE = "chats.json";
+
+export async function loadChats(): Promise<ChatsFile | null> {
+  const dir = dataDir();
+  if (!dir) return null;
+  try {
+    const parsed = JSON.parse((await fsp.readFile(path.join(dir, CHATS_FILE), "utf8")).replace(/^﻿/, ""));
+    return parsed && typeof parsed === "object" && Array.isArray(parsed.chats) ? (parsed as ChatsFile) : null;
+  } catch {
+    return null; // missing or unreadable: start with an empty history
+  }
+}
+
+let chatQueue: Promise<unknown> = Promise.resolve();
+
+export function saveChats(chats: ChatsFile): Promise<{ ok: true } | { ok: false; error: string }> {
+  const run = async () => {
+    try {
+      const dir = requireDataDir();
+      if (!chats || !Array.isArray(chats.chats)) throw new Error("Ungültige Chats.");
+      await fsp.mkdir(dir, { recursive: true });
+      await writeAtomic(path.join(dir, CHATS_FILE), JSON.stringify(chats, null, 1));
+      return { ok: true as const };
+    } catch (e) {
+      return { ok: false as const, error: (e as Error)?.message ?? String(e) };
+    }
+  };
+  const p = chatQueue.then(run, run);
+  chatQueue = p;
+  return p;
 }

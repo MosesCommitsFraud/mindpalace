@@ -61,6 +61,8 @@ test("pickModel: formulate/steps quick, summarize/structure default", () => {
   const p = h.DEFAULT_SETTINGS.providers.claude;
   assert.deepEqual(h.pickModel("formulate", p), { model: "haiku", effort: "" });
   assert.deepEqual(h.pickModel("steps", p), { model: "haiku", effort: "" });
+  assert.deepEqual(h.pickModel("chat", p), { model: "haiku", effort: "" });
+  assert.deepEqual(h.pickModel("merge", p), { model: "haiku", effort: "" });
   assert.deepEqual(h.pickModel("summarize", p), { model: "sonnet", effort: "" });
   assert.deepEqual(h.pickModel("structure", h.DEFAULT_SETTINGS.providers.codex), { model: "", effort: "medium" });
 });
@@ -174,4 +176,12 @@ test("releaseNotesToText flattens HTML and note arrays", () => {
   assert.equal(h.releaseNotesToText("<h2>Neu</h2><ul><li>A &amp; B</li><li>C</li></ul>"), "Neu\n• A & B\n• C");
   assert.equal(h.releaseNotesToText([{ version: "0.2.0", note: "<p>Fix</p>" }, { version: "0.1.9", note: null }]), "0.2.0\nFix");
   assert.equal(h.releaseNotesToText(null), null);
+});
+
+test("effortFor maps the composer thinking level per CLI", () => {
+  assert.equal(h.effortFor("claude", "max"), "max");
+  assert.equal(h.effortFor("codex", "max"), "xhigh");
+  assert.equal(h.effortFor("codex", "low"), "low");
+  assert.equal(h.effortFor("claude", ""), "");
+  assert.equal(h.effortFor("claude", "rm -rf"), "");
 });

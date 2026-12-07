@@ -27,6 +27,8 @@ const api: MindpalaceApi = {
     exportZip: (fileName, bytes) => ipcRenderer.invoke("storage:exportZip", fileName, bytes),
     saveAs: (fileName, json) => ipcRenderer.invoke("storage:saveAs", fileName, json),
     importJson: () => ipcRenderer.invoke("storage:importJson"),
+    loadChats: () => ipcRenderer.invoke("storage:loadChats"),
+    saveChats: (chats) => ipcRenderer.invoke("storage:saveChats", chats),
   },
 
   ai: {

@@ -100,15 +100,60 @@ export interface MindpalaceData {
   /** Hints dismissed per topic ("Nicht jetzt"): topicId|"all" -> until timestamp. */
   snoozedStaleHint: Record<string, number>;
   assigneeAdoptionDismissed: boolean;
+  /** AI summaries of views that are not a single topic ("all", "unsorted", "assignee:MF"). */
+  viewSummaries?: Record<string, TopicSummary>;
+  /** Duplicate candidates the user dismissed ("Ignorieren"): pair keys "idA|idB" (sorted). */
+  ignoredDuplicates: string[];
+}
+
+/* ------------------------------------------------------------------ */
+/* Chats ("Fragen"), persisted as chats.json next to mindpalace.json   */
+/* ------------------------------------------------------------------ */
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  /** User: the question. Assistant: Markdown answer; entries are cited inline as [[entryId]]. */
+  text: string;
+  /** Assistant: ids of the entries the answer is based on. */
+  citations?: string[];
+  /** Assistant: the request failed; text holds the error message. */
+  error?: boolean;
+  /** User: the archive was included in the retrieval. */
+  includeArchive?: boolean;
+  /** Assistant: who answered and how long it took. */
+  provider?: ProviderId;
+  model?: string | null;
+  durationMs?: number;
+  at: number;
+}
+
+export interface ChatThread {
+  id: string;
+  title: string;
+  /** Model picked in the chat composer (DevBench keeps one per thread). */
+  provider?: ProviderId;
+  model?: string;
+  effort?: AiEffort;
+  createdAt: number;
+  updatedAt: number;
+  messages: ChatMessage[];
+}
+
+export interface ChatsFile {
+  version: 1;
+  chats: ChatThread[];
 }
 
 /* ------------------------------------------------------------------ */
 /* Settings (stored in Electron userData/settings.json)               */
 /* ------------------------------------------------------------------ */
 
-export type ProviderId = "claude" | "codex";
+export type ProviderId = "claude" | "codex" | "local";
+/** Providers backed by a CLI (install, login, usage limits). */
+export type CliProviderId = Exclude<ProviderId, "local">;
 export type ThemeMode = "light" | "dark" | "system";
-export type AiTask = "formulate" | "steps" | "summarize" | "structure";
+export type AiTask = "formulate" | "steps" | "summarize" | "structure" | "chat" | "merge";
 
 export interface ProviderSettings {
   enabled: boolean;
@@ -249,8 +294,17 @@ export interface NotificationSettings {
 /* AI                                                                  */
 /* ------------------------------------------------------------------ */
 
+/** Composer "Denkstufe": "" = the provider's configured default; "max" maps to Codex's "xhigh". */
+export type Priority = 0 | 1 | 2 | 3 | 4;
+
+export type AiEffort = "" | "low" | "medium" | "high" | "xhigh" | "max";
+
 export interface AiRequest {
   task: AiTask;
+  /** Optional thinking level for this request (chat composer choice). */
+  effort?: AiEffort;
+  /** Optional model for this request (chat composer); undefined = the provider's configured model. */
+  model?: string;
   /** Full prompt text (system rules + context + user note), already built by the renderer. */
   prompt: string;
   /** JSON Schema the answer must follow. */
@@ -402,6 +456,9 @@ export interface MindpalaceApi {
     saveAs(fileName: string, json: string): Promise<string | null>;
     /** Open dialog for a .json backup; returns its text or null. */
     importJson(): Promise<string | null>;
+    /** chats.json in the data folder (null when missing). Kept apart from mindpalace.json: not undoable, no Markdown mirror. */
+    loadChats(): Promise<ChatsFile | null>;
+    saveChats(chats: ChatsFile): Promise<{ ok: true } | { ok: false; error: string }>;
   };
 
   ai: {
