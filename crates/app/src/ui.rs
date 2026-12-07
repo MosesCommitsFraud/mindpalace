@@ -59,6 +59,14 @@ pub fn a(c: Hsla, alpha: f32) -> Hsla {
     Hsla { a: c.a * alpha, ..c }
 }
 
+/// `fg` composited over an opaque `bg`. GPUI paints box shadows under the whole box, so translucent card
+/// backgrounds (CSS `bg-card/40`) are flattened onto the page color first.
+pub fn over(fg: Hsla, bg: Hsla) -> Hsla {
+    let (f, b) = (Rgba::from(fg), Rgba::from(bg));
+    let k = f.a;
+    Rgba { r: f.r * k + b.r * (1. - k), g: f.g * k + b.g * (1. - k), b: f.b * k + b.b * (1. - k), a: 1. }.into()
+}
+
 /// The topic hue palette (TopicIcon.tsx).
 const TOPIC_HUES: [f32; 10] = [250., 160., 30., 300., 195., 345., 95., 275., 60., 215.];
 
