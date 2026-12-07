@@ -37,6 +37,8 @@ pub struct Workspace {
     pub assignee_filter: Option<String>,
     /// Entries whose body / subtasks are expanded in the list.
     pub expanded: std::collections::HashSet<String>,
+    /// The row under the pointer ("entry:<id>", "topic:<id>"): shows its hover actions.
+    pub hovered: Option<String>,
     _subs: Vec<Subscription>,
 }
 
@@ -69,6 +71,7 @@ impl Workspace {
             filter: Filter::All,
             assignee_filter: None,
             expanded: Default::default(),
+            hovered: None,
             _subs: vec![sub],
         };
         this.apply_debug_view();
@@ -102,6 +105,25 @@ impl Workspace {
         self.selection = sel;
         self.assignee_filter = None;
         cx.notify();
+    }
+
+    /// on_hover handler for a row keyed `key`.
+    pub fn hover_listener(&self, key: String, cx: &mut Context<Self>) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
+        cx.listener(move |this, hovered: &bool, _, cx| {
+            if *hovered {
+                if this.hovered.as_deref() != Some(key.as_str()) {
+                    this.hovered = Some(key.clone());
+                    cx.notify();
+                }
+            } else if this.hovered.as_deref() == Some(key.as_str()) {
+                this.hovered = None;
+                cx.notify();
+            }
+        })
+    }
+
+    pub fn is_hovered(&self, key: &str) -> bool {
+        self.hovered.as_deref() == Some(key)
     }
 
     pub fn update_ui(&mut self, f: impl FnOnce(&mut UiPrefs), cx: &mut Context<Self>) {

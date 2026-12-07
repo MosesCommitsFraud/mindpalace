@@ -250,6 +250,13 @@ pub fn btn_icon_size(size: BtnSize) -> Rems {
     }
 }
 
+/// Row actions that only exist while their row is hovered and then push the meta aside (Electron slides them in with
+/// a max-width transition). Hover is tracked by the workspace (`Workspace::hovered`), not by hover styles: GPUI
+/// panics when a hover style changes `display` between prepaint and paint.
+pub fn hover_slot() -> Div {
+    div().flex().flex_shrink_0().items_center().gap_0p5()
+}
+
 /// The brand mark (Logo.tsx): three stacked cards, each cut out behind the one in front. currentColor = fill.
 pub fn logo_svg(dark: bool) -> String {
     let c = if dark { "#fff" } else { "#18181b" };

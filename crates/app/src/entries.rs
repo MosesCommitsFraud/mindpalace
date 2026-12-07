@@ -721,8 +721,25 @@ impl Workspace {
         let overdue = e.due.as_deref().and_then(time::days_until).is_some_and(|d| d < 0) && !e.done;
         let hover = over(a(t.accent, 0.4), t.background);
         let id = e.id.clone();
+        let act = |id: String, icon: &str, cx: &App| {
+            button(SharedString::from(id), BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide(icon).size(btn_icon_size(BtnSize::IconXs)))
+        };
+        let hover_key = format!("entry:{}", e.id);
+        let hovered = self.is_hovered(&hover_key);
+        let mut actions = hover_slot().h_5();
+        if is_task && !e.done && e.assignee.is_none() {
+            actions = actions.child(act(format!("assign-{}", e.id), "user-round-plus", cx));
+        }
+        if is_task && !e.done {
+            actions = actions.child(act(format!("addsub-{}", e.id), "corner-down-right", cx));
+        }
+        if !is_task {
+            actions = actions.child(act(format!("pin-{}", e.id), "pin", cx).when(e.pinned, |b| b.text_color(t.primary)));
+        }
+        actions = actions.child(act(format!("edit-{}", e.id), "pencil", cx)).child(act(format!("more-{}", e.id), "ellipsis", cx));
         div()
             .id(SharedString::from(format!("entry-{}", e.id)))
+            .on_hover(self.hover_listener(hover_key, cx))
             .flex()
             .items_start()
             .gap_2p5()
@@ -863,6 +880,7 @@ impl Workspace {
                         })))
                     }),
             )
+            .when(hovered, |d| d.child(actions))
     }
 
     fn done_section(&self, done: &[&Entry], group_topic: Option<&str>, cx: &mut Context<Self>) -> Option<AnyElement> {

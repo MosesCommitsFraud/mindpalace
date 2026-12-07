@@ -218,7 +218,10 @@ impl Workspace {
 
         let id = topic.id.clone();
         let toggle_id = topic.id.clone();
+        let hover_key = format!("topic:{}", topic.id);
+        let hovered = self.is_hovered(&hover_key);
         let mut r = row(SharedString::from(format!("topic-{}", topic.id)), selected, cx)
+            .on_hover(self.hover_listener(hover_key, cx))
             .pl(row_inset() + px(depth as f32 * LEVEL))
             .on_click(cx.listener(move |this, _, _, cx| this.select(Selection::Topic(id.clone()), cx)));
         if !selected {
@@ -246,7 +249,12 @@ impl Workspace {
         r = r
             .child(div().min_w_0().flex_1().truncate().child(topic.name.clone()))
             .when(agg.urgent > 0, |r| r.child(priority_icon(4, 12., cx)))
-            .when(agg.open > 0, |r| r.child(div().flex_shrink_0().t_xs().text_color(t.sidebar_muted_foreground).child(agg.open.to_string())))
+            .when(agg.open > 0 && !hovered, |r| r.child(div().flex_shrink_0().t_xs().text_color(t.sidebar_muted_foreground).child(agg.open.to_string())))
+            .when(hovered, |r| r.child(
+                hover_slot()
+                    .child(button(SharedString::from(format!("tset-{}", topic.id)), BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("settings-2").size(btn_icon_size(BtnSize::IconXs))))
+                    .child(button(SharedString::from(format!("tadd-{}", topic.id)), BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("plus").size(btn_icon_size(BtnSize::IconXs)))),
+            ))
             .when(has_kids, |r| {
                 r.child(
                     div()
