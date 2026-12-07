@@ -2,15 +2,14 @@
 // left, the thread on the right (user bubbles right, assistant answers as chat-markdown, "Arbeitet …"
 // row with shimmer) and DevBench's composer with its model + effort picker at the bottom.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArchiveIcon, CheckIcon, CopyIcon, LightbulbIcon, MessagesSquareIcon, PanelLeftIcon, PencilIcon, SearchIcon, SquarePenIcon, Trash2Icon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { ArchiveIcon, CheckIcon, CopyIcon, ExternalLinkIcon, LightbulbIcon, MessagesSquareIcon, PencilIcon, SearchIcon, SquarePenIcon, Trash2Icon, TriangleAlertIcon, XIcon } from "lucide-react";
 import type { ChatMessage, ChatThread } from "../../shared/api";
 import { addEntries } from "../lib/actions";
-import { ask, currentChat, deleteChat, loadChats, newChat, openChat, questionFor, renameChat, useChat } from "../lib/chat";
+import { ask, currentChat, deleteChat, detachEntry, loadChats, newChat, openChat, questionFor, renameChat, useChat } from "../lib/chat";
 import { cn } from "../lib/cn";
 import { formatDateTime } from "../lib/model";
 import { providerLabel } from "../lib/providers";
 import { getState, showToast, useStore } from "../lib/store";
-import { setView, useNarrow } from "../lib/view";
 import { ChatMarkdown, markdownToPlain } from "./ChatMarkdown";
 import { ChatModelPicker, modelName } from "./ChatModelPicker";
 import { Button } from "./db/button";
@@ -18,6 +17,8 @@ import { observeVisibleAnimation } from "./db/hooks/visibleAnimation";
 import { EntryCitationChip } from "./EntryChip";
 import { relativeTime } from "./format";
 import { Hint } from "./Hint";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, useContextMenu } from "./db/menu";
+import { NavControls } from "./NavControls";
 import { ComposerSendButton, ComposerSurface, COMPOSER_EDITOR } from "./db/composer";
 import { DictationIndicator, MicButton } from "./DictationControl";
 import { useMentions } from "./MentionMenu";
@@ -178,6 +179,7 @@ function ChatList({ onPicked }: { onPicked?: () => void }) {
 function ChatListRow({ chat, active, onOpen }: { chat: ChatThread; active: boolean; onOpen: () => void }) {
   const settings = useStore((s) => s.settings);
   const pending = useChat((s) => s.pending?.chatId === chat.id);
+  const ctx = useContextMenu();
   const last = [...chat.messages].reverse().find((m) => m.role === "assistant" && !m.error);
   const provider = last?.provider ?? chat.provider ?? settings?.activeProvider ?? "claude";
   const model = modelName(provider, last?.model ?? chat.model);
@@ -185,8 +187,10 @@ function ChatListRow({ chat, active, onOpen }: { chat: ChatThread; active: boole
     <div
       role="button"
       tabIndex={0}
-      onClick={onOpen}
-      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen())}
+      // React bubbles events from the portaled menu up here too: only react to the row's own DOM.
+      onClick={(e) => e.currentTarget.contains(e.target as Node) && onOpen()}
+      onKeyDown={(e) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen())}
+      onContextMenu={ctx.onContextMenu}
       className={cn(
         "group/chat relative flex cursor-pointer flex-col gap-0.5 rounded-(--control-radius) px-2 py-1.5 outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
         active && "bg-sidebar-row-selected shadow-xs/5 ring-1 ring-inset ring-sidebar-border/70",
@@ -214,6 +218,19 @@ function ChatListRow({ chat, active, onOpen }: { chat: ChatThread; active: boole
         <span className="min-w-0 truncate">{model}</span>
         <span className="ms-auto shrink-0 tabular-nums">{pending ? "arbeitet …" : `${chat.messages.filter((m) => m.role === "user").length} ${chat.messages.filter((m) => m.role === "user").length === 1 ? "Frage" : "Fragen"}`}</span>
       </div>
+      <Menu {...ctx.menu}>
+        <MenuPopup className="min-w-44" {...ctx.popup}>
+          <MenuItem onClick={onOpen}>
+            <ExternalLinkIcon />
+            Öffnen
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem variant="destructive" onClick={() => deleteChat(chat.id)}>
+            <Trash2Icon />
+            Chat löschen
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
     </div>
   );
 }
@@ -221,16 +238,11 @@ function ChatListRow({ chat, active, onOpen }: { chat: ChatThread; active: boole
 /* ---------------- header (DevBench ChatHeader breadcrumb) ---------------- */
 
 function ChatHeader({ chat, showListButton, onList }: { chat: ChatThread | null; showListButton: boolean; onList: () => void }) {
-  const narrow = useNarrow();
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState("");
   return (
-    <header className="drag-region flex h-(--workspace-topbar-height) min-w-0 shrink-0 items-center gap-1.5 ps-3 pe-[calc(var(--workspace-native-controls-inset,0px)+0.5rem)] text-sm">
-      {narrow && (
-        <Button size="icon-sm" variant="ghost-muted" aria-label="Seitenleiste öffnen" onClick={() => setView({ sidebarOpen: true })}>
-          <PanelLeftIcon />
-        </Button>
-      )}
+    <header className="drag-region flex h-(--workspace-topbar-height) min-w-0 shrink-0 items-center gap-1.5 ps-2 pe-[calc(var(--workspace-native-controls-inset,0px)+0.5rem)] text-sm">
+      <NavControls />
       {showListButton && (
         <Hint label="Chats">
           <Button size="icon-sm" variant="ghost-muted" aria-label="Chats anzeigen" onClick={onList}>
@@ -301,6 +313,13 @@ function UserMessage({ m }: { m: ChatMessage }) {
         <h3 className="sr-only select-none">Du</h3>
         <ChatMarkdown text={m.text} className="user-message-markdown text-message-foreground" />
       </div>
+      {!!m.attachments?.length && (
+        <div className="me-1 flex max-w-[80%] flex-wrap justify-end gap-x-3 gap-y-1 text-xs">
+          {m.attachments.map((id) => (
+            <EntryCitationChip key={id} id={id} />
+          ))}
+        </div>
+      )}
       {m.includeArchive && (
         <span className="me-1 inline-flex items-center gap-1 text-xs text-muted-foreground">
           <ArchiveIcon className="size-3" /> mit Archiv
@@ -418,6 +437,7 @@ function WorkingRow({ startedAt }: { startedAt: number }) {
 function ChatComposer({ working }: { working: boolean }) {
   const [text, setText] = useState("");
   const settings = useStore((s) => s.settings);
+  const attached = useChat((s) => s.attached);
   const aiOn = !!settings && Object.values(settings.providers).some((p) => p?.enabled);
   const ref = useRef<HTMLTextAreaElement>(null);
   const textRef = useRef(text);
@@ -456,6 +476,19 @@ function ChatComposer({ working }: { working: boolean }) {
           <ComposerSurface.Host>
             <ComposerSurface.Main>
               <ComposerSurface.Body>
+                {attached.length > 0 && (
+                  // Entries dragged onto "Fragen": context for the next question.
+                  <div className="flex flex-wrap gap-1.5 pt-2.5 text-xs">
+                    {attached.map((id) => (
+                      <span key={id} className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border border-border bg-muted/50 py-0.5 ps-2 pe-0.5">
+                        <EntryCitationChip id={id} className="min-w-0" />
+                        <button type="button" aria-label="Entfernen" onClick={() => detachEntry(id)} className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+                          <XIcon className="size-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <textarea
                   ref={ref}
                   value={text}
@@ -466,7 +499,7 @@ function ChatComposer({ working }: { working: boolean }) {
                   }}
                   onSelect={mentions.sync}
                   onBlur={mentions.sync}
-                  placeholder={aiOn ? "Frag deinen Gedankenpalast … @ für Bearbeiter oder Thema" : "Keine KI aktiv – in den Einstellungen einen Anbieter aktivieren"}
+                  placeholder={aiOn ? (attached.length ? "Was möchtest du dazu wissen oder ändern?" : "Frag deinen Gedankenpalast … @ für Bearbeiter oder Thema") : "Keine KI aktiv – in den Einstellungen einen Anbieter aktivieren"}
                   onKeyDown={(e) => {
                     if (mentions.onKeyDown(e)) return;
                     // Enter sends, Shift+Enter is a new line.

@@ -373,7 +373,7 @@ export interface ChatContext {
 export function buildChatContext(
   question: string,
   data: MindpalaceData,
-  opts: { includeArchive?: boolean; maxTokens?: number; now?: Date; history?: string } = {},
+  opts: { includeArchive?: boolean; maxTokens?: number; now?: Date; history?: string; pinned?: string[] } = {},
 ): ChatContext {
   const now = opts.now ?? new Date();
   const maxTokens = opts.maxTokens ?? 12_000;
@@ -438,6 +438,10 @@ export function buildChatContext(
 
   push(`Heute ist ${WEEKDAYS[now.getDay()]}, der ${todayIso(now)}. ${pool.length} Einträge${opts.includeArchive ? " (inkl. Archiv)" : ""}, ${data.topics.length} Themen.`);
 
+  // Entries the user dragged into the chat come first and in full, whatever the question says.
+  const pinned = (opts.pinned ?? []).map((id) => data.entries.find((e) => e.id === id)).filter((e): e is Entry => !!e);
+  if (pinned.length) push(["## Vom Nutzer angehängte Einträge (darauf bezieht sich die Frage)", ...pinned.map((e) => entryBlock(e, idx, now))].join("\n\n"), pinned.map((e) => e.id));
+
   // Structured facts for date / assignee / open questions.
   if (dateQ || openQ || assigneeHits.length || since) {
     const open = pool.filter((e) => e.kind === "aufgabe" && !e.done);
@@ -491,6 +495,7 @@ export function buildChatContext(
   const header = "## Einträge (relevanteste zuerst)";
   push(header);
   for (const e of order) {
+    if (ids.has(e.id) && pinned.some((p) => p.id === e.id)) continue;
     if (!push(entryBlock(e, idx, now), [e.id])) {
       // One that does not fit may be followed by smaller ones; stop after a few misses.
       if (used > maxTokens - 40) break;

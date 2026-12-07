@@ -7,6 +7,8 @@ import { useProviders } from "../lib/providers";
 import { getState, showToast, useStore } from "../lib/store";
 import { importBackup } from "./ImportDialog";
 import { setView, useView } from "../lib/view";
+import { attachEntry } from "../lib/chat";
+import { useEntryDrop } from "../lib/dnd";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./db/menu";
 import { Hint } from "./Hint";
 import { relativeTime } from "./format";
@@ -23,6 +25,11 @@ const ICON_BTN =
 
 export function SidebarFooter() {
   const chatOpen = useView((v) => v.chatOpen);
+  // Dropping an entry here opens "Fragen" with the entry as context.
+  const drop = useEntryDrop((id) => {
+    attachEntry(id);
+    setView({ chatOpen: true, search: "", sidebarOpen: false });
+  });
   return (
     <div className="flex shrink-0 flex-col gap-1 px-2 pt-1 pb-2">
       <UpdateCapsule />
@@ -31,10 +38,12 @@ export function SidebarFooter() {
         <button
           type="button"
           onClick={() => setView({ chatOpen: !chatOpen, search: "" })}
+          {...drop.props}
           aria-pressed={chatOpen}
           className={cn(
             "inline-flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-(--control-radius) px-2 text-sm font-medium text-sidebar-foreground/90 outline-hidden ring-ring hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-(--sidebar-icon-color)",
             chatOpen && "bg-sidebar-row-selected shadow-xs/5 ring-1 ring-inset ring-sidebar-border/70",
+            drop.over && "bg-primary/8 ring-1 ring-inset ring-primary/60",
           )}
         >
           <MessagesSquareIcon />

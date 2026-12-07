@@ -49,7 +49,7 @@ import { setView, useView } from "../lib/view";
 import { Badge } from "./db/badge";
 import { Button } from "./db/button";
 import { Input } from "./db/input";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger, MenuTrigger, MenuGroupLabel } from "./db/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger, MenuTrigger, MenuGroupLabel, useContextMenu } from "./db/menu";
 import { defaultRemindAt, formatReminder, isoOf, parseRecurrence, recurrenceLabel, recurrenceToString, timeOf } from "../../shared/reminders";
 import { defaultReminderTime } from "../lib/actions";
 import { RecurrenceMark, ReminderBell, ReminderMenuItems, SourceBadge } from "./Reminders";
@@ -166,6 +166,7 @@ export function EntryRow({
   const [askComplete, setAskComplete] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
+  const ctx = useContextMenu();
   const ref = useRef<HTMLDivElement>(null);
   const aiAvailable = useStore((s) => !!s.settings?.providers[s.settings.activeProvider]?.enabled);
 
@@ -226,25 +227,32 @@ export function EntryRow({
   return (
     <div
       ref={ref}
+      // The whole row drags: into another topic (folders, breadcrumbs, sidebar) or into "Fragen".
+      draggable={!archiveView}
+      onDragStart={
+        archiveView
+          ? undefined
+          : (e) => {
+              if (sortable && onDragStartRow) onDragStartRow(e);
+              else {
+                e.dataTransfer.setData("application/x-mp-entry", entry.id);
+                e.dataTransfer.effectAllowed = "move";
+              }
+            }
+      }
       onDragOver={onDragOverRow}
       onDrop={onDropRow}
+      onContextMenu={archiveView ? undefined : ctx.onContextMenu}
       className={cn(
-        "group/entry @container/entry relative flex items-start gap-2.5 px-3 py-2.5 transition-colors hover:bg-accent/40 sm:px-4",
+        "group/entry @container/entry relative flex items-start gap-2.5 px-3 py-2.5 transition-colors select-none hover:bg-accent/40 sm:px-4",
+        !archiveView && "active:cursor-grabbing",
         focus && "animate-[pulse_1.2s_ease-out_1] bg-primary/6",
         dropIndicator === "before" && "shadow-[inset_0_2px_0_var(--primary)]",
         dropIndicator === "after" && "shadow-[inset_0_-2px_0_var(--primary)]",
       )}
     >
       <span
-        draggable={!archiveView}
-        onDragStart={
-          sortable
-            ? onDragStartRow
-            : (e) => {
-                e.dataTransfer.setData("application/x-mp-entry", entry.id);
-                e.dataTransfer.effectAllowed = "move";
-              }
-        }
+        aria-hidden
         className={cn(
           "absolute inset-y-0 left-0 flex w-3 cursor-grab items-center justify-center text-muted-foreground/60 opacity-0 sm:w-4",
           sortable && "group-hover/entry:opacity-100",
@@ -268,11 +276,10 @@ export function EntryRow({
             <span className="flex h-5 shrink-0 items-center">{archiveView ? <PriorityMark entry={entry} /> : <PriorityPicker entry={entry} />}</span>
           )}
           <button
-            // Title text stays copyable: a drag that selects text does not toggle the entry.
-            onClick={() => !window.getSelection()?.toString() && expand()}
+            onClick={() => expand()}
             onDoubleClick={() => setEditing(true)}
             className={cn(
-              "min-w-0 flex-1 cursor-pointer text-left text-sm leading-5 font-medium text-foreground select-text [overflow-wrap:anywhere] outline-none",
+              "min-w-0 flex-1 cursor-pointer text-left text-sm leading-5 font-medium text-foreground [overflow-wrap:anywhere] outline-none",
               entry.done && "font-normal text-muted-foreground line-through",
             )}
           >
@@ -410,11 +417,11 @@ export function EntryRow({
             <Act label="Bearbeiten" className="hidden @md/entry:inline-flex" onClick={() => setEditing(true)}>
               <PencilIcon />
             </Act>
-            <Menu>
+            <Menu {...ctx.menu}>
               <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label="Mehr" />}>
                 <MoreHorizontalIcon />
               </MenuTrigger>
-              <MenuPopup align="end" className="min-w-56">
+              <MenuPopup align="end" className="min-w-56" {...ctx.popup}>
                 <MenuItem
                   onClick={async () => {
                     await copyEntry(getState().data, entry);

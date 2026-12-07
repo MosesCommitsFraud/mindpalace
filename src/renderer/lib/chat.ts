@@ -16,6 +16,8 @@ export interface ChatState {
   /** Chat id with a request in flight, and when it started. */
   pending: { chatId: string; startedAt: number } | null;
   includeArchive: boolean;
+  /** Entries dragged into the composer; sent as context with the next question. */
+  attached: string[];
   /** Model for the next question (DevBench composer model picker). provider null = the active provider. */
   selection: ChatSelection;
 }
@@ -51,7 +53,7 @@ function readSelection(): ChatSelection {
   return { provider: null, effort: "" };
 }
 
-let st: ChatState = { loaded: false, chats: [], currentId: null, pending: null, includeArchive: false, selection: readSelection() };
+let st: ChatState = { loaded: false, chats: [], currentId: null, pending: null, includeArchive: false, attached: [], selection: readSelection() };
 const ls = new Set<() => void>();
 function set(patch: Partial<ChatState>) {
   st = { ...st, ...patch };
@@ -124,6 +126,15 @@ function upsertQuiet(chat: ChatThread) {
   set({ chats: st.chats.map((c) => (c.id === chat.id ? chat : c)) });
   persist();
 }
+/** An entry dropped on "Fragen": starts a new chat unless entries are already waiting in the composer. */
+export function attachEntry(id: string) {
+  if (st.attached.includes(id)) return;
+  set(st.attached.length ? { attached: [...st.attached, id] } : { attached: [id], currentId: null });
+}
+export function detachEntry(id: string) {
+  set({ attached: st.attached.filter((x) => x !== id) });
+}
+
 export function setIncludeArchive(v: boolean) {
   set({ includeArchive: v });
 }
@@ -148,14 +159,23 @@ export async function ask(question: string) {
   const now = Date.now();
   let chat = currentChat();
   const includeArchive = st.includeArchive || /\barchiv/i.test(q);
-  const userMsg: ChatMessage = { id: uid(), role: "user", text: q, at: now, ...(includeArchive ? { includeArchive: true } : {}) };
+  const known = new Set(getState().data.entries.map((e) => e.id));
+  const attached = st.attached.filter((id) => known.has(id));
+  const userMsg: ChatMessage = {
+    id: uid(),
+    role: "user",
+    text: q,
+    at: now,
+    ...(includeArchive ? { includeArchive: true } : {}),
+    ...(attached.length ? { attachments: attached } : {}),
+  };
   const history = chat ? chat.messages.filter((m) => !m.error).map((m) => ({ role: m.role, text: m.text })) : [];
   const sel = st.selection;
   const pick = { provider: sel.provider ?? undefined, model: sel.model, effort: sel.effort, ...traits(sel) };
   chat = chat
     ? { ...chat, ...pick, updatedAt: now, messages: [...chat.messages, userMsg] }
     : { id: uid(), title: titleFrom(q), ...pick, createdAt: now, updatedAt: now, messages: [userMsg] };
-  set({ currentId: chat.id, pending: { chatId: chat.id, startedAt: now } });
+  set({ currentId: chat.id, pending: { chatId: chat.id, startedAt: now }, attached: [] });
   upsert(chat);
   const chatId = chat.id;
 
@@ -163,8 +183,10 @@ export async function ask(question: string) {
   try {
     const data = getState().data;
     const prevQuestions = history.filter((h) => h.role === "user").slice(-2).map((h) => h.text).join("\n");
-    const ctx = buildChatContext(q, data, { includeArchive, history: prevQuestions });
-    const prompt = buildChatPrompt({ question: q, context: ctx.text, history });
+    // Entries attached earlier in this chat stay in focus for follow-up questions.
+    const pinned = [...new Set([...(chat.messages.flatMap((m) => m.attachments ?? [])), ...attached])].filter((id) => known.has(id));
+    const ctx = buildChatContext(q, data, { includeArchive, history: prevQuestions, pinned });
+    const prompt = buildChatPrompt({ question: q, context: ctx.text, history, attached: pinned.length > 0 });
     const run = await runAiFull<{ answer: string; citations: string[] }>("chat", prompt, CHAT_SCHEMA, {
       ...(sel.provider ? { provider: sel.provider } : {}),
       ...(sel.model !== undefined ? { model: sel.model } : {}),
@@ -172,7 +194,6 @@ export async function ask(question: string) {
       ...traits(sel),
     });
     const res = run.data;
-    const known = new Set(data.entries.map((e) => e.id));
     const inline = [...(res.answer ?? "").matchAll(/\[\[([^\]\s]+)\]\]/g)].map((m) => m[1]);
     const citations = [...new Set([...(res.citations ?? []), ...inline])].filter((id) => known.has(id));
     reply = {

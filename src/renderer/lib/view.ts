@@ -30,6 +30,20 @@ export interface ViewState {
   sidebarOpen: boolean;
   /** "Fragen": the chat view replaces the entry list. */
   chatOpen: boolean;
+  /** Wide windows: the sidebar is folded away (remembered across starts). */
+  sidebarCollapsed: boolean;
+  /** Sizes of the back / forward history, for the arrow buttons. */
+  histBack: number;
+  histForward: number;
+}
+
+const COLLAPSED_KEY = "mindpalace:sidebarCollapsed";
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
 }
 
 let view: ViewState = {
@@ -44,6 +58,9 @@ let view: ViewState = {
   settingsOpen: false,
   sidebarOpen: false,
   chatOpen: false,
+  sidebarCollapsed: readCollapsed(),
+  histBack: 0,
+  histForward: 0,
 };
 const ls = new Set<() => void>();
 
@@ -53,8 +70,56 @@ export function getView() {
 
 export function setView(patch: Partial<ViewState> | ((v: ViewState) => Partial<ViewState>)) {
   const p = typeof patch === "function" ? patch(view) : patch;
-  view = { ...view, ...p };
+  const before = location(view);
+  let next = { ...view, ...p };
+  // Every change of place (view, topic, Fragen) becomes a step back/forward can return to.
+  if (!navigating && !sameLocation(before, location(next))) {
+    back.push(before);
+    if (back.length > 100) back.shift();
+    forward = [];
+    next = { ...next, histBack: back.length, histForward: 0 };
+  }
+  view = next;
   for (const l of ls) l();
+}
+
+/* ---------------- back / forward ---------------- */
+
+interface Location {
+  sel: Selection;
+  chatOpen: boolean;
+}
+const back: Location[] = [];
+let forward: Location[] = [];
+let navigating = false;
+const location = (v: ViewState): Location => ({ sel: v.sel, chatOpen: v.chatOpen });
+const sameLocation = (a: Location, b: Location) => a.chatOpen === b.chatOpen && (a.chatOpen || sameSel(a.sel, b.sel));
+
+function go(from: Location[], to: Location[]) {
+  const target = from.pop();
+  if (!target) return;
+  to.push(location(view));
+  navigating = true;
+  setView({ sel: target.sel, chatOpen: target.chatOpen, search: "", staleOnly: false, sidebarOpen: false, histBack: back.length, histForward: forward.length });
+  navigating = false;
+}
+export function goBack() {
+  go(back, forward);
+}
+export function goForward() {
+  go(forward, back);
+}
+
+/** Wide windows fold the sidebar away; narrow windows slide it in over the content. */
+export function toggleSidebar() {
+  if (window.matchMedia(NARROW_QUERY).matches) return setView((v) => ({ sidebarOpen: !v.sidebarOpen }));
+  const collapsed = !view.sidebarCollapsed;
+  try {
+    localStorage.setItem(COLLAPSED_KEY, collapsed ? "1" : "0");
+  } catch {
+    /* ignore */
+  }
+  setView({ sidebarCollapsed: collapsed });
 }
 
 export function useView<T>(sel: (v: ViewState) => T): T {

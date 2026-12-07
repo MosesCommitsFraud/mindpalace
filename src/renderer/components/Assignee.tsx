@@ -11,6 +11,12 @@ import { Input } from "./db/input";
 const TINT =
   "bg-[oklch(0.94_0.04_var(--hue))] text-[oklch(0.45_0.12_var(--hue))] dark:bg-[oklch(0.32_0.07_var(--hue))] dark:text-[oklch(0.86_0.08_var(--hue))]";
 /** Free colors: a light tint of the color with darker (dark mode: lighter) text of the same color. */
+/**
+ * Codes are capitals and digits: trim the text box to cap height and baseline, so flex centering puts the letters in
+ * the optical middle of the badge (line-height alone leaves them sitting high or low, depending on the font metrics).
+ */
+/** On a block-level child: text-box trimming applies to block containers, not to the flex badge itself. */
+const CAPS_CENTER = "block [text-box:trim-both_cap_alphabetic]";
 const TINT_HEX =
   "bg-[color-mix(in_oklab,var(--c)_18%,var(--background))] text-[color-mix(in_oklab,var(--c)_72%,black)] dark:bg-[color-mix(in_oklab,var(--c)_30%,var(--background))] dark:text-[color-mix(in_oklab,var(--c)_55%,white)]";
 
@@ -31,8 +37,8 @@ export function useAssigneeHue(code: string): number {
 export function AssigneePill({ code, className }: { code: string; className?: string }) {
   const tint = useAssigneeTint(code);
   return (
-    <span className={cn("inline-flex h-5 shrink-0 items-center rounded-sm px-1.5 text-2xs font-semibold tracking-wide", tint.className, className)} style={tint.style}>
-      {code}
+    <span className={cn("inline-flex h-5 shrink-0 items-center rounded-sm px-1.5 text-2xs leading-none font-semibold tracking-wide", tint.className, className)} style={tint.style}>
+      <span className={CAPS_CENTER}>{code}</span>
     </span>
   );
 }
@@ -46,7 +52,7 @@ export function AssigneeAvatar({ code, className }: { code: string; className?: 
       style={tint.style}
       title={code}
     >
-      {code.length > 3 ? code.slice(0, 3) : code}
+      <span className={CAPS_CENTER}>{code.length > 3 ? code.slice(0, 3) : code}</span>
     </span>
   );
 }
@@ -137,7 +143,7 @@ export function AssigneeEditor({ code, onDone }: { code: string; onDone?: () => 
             <p className="text-xs text-muted-foreground">
               {openTasks ? `${code} hat ${openTasks} offene ${openTasks === 1 ? "Aufgabe" : "Aufgaben"}.` : `${code} hat keine offenen Aufgaben.`} Was soll mit den Aufgaben passieren?
             </p>
-            <div className="grid grid-cols-11 gap-1">
+            <div className="flex flex-wrap gap-1">
               <Button size="xs" variant="destructive" onClick={() => (removeAssignee(code, true), onDone?.())}>
                 <UserRoundXIcon /> Löschen, Aufgaben freigeben
               </Button>

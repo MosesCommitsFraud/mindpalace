@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   CalendarClockIcon,
   CheckCircle2Icon,
   ChevronDownIcon,
+  ChevronRightIcon,
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
   CheckIcon,
@@ -26,7 +27,6 @@ import {
   Trash2Icon,
   UserRoundIcon,
   XIcon,
-  PanelLeftIcon,
   ArrowUpDownIcon,
   CircleCheckIcon,
   CircleIcon,
@@ -44,6 +44,7 @@ import {
   folderOnlyArchived,
   ignoreDuplicates,
   jumpToEntry,
+  moveEntry,
   moveTopic,
   purgeTrash,
   renameTopic,
@@ -77,11 +78,14 @@ import {
   type ThoughtSort,
 } from "../lib/model";
 import { commit, getState, setUi, showToast, useStore } from "../lib/store";
-import { getView, select, setView, useNarrow, useView, type EntryFilter, type Selection } from "../lib/view";
+import { getView, select, setView, useView, type EntryFilter, type Selection } from "../lib/view";
+import { useEntryDrop } from "../lib/dnd";
+import { NavControls } from "./NavControls";
 import { AiIcon, useAiName } from "./AiIcon";
 import { Capture } from "./Capture";
 import { Button } from "./db/button";
-import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger, MenuTrigger } from "./db/menu";
+import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger, MenuTrigger, useContextMenu } from "./db/menu";
+import { TopicMenu } from "./TopicMenu";
 import { Popover, PopoverPopup, PopoverTrigger } from "./db/popover";
 import { Spinner } from "./db/spinner";
 import { ToggleGroup, ToggleGroupItem } from "./db/toggle-group";
@@ -170,10 +174,9 @@ export function MainView() {
 /* ---------------- top bar (DevBench ChatHeader breadcrumb) ---------------- */
 
 function TopBar({ sel, d, search }: { sel: Selection; d: Derived; search: string }) {
-  const narrow = useNarrow();
-  const crumbs: { label: string; onClick?: () => void }[] = [];
+  const crumbs: { label: string; onClick?: () => void; dropTopic?: string }[] = [];
   if (search) crumbs.push({ label: "Suche" });
-  else if (sel.type === "topic") for (const t of topicPath(d.idx, sel.id)) crumbs.push({ label: t.name, onClick: () => select({ type: "topic", id: t.id }) });
+  else if (sel.type === "topic") for (const t of topicPath(d.idx, sel.id)) crumbs.push({ label: t.name, onClick: () => select({ type: "topic", id: t.id }), dropTopic: t.id });
   else if (sel.type === "archive") {
     crumbs.push({ label: "Archiv", onClick: () => select({ type: "archive", topicId: null }) });
     if (sel.topicId) for (const t of topicPath(d.idx, sel.topicId)) crumbs.push({ label: t.name, onClick: () => select({ type: "archive", topicId: t.id }) });
@@ -183,32 +186,58 @@ function TopBar({ sel, d, search }: { sel: Selection; d: Derived; search: string
       onClick: sel.type === "assignee" ? () => select({ type: "people" }) : undefined,
     });
   if (sel.type === "assignee") crumbs.push({ label: sel.code });
+  // "Mindpalace" goes one level up: to the parent crumb, or from a top-level view back to all entries.
+  const isHome = !search && sel.type === "all";
+  const up = isHome
+    ? undefined
+    : search
+      ? () => setView({ search: "" })
+      : (crumbs.length > 1 ? crumbs[crumbs.length - 2].onClick : undefined) ?? (() => select({ type: "all" }));
 
   return (
-    <header className="drag-region flex h-(--workspace-topbar-height) min-w-0 shrink-0 items-center gap-1.5 ps-5 pe-[calc(var(--workspace-native-controls-inset,0px)+0.5rem)] text-sm max-[759px]:ps-2">
-      {narrow && (
-        <Button size="icon-sm" variant="ghost-muted" aria-label="Seitenleiste öffnen" onClick={() => setView({ sidebarOpen: true })}>
-          <PanelLeftIcon />
-        </Button>
-      )}
-      <span className="inline-flex shrink-0 items-center gap-1.5 text-muted-foreground">Mindpalace</span>
-      {crumbs.map((c, i) => {
-        const last = i === crumbs.length - 1;
-        return (
-          <span key={i} className="inline-flex min-w-0 items-center gap-1.5">
-            <span className="text-muted-foreground/60">/</span>
-            {last ? (
-              <span className="truncate font-medium text-foreground">{c.label}</span>
-            ) : (
-              <button onClick={c.onClick} className="inline-flex min-w-0 cursor-pointer items-center rounded-sm truncate text-muted-foreground transition-colors hover:text-foreground">
-                {c.label}
-              </button>
-            )}
-          </span>
-        );
-      })}
+    <header className="drag-region flex h-(--workspace-topbar-height) min-w-0 shrink-0 items-center gap-1.5 ps-2 pe-[calc(var(--workspace-native-controls-inset,0px)+0.5rem)] text-sm">
+      <NavControls />
+      <span className="w-1.5 shrink-0" />
+      <button
+        onClick={up}
+        disabled={!up}
+        title={up ? "Eine Ebene nach oben" : undefined}
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-sm text-muted-foreground transition-colors enabled:cursor-pointer enabled:hover:text-foreground"
+      >
+        Mindpalace
+      </button>
+      {crumbs.map((c, i) => (
+        <Crumb key={i} c={c} last={i === crumbs.length - 1} />
+      ))}
     </header>
   );
+}
+
+/** One breadcrumb; topic crumbs take dropped entries (moves them up into that topic). */
+function Crumb({ c, last }: { c: { label: string; onClick?: () => void; dropTopic?: string }; last: boolean }) {
+  const drop = useEntryDrop((id) => c.dropTopic && moveEntry(id, c.dropTopic));
+  const dropProps = c.dropTopic ? drop.props : {};
+  const ring = drop.over && "bg-primary/8 text-foreground ring-1 ring-primary/60";
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      <span className="text-muted-foreground/60">/</span>
+      {last ? (
+        <span {...dropProps} className={cn("-mx-1 truncate rounded-sm px-1 font-medium text-foreground", ring)}>
+          {c.label}
+        </span>
+      ) : (
+        <button {...dropProps} onClick={c.onClick} className={cn("-mx-1 inline-flex min-w-0 cursor-pointer items-center truncate rounded-sm px-1 text-muted-foreground transition-colors hover:text-foreground", ring)}>
+          {c.label}
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** Subfolder row in the entry list; dropping an entry on it moves the entry into that topic. */
+function FolderDrop({ topicId, className, ...props }: { topicId: string } & React.ComponentProps<"div">) {
+  const drop = useEntryDrop((id) => moveEntry(id, topicId));
+  return <div {...props} {...drop.props} className={cn(className, drop.over && "bg-primary/8 shadow-[inset_0_0_0_1px_var(--primary)]")} />;
 }
 
 /* ---------------- page header ---------------- */
@@ -221,6 +250,7 @@ function PageHeader({ sel, d, search, base }: { sel: Selection; d: Derived; sear
   const modelLabel = useAiName();
   const trashCount = useStore((s) => s.data.trash.length);
   const sumKey = summaryKey(sel, search);
+  const topicCtx = useContextMenu();
 
   const summarizeButton = aiOn && sumKey && (
     <Hint label={sel.type === "topic" ? "Fasst das Thema mit allen Unterthemen zusammen" : "Fasst die Einträge dieser Ansicht zusammen"}>
@@ -241,8 +271,20 @@ function PageHeader({ sel, d, search, base }: { sel: Selection; d: Derived; sear
     </Hint>
   );
 
-  const Title = ({ icon, children, extra, actions }: { icon: React.ReactNode; children: React.ReactNode; extra?: React.ReactNode; actions?: React.ReactNode }) => (
-    <div className="@container/page flex min-h-9 min-w-0 items-center gap-2.5">
+  const Title = ({
+    icon,
+    children,
+    extra,
+    actions,
+    onContextMenu,
+  }: {
+    icon: React.ReactNode;
+    children: React.ReactNode;
+    extra?: React.ReactNode;
+    actions?: React.ReactNode;
+    onContextMenu?: (e: React.MouseEvent) => void;
+  }) => (
+    <div className="@container/page flex min-h-9 min-w-0 items-center gap-2.5" onContextMenu={onContextMenu}>
       <span className="flex shrink-0 items-center text-muted-foreground [&_svg]:size-5">{icon}</span>
       <h1 className="min-w-0 max-w-full truncate text-xl font-semibold tracking-tight text-foreground">{children}</h1>
       {extra}
@@ -255,11 +297,11 @@ function PageHeader({ sel, d, search, base }: { sel: Selection; d: Derived; sear
   if (sel.type === "topic") {
     const t = d.idx.byId.get(sel.id);
     if (!t) return null;
-    const hasOpen = folderHasOpenTasks(t.id);
     const agg = d.agg.get(t.id);
     return (
       <Title
         icon={<TopicIcon topic={t} />}
+        onContextMenu={renaming ? undefined : topicCtx.onContextMenu}
         extra={
           <>
             {agg && agg.urgent > 0 && (
@@ -278,7 +320,7 @@ function PageHeader({ sel, d, search, base }: { sel: Selection; d: Derived; sear
                 <Settings2Icon />
               </Button>
             </Hint>
-            <TopicMenu topicId={t.id} hasOpen={hasOpen} onRename={() => (setName(t.name), setRenaming(true))} />
+            <TopicMenu topicId={t.id} ctx={topicCtx} onRename={() => (setName(t.name), setRenaming(true))} />
           </>
         }
       >
@@ -360,80 +402,6 @@ function PageHeader({ sel, d, search, base }: { sel: Selection; d: Derived; sear
     <Title icon={<LayersIcon />} actions={summarizeButton}>
       Alle Einträge
     </Title>
-  );
-}
-
-function TopicMenu({ topicId, hasOpen, onRename }: { topicId: string; hasOpen: boolean; onRename: () => void }) {
-  const current = useStore((s) => s.data.topics.find((t) => t.id === topicId)?.defaultAssignee ?? null);
-  const assignees = useStore((s) => s.data.assignees);
-  const [moveOpen, setMoveOpen] = useState(false);
-  return (
-    <>
-      <Menu>
-        <MenuTrigger render={<Button size="icon-sm" variant="ghost-muted" aria-label="Thema" />}>
-          <MoreHorizontalIcon />
-        </MenuTrigger>
-        <MenuPopup align="end" className="min-w-56">
-          <MenuItem onClick={() => openTopicSettings(topicId)}>
-            <Settings2Icon />
-            Einstellungen …
-          </MenuItem>
-          <MenuItem onClick={onRename}>
-            <PencilIcon />
-            Umbenennen
-          </MenuItem>
-          <MenuItem onClick={() => setMoveOpen(true)}>
-            <FolderInputIcon />
-            Liegt in …
-          </MenuItem>
-          <MenuSub>
-            <MenuSubTrigger>
-              <UserRoundIcon />
-              Standard-Bearbeiter
-              <span className="ms-auto text-xs text-muted-foreground">{current ?? "–"}</span>
-            </MenuSubTrigger>
-            <MenuSubPopup>
-              <MenuGroup>
-                <MenuGroupLabel>Neue Aufgaben bekommen</MenuGroupLabel>
-                {assignees.map((a) => (
-                  <MenuItem key={a} onClick={() => setTopicDefaultAssignee(topicId, a)}>
-                    {a}
-                    {current === a && <CheckIcon className="ms-auto" />}
-                  </MenuItem>
-                ))}
-              </MenuGroup>
-              <MenuSeparator />
-              <MenuItem onClick={() => setTopicDefaultAssignee(topicId, null)}>
-                Keinen
-                {!current && <CheckIcon className="ms-auto" />}
-              </MenuItem>
-            </MenuSubPopup>
-          </MenuSub>
-          <MenuSeparator />
-          <MenuItem onClick={() => archiveTopic(topicId)}>
-            <ArchiveIcon />
-            {hasOpen ? "Gedanken & Erledigtes archivieren" : "Ordner archivieren"}
-          </MenuItem>
-          <MenuItem variant="destructive" onClick={() => trashTopic(topicId)}>
-            <Trash2Icon />
-            In den Papierkorb
-          </MenuItem>
-        </MenuPopup>
-      </Menu>
-      <Popover open={moveOpen} onOpenChange={setMoveOpen}>
-        <PopoverTrigger render={<span className="pointer-events-none -ms-8 size-0" />} />
-        <PopoverPopup align="end" className="w-72 p-0">
-          <TopicPickerList
-            allowRoot
-            exclude={topicId}
-            onPick={(id) => {
-              moveTopic(topicId, id);
-              setMoveOpen(false);
-            }}
-          />
-        </PopoverPopup>
-      </Popover>
-    </>
   );
 }
 
@@ -533,20 +501,21 @@ function SummaryBlock({ sumKey, base }: { sumKey: string; base: Entry[] }) {
   const open = useStore((s) => !!s.ui.groupOpen[`sum:${sumKey}`]);
   const aiOn = useStore((s) => !!s.settings?.providers[s.settings.activeProvider]?.enabled);
   const [busy, setBusy] = useState(false);
+  const ctx = useContextMenu();
   if (!summary) return null;
   const blocks = summary.text.split(/\n(?=Kern|Wichtigste Gedanken|Offen & nächste Schritte)/);
   return (
     <div className="p-1.5">
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1" onContextMenu={ctx.onContextMenu}>
         <button className={cn(DETAILS_ROW, "flex-1")} onClick={() => setUi((ui) => ({ groupOpen: { ...ui.groupOpen, [`sum:${sumKey}`]: !open } }))}>
           <FileTextIcon className={DETAILS_ICON} />
           <span className="min-w-0 flex-1 truncate">Zusammenfassung</span>
           <span className="text-xs font-normal text-muted-foreground">{formatDateTime(summary.at)}</span>
           <ChevronDownIcon className={cn(DETAILS_ICON, "transition-transform", !open && "-rotate-90")} />
         </button>
-        <Menu>
+        <Menu {...ctx.menu}>
           <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label="Zusammenfassung" />}>{busy ? <Spinner className="size-3" /> : <MoreHorizontalIcon />}</MenuTrigger>
-          <MenuPopup align="end">
+          <MenuPopup align="end" {...ctx.popup}>
             {aiOn && (
               <MenuItem
                 disabled={busy}
@@ -847,8 +816,18 @@ function Toolbar({ base }: { base: Entry[] }) {
     }
   }
 
+  // Folder section headers stick right below this toolbar, whose height varies (filter rows).
+  const barRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => document.documentElement.style.setProperty("--entries-toolbar-h", `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   return (
-    <div className="@container/toolbar sticky top-0 z-20 -mx-1 flex flex-col gap-2 bg-background/90 px-1 py-1.5 backdrop-blur-sm">
+    <div ref={barRef} className="@container/toolbar sticky top-0 z-20 -mx-1 flex flex-col gap-2 bg-background/90 px-1 py-1.5 backdrop-blur-sm">
       {/* One row at every width: labels give way to icons instead of wrapping. */}
       <div className="flex min-w-0 items-center gap-1.5">
         <h2 className="shrink-0 text-base font-semibold text-foreground">Einträge</h2>
@@ -1025,10 +1004,15 @@ function descendants(d: Derived, id: string): string[] {
   return out;
 }
 
-/** Renders a folder's direct entries followed by its subfolders as collapsible rows (drilldown). */
-function FolderLevel({ topicId, entries, d, filterActive, depth, ui }: { topicId: string | null; entries: Entry[]; d: Derived; filterActive: boolean; depth: number; ui: ReturnType<typeof getState>["ui"] }) {
+/**
+ * Renders a folder's direct entries followed by its subfolders, flat instead of indented:
+ * each subfolder is a full-width sticky section header carrying its path relative to the
+ * page's topic ("Kampagne › Print"); an open folder's content follows as plain siblings.
+ */
+function FolderLevel({ topicId, entries, d, filterActive, depth, ui, rootId = topicId }: { topicId: string | null; entries: Entry[]; d: Derived; filterActive: boolean; depth: number; ui: ReturnType<typeof getState>["ui"]; rootId?: string | null }) {
   const direct = entries.filter((e) => e.topicId === topicId);
   const children = (d.idx.children.get(topicId) ?? []).filter((c) => !d.archivedTopic(c.id));
+  const rootDepth = rootId ? topicPath(d.idx, rootId).length : 0;
   return (
     <>
       {direct.length > 0 && <EntrySection entries={direct} groupTopicId={topicId} />}
@@ -1041,41 +1025,56 @@ function FolderLevel({ topicId, entries, d, filterActive, depth, ui }: { topicId
         const thoughts = sub.filter((e) => e.kind === "gedanke").length;
         const urgent = sub.some((e) => isOpenTask(e) && e.urgent);
         const subfolders = (d.idx.children.get(c.id) ?? []).filter((x) => !d.archivedTopic(x.id)).length;
+        const parents = topicPath(d.idx, c.id).slice(rootDepth, -1);
         return (
-          <div key={c.id}>
-            <div
-              className={cn("group/folder flex h-11 cursor-pointer items-center gap-2.5 px-3 hover:bg-accent/40 sm:px-4", open && "bg-muted/60")}
-              
+          <Fragment key={c.id}>
+            <FolderDrop
+              topicId={c.id}
+              className={cn(
+                "group/folder sticky top-(--entries-toolbar-h,0px) z-10 flex h-10 cursor-pointer items-center gap-2.5 bg-background px-3 first:rounded-t-xl last:rounded-b-xl sm:px-4",
+                "bg-[linear-gradient(var(--color-muted),var(--color-muted))] hover:bg-[linear-gradient(var(--color-accent),var(--color-accent))]",
+              )}
               onClick={() => setUi((u) => ({ groupOpen: { ...u.groupOpen, [c.id]: !open } }))}
             >
               <ChevronDownIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", !open && "-rotate-90")} />
               <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  select({ type: "topic", id: c.id });
-                }}
-                className="min-w-0 cursor-pointer truncate text-sm font-medium text-foreground hover:underline hover:underline-offset-4"
-              >
-                {c.name}
-              </button>
-              <PriorityIcon priority={4} />
-              {subfolders > 0 && (
-                <span className="shrink-0 rounded-sm bg-muted px-1.5 text-2xs leading-5 text-muted-foreground">
-                  {subfolders} {subfolders === 1 ? "Unterordner" : "Unterordner"}
+              <span className="flex min-w-0 items-center gap-1.5 text-sm">
+                {parents.map((t) => (
+                  <Fragment key={t.id}>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        select({ type: "topic", id: t.id });
+                      }}
+                      className="min-w-0 shrink cursor-pointer truncate text-muted-foreground hover:text-foreground"
+                    >
+                      {t.name}
+                    </button>
+                    <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground/60" />
+                  </Fragment>
+                ))}
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    select({ type: "topic", id: c.id });
+                  }}
+                  className="min-w-0 shrink-0 cursor-pointer truncate font-medium text-foreground hover:underline hover:underline-offset-4"
+                >
+                  {c.name}
+                </button>
+              </span>
+              {urgent && <PriorityIcon priority={4} />}
+              {!open && subfolders > 0 && (
+                <span className="shrink-0 rounded-sm bg-background/70 px-1.5 text-2xs leading-5 text-muted-foreground">
+                  {subfolders} Unterordner
                 </span>
               )}
               <span className="ms-auto shrink-0 text-xs text-muted-foreground tabular-nums">
                 {[openTasks ? `${openTasks} offen` : "", thoughts ? `${thoughts} ${thoughts === 1 ? "Gedanke" : "Gedanken"}` : ""].filter(Boolean).join(", ") || "leer"}
               </span>
-            </div>
-            {open && (
-              <div className="relative border-t border-border/50 ps-5 *:not-first:border-t *:not-first:border-border/50">
-                <span aria-hidden className="absolute inset-y-0 w-px bg-border/70" style={{ left: "1.45rem" }} />
-                <FolderLevel topicId={c.id} entries={entries} d={d} filterActive={filterActive} depth={depth + 1} ui={ui} />
-              </div>
-            )}
-          </div>
+            </FolderDrop>
+            {open && <FolderLevel topicId={c.id} entries={entries} d={d} filterActive={filterActive} depth={depth + 1} ui={ui} rootId={rootId} />}
+          </Fragment>
         );
       })}
     </>

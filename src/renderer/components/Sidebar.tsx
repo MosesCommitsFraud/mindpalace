@@ -16,6 +16,8 @@ import {
   SquarePenIcon,
   Trash2Icon,
   ChevronLeftIcon,
+  CornerDownRightIcon,
+  ExternalLinkIcon,
   FlameIcon,
   PencilIcon,
   Redo2Icon,
@@ -34,6 +36,7 @@ import {
   moveTopic,
   notifySimilar,
   removeAssignee,
+  setPriority,
   toggleDone,
   toggleSubtask,
   trashEntry,
@@ -49,7 +52,9 @@ import { Input } from "./db/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "./db/popover";
 import { AssigneePill } from "./EntryRow";
 import { AssigneeEditor } from "./Assignee";
-import { PriorityIcon } from "./PriorityIcon";
+import { PriorityIcon, PriorityOptions, priorityLabel } from "./PriorityIcon";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger, useContextMenu } from "./db/menu";
+import { TopicMenu } from "./TopicMenu";
 import { AppLogo } from "./Logo";
 import { openTopicSettings } from "./TopicSettingsDialog";
 import { TopicIcon } from "./TopicIcon";
@@ -127,9 +132,9 @@ export function Sidebar() {
       style={{ width }}
     >
       {/* Title row: brand, like DevBench's sidebar chrome. */}
-      <div className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 px-4">
-        <AppLogo size={18} />
-        <span className="inline-flex min-w-0 items-center gap-1 text-sm font-medium tracking-tight">Mindpalace</span>
+      <div className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2.5 px-4">
+        <AppLogo size={19} />
+        <span className="inline-flex min-w-0 items-center font-brand text-[16px] leading-none font-semibold tracking-[-0.03em] [font-stretch:87%]">mindpalace</span>
       </div>
 
       <div className="flex shrink-0 flex-col gap-0.5 px-2 pb-2">
@@ -337,6 +342,7 @@ function TopicNode({ topic, depth }: { topic: Topic; depth: number }) {
   const selected = sameSel(sel, { type: "topic", id: topic.id });
   const drop = useDrop((kind, id) => (kind === "topic" ? moveTopic(id, topic.id) : moveEntry(id, topic.id)));
   const setOpen = (v: boolean) => setUi((ui) => ({ treeOpen: { ...ui.treeOpen, [topic.id]: v } }));
+  const ctx = useContextMenu();
 
   return (
     <div className="relative">
@@ -350,6 +356,7 @@ function TopicNode({ topic, depth }: { topic: Topic; depth: number }) {
         }}
         onClick={() => select({ type: "topic", id: topic.id })}
         onKeyDown={(e) => e.key === "Enter" && select({ type: "topic", id: topic.id })}
+        onContextMenu={ctx.onContextMenu}
         className={cn(
           ROW,
           depth === 0 ? "font-medium text-sidebar-foreground/90" : "text-sidebar-foreground/80",
@@ -399,6 +406,10 @@ function TopicNode({ topic, depth }: { topic: Topic; depth: number }) {
           <ChevronDownIcon className={cn("size-3 transition-transform", !open && "-rotate-90")} />
         </button>
       </div>
+      {/* Right-click menu; outside the row so its clicks don't select the topic. The anchor for "Liegt in …" sits at the row's end. */}
+      <span className="absolute top-4 right-2">
+        <TopicMenu topicId={topic.id} ctx={ctx} trigger={false} />
+      </span>
       {adding && (
         <InlineInput
           depth={depth + 1}
@@ -443,6 +454,11 @@ function TaskNode({ entry, depth }: { entry: Entry; depth: number }) {
   const [adding, setAdding] = useState(false);
   const setOpen = (v: boolean) => setUi((ui) => ({ treeOpen: { ...ui.treeOpen, [`e:${entry.id}`]: v } }));
   const pad = (n: number) => ({ paddingInlineStart: `calc(var(--sidebar-row-content-inset) + ${n * 14}px)` });
+  const ctx = useContextMenu();
+  const openEntry = () => {
+    if (entry.topicId) select({ type: "topic", id: entry.topicId });
+    setView((v) => ({ focusEntry: entry.id, expanded: { ...v.expanded, [entry.id]: true } }));
+  };
   return (
     <div>
       <div
@@ -453,10 +469,8 @@ function TaskNode({ entry, depth }: { entry: Entry; depth: number }) {
           e.dataTransfer.setData(ME, entry.id);
           e.dataTransfer.effectAllowed = "move";
         }}
-        onClick={() => {
-          if (entry.topicId) select({ type: "topic", id: entry.topicId });
-          setView((v) => ({ focusEntry: entry.id, expanded: { ...v.expanded, [entry.id]: true } }));
-        }}
+        onClick={openEntry}
+        onContextMenu={ctx.onContextMenu}
         className={cn(ROW, "h-7 text-[13px] text-sidebar-muted-foreground")}
         style={pad(depth)}
       >
@@ -492,6 +506,37 @@ function TaskNode({ entry, depth }: { entry: Entry; depth: number }) {
           <ChevronDownIcon className={cn("size-3 transition-transform", !open && "-rotate-90")} />
         </button>
       </div>
+      <Menu {...ctx.menu}>
+        <MenuPopup className="min-w-52" {...ctx.popup}>
+          <MenuItem onClick={openEntry}>
+            <ExternalLinkIcon />
+            Öffnen
+          </MenuItem>
+          <MenuItem onClick={() => toggleDone(entry.id)}>
+            <CheckIcon />
+            Erledigt
+          </MenuItem>
+          <MenuItem onClick={() => (setAdding(true), setOpen(true))}>
+            <CornerDownRightIcon />
+            Unteraufgabe
+          </MenuItem>
+          <MenuSub>
+            <MenuSubTrigger>
+              <PriorityIcon priority={entry.priority} />
+              Priorität
+              <span className="ms-auto ps-3 text-xs text-muted-foreground">{priorityLabel(entry.priority)}</span>
+            </MenuSubTrigger>
+            <MenuSubPopup>
+              <PriorityOptions value={entry.priority} onPick={(p) => setPriority(entry.id, p)} Item={MenuItem} />
+            </MenuSubPopup>
+          </MenuSub>
+          <MenuSeparator />
+          <MenuItem variant="destructive" onClick={() => trashEntry(entry.id)}>
+            <Trash2Icon />
+            In den Papierkorb
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
       {open &&
         entry.subtasks.map((s) => (
           <div key={s.id} className={cn(ROW, "h-6 cursor-default text-xs text-sidebar-muted-foreground/80")} style={pad(depth + 1)}>
@@ -696,6 +741,7 @@ function AssigneeDropdown() {
                   tabIndex={0}
                   onClick={() => pick(a)}
                   onKeyDown={(e) => e.key === "Enter" && pick(a)}
+                  onContextMenu={(e) => (e.preventDefault(), e.stopPropagation(), setEditing(a))}
                   className="group/assignee flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm text-foreground outline-none hover:bg-accent focus-visible:bg-accent"
                 >
                   <AssigneePill code={a} className="min-w-9 justify-center" />

@@ -1,6 +1,7 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { CheckIcon, ChevronRightIcon, SearchIcon } from "lucide-react";
 import type * as React from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { cn } from "../../lib/cn";
 import { buttonVariants } from "./button";
@@ -424,3 +425,44 @@ export {
   MenuSubPopup,
   MenuSubPopup as DropdownMenuSubContent,
 };
+
+/**
+ * Right-click for a menu that also has a "…" trigger: spread `menu` on <Menu>, `popup` on <MenuPopup> (after its own
+ * align/side) and `onContextMenu` on the element that should react. A right-click opens the menu at the pointer; the
+ * trigger keeps opening it under the button. Text fields keep their own context menu (copy and paste).
+ */
+/** Right-click opens the "…" menu at the pointer. Off: a right-click does nothing (the app blocks the browser menu). */
+const RIGHT_CLICK_MENUS = false;
+
+export function useContextMenu() {
+  const [open, setOpen] = useState(false);
+  const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
+  const onContextMenu = useCallback((e: React.MouseEvent) => {
+    // Right-click menus are switched off (user decision 2026-12-07): the "…" button is the only way in.
+    if (!RIGHT_CLICK_MENUS) return;
+    // React also bubbles events from portaled popups (this menu, pickers) up the tree: only the element's own DOM counts.
+    if (!e.currentTarget.contains(e.target as Node)) return;
+    if ((e.target as HTMLElement).closest("input, textarea, [contenteditable=true]")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setPoint({ x: e.clientX, y: e.clientY });
+    setOpen(true);
+  }, []);
+  const onOpenChange = useCallback((o: boolean) => {
+    // Opened by the trigger: anchor to the button again. The point stays while closing so the exit animation stays put.
+    if (o) setPoint(null);
+    setOpen(o);
+  }, []);
+  const anchor = useMemo(
+    () => (point ? { getBoundingClientRect: () => DOMRect.fromRect({ x: point.x, y: point.y, width: 0, height: 0 }) } : undefined),
+    [point],
+  );
+  return {
+    open,
+    setOpen,
+    onContextMenu,
+    menu: { open, onOpenChange },
+    popup: point ? ({ anchor, side: "bottom", align: "start", sideOffset: 2 } as const) : {},
+  };
+}
+export type ContextMenuState = ReturnType<typeof useContextMenu>;

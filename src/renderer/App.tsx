@@ -16,7 +16,7 @@ import { GROUP } from "./components/styles";
 import { installCli, PROVIDER_LABEL, providerLabel, refreshStatus, startProviderWatch, useProviders } from "./lib/providers";
 import { boot, getState, hideToast, loadFromDisk, redoLast, undoLast, updateSettings, useStore } from "./lib/store";
 import { DraftInput } from "./components/providers/DraftInput";
-import { openNewNote, setView, useNarrow, useView } from "./lib/view";
+import { goBack, goForward, openNewNote, setView, toggleSidebar, useNarrow, useView } from "./lib/view";
 import { startQuickCaptureListener } from "./lib/quickCapture";
 import { importFromClipboard, importFromDrop, isImportDrag } from "./lib/importer";
 import { CustomReminderDialogHost, useReminderSync } from "./components/Reminders";
@@ -79,6 +79,7 @@ export function App() {
 function ResponsiveSidebar() {
   const narrow = useNarrow();
   const open = useView((v) => v.sidebarOpen);
+  const collapsed = useView((v) => v.sidebarCollapsed);
   useEffect(() => {
     if (!narrow && open) setView({ sidebarOpen: false });
   }, [narrow, open]);
@@ -88,7 +89,7 @@ function ResponsiveSidebar() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
-  if (!narrow) return <Sidebar />;
+  if (!narrow) return collapsed ? null : <Sidebar />;
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-40 flex">
@@ -121,7 +122,14 @@ function useGlobalKeys() {
       if (isTyping(e) || document.querySelector('[role="dialog"]')) return;
       const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
       const k = e.key.toLowerCase();
-      if (mod && e.shiftKey && k === "v") {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        e.preventDefault();
+        if (e.key === "ArrowLeft") goBack();
+        else goForward();
+      } else if (mod && !e.shiftKey && k === "b") {
+        e.preventDefault();
+        toggleSidebar();
+      } else if (mod && e.shiftKey && k === "v") {
         e.preventDefault();
         void importFromClipboard();
       } else if (mod && !e.shiftKey && k === "z") {
@@ -135,8 +143,26 @@ function useGlobalKeys() {
         openCapture();
       }
     };
+    // Mouse side buttons step back / forward like in a browser.
+    const onMouse = (e: MouseEvent) => {
+      if (e.button !== 3 && e.button !== 4) return;
+      e.preventDefault();
+      if (e.button === 3) goBack();
+      else goForward();
+    };
+    // No browser context menu in the app (text fields keep theirs for copy and paste).
+    const onContext = (e: MouseEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (!t?.closest("input, textarea, [contenteditable=true]")) e.preventDefault();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("mouseup", onMouse);
+    window.addEventListener("contextmenu", onContext);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mouseup", onMouse);
+      window.removeEventListener("contextmenu", onContext);
+    };
   }, []);
 }
 
@@ -253,7 +279,7 @@ function Onboarding() {
       <div className="drag-region h-(--workspace-topbar-height) shrink-0" />
       <div className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center gap-6 px-6 pb-16">
         <div className="flex flex-col items-start gap-3">
-          <AppLogo size={40} />
+          <AppLogo size={32} />
           <h1 className="text-2xl font-semibold tracking-tight">Willkommen bei Mindpalace</h1>
           <p className="text-sm text-muted-foreground">Gedanken und Aufgaben schnell erfassen. Die KI formuliert sie aus und sortiert sie in deine Themen. Alles bleibt lokal auf deinem Rechner.</p>
         </div>

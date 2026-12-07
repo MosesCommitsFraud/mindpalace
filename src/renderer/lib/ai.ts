@@ -258,7 +258,7 @@ export interface ChatTurn {
 }
 
 /** Prompt for a question over the Gedankenpalast; `context` comes from search.buildChatContext. */
-export function buildChatPrompt(opts: { question: string; context: string; history: ChatTurn[] }): string {
+export function buildChatPrompt(opts: { question: string; context: string; history: ChatTurn[]; attached?: boolean }): string {
   const hist = opts.history
     .slice(-6)
     .map((t) => `${t.role === "user" ? "Frage" : "Antwort"}: ${t.text.length > 1500 ? t.text.slice(0, 1500) + " …" : t.text}`)
@@ -273,7 +273,7 @@ Regeln:
 - Datumsangaben relativ zu heute einordnen (z. B. „morgen“, „seit 2 Tagen überfällig“). „Bis Freitag“ = bis zum nächsten Freitag.
 - Steht etwas nicht im Material, sag das offen. Erfinde keine Einträge, Namen, Termine oder Zahlen.
 - Bearbeiter sind Kürzel wie „MF“; nenne sie so.
-${hist ? `\nBisheriger Verlauf:\n${hist}\n` : ""}
+${opts.attached ? "- Der Nutzer hat Einträge in den Chat gezogen (Abschnitt „Vom Nutzer angehängte Einträge“). „Das“, „dieser Eintrag“, „die Aufgabe“ usw. meinen diese Einträge. Soll etwas umformuliert, ergänzt oder aufgeteilt werden, gib den fertigen Vorschlag direkt aus.\n" : ""}${hist ? `\nBisheriger Verlauf:\n${hist}\n` : ""}
 Material:
 """
 ${opts.context}

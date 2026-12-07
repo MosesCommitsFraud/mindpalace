@@ -125,6 +125,8 @@ export interface ChatMessage {
   error?: boolean;
   /** User: the archive was included in the retrieval. */
   includeArchive?: boolean;
+  /** User: entries dragged into the chat as context for this question. */
+  attachments?: string[];
   /** Assistant: who answered and how long it took. */
   provider?: ProviderId;
   model?: string | null;

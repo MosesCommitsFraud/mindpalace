@@ -8,7 +8,7 @@ import { copyTasks, openTasksOf, peopleCodes, type PersonBlock } from "../lib/ex
 import { showToast, useStore } from "../lib/store";
 import { select } from "../lib/view";
 import { Button } from "./db/button";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./db/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger, useContextMenu } from "./db/menu";
 import { EntryRow } from "./EntryRow";
 import { Hint } from "./Hint";
 import { GROUP } from "./styles";
@@ -111,11 +111,12 @@ export function PeopleView() {
 function PersonCard({ block, managed, defaultOpen = true }: { block: PersonBlock; managed: boolean; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
   const [editOpen, setEditOpen] = useState(false);
+  const ctx = useContextMenu();
   const { code, tasks } = block;
   const urgent = tasks.filter((e) => e.urgent).length;
   return (
     <section className="flex min-w-0 flex-col gap-1.5">
-      <div className="flex h-8 items-center gap-2 px-1">
+      <div className="flex h-8 items-center gap-2 px-1" onContextMenu={code ? ctx.onContextMenu : undefined}>
         <button className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm text-sm font-semibold text-foreground outline-none" onClick={() => setOpen(!open)}>
           <ChevronDownIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", !open && "-rotate-90")} />
           {code && <AssigneeAvatar code={code} />}
@@ -128,11 +129,11 @@ function PersonCard({ block, managed, defaultOpen = true }: { block: PersonBlock
         <div className="ms-auto flex items-center gap-1">
           <CopyTasksButton blocks={[block]} />
           {code && (
-            <Menu>
+            <Menu {...ctx.menu}>
               <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label={`${code} – mehr`} />}>
                 <MoreHorizontalIcon />
               </MenuTrigger>
-              <MenuPopup align="end" className="min-w-56">
+              <MenuPopup align="end" className="min-w-56" {...ctx.popup}>
                 <MenuItem onClick={() => select({ type: "assignee", code })}>
                   <ListFilterIcon />
                   Alle Aufgaben von {code} öffnen
