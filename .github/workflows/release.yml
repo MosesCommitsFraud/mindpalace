@@ -158,7 +158,24 @@ jobs:
             echo "Created $TAG on $GITHUB_SHA."
           fi
 
-      - name: Build and upload to a draft release
+      # electron-builder uploads its files in parallel; without an existing draft each upload
+      # would create its own draft. Creating the draft first makes every file land in it.
+      - name: Create the draft release
+        if: needs.meta.outputs.dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PRERELEASE: ${{ needs.meta.outputs.prerelease }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "Release $TAG already exists."
+          else
+            flags=(--draft --verify-tag --title "$VERSION" --notes "Mindpalace $VERSION")
+            if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); fi
+            gh release create "$TAG" "${flags[@]}"
+          fi
+
+      - name: Build and upload to the draft release
         if: needs.meta.outputs.dry_run != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
