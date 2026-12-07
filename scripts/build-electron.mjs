@@ -2,7 +2,7 @@
 //   electron/main.ts    -> dist-electron/main.cjs
 //   electron/preload.ts -> dist-electron/preload.cjs
 import { build } from "esbuild";
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -27,7 +27,29 @@ export async function buildElectron({ minify = false } = {}) {
   ]);
   // window icon, loaded from next to main.cjs (build/ is not packaged)
   const icon = path.join(root, "build/icon.png");
-  if (existsSync(icon)) copyFileSync(icon, path.join(outdir, "icon.png"));
+  if (existsSync(icon)) {
+    copyFileSync(icon, path.join(outdir, "icon.png"));
+    writeFileSync(path.join(outdir, "icon.ico"), pngToIco(readFileSync(icon)));
+  }
+}
+
+/** A Windows .ico holding the PNG as is (Vista+ reads PNG entries); the dev taskbar icon needs an .ico. */
+function pngToIco(png) {
+  const width = png.readUInt32BE(16);
+  const height = png.readUInt32BE(20);
+  const header = Buffer.alloc(6 + 16);
+  header.writeUInt16LE(0, 0); // reserved
+  header.writeUInt16LE(1, 2); // type: icon
+  header.writeUInt16LE(1, 4); // one image
+  header.writeUInt8(width >= 256 ? 0 : width, 6); // 0 = 256
+  header.writeUInt8(height >= 256 ? 0 : height, 7);
+  header.writeUInt8(0, 8); // no palette
+  header.writeUInt8(0, 9);
+  header.writeUInt16LE(1, 10); // planes
+  header.writeUInt16LE(32, 12); // bits per pixel
+  header.writeUInt32LE(png.length, 14);
+  header.writeUInt32LE(header.length, 18); // data offset
+  return Buffer.concat([header, png]);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

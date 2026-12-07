@@ -26,10 +26,20 @@ const DEV_URL = process.env.MINDPALACE_DEV_URL || "";
 const isDev = !app.isPackaged || !!DEV_URL;
 const BG = "#fcfcfc";
 
-// The installed app's Start-menu shortcut carries "app.mindpalace.desktop". Windows groups a window
-// with that id under the shortcut, so a dev run (electron.exe) would get Electron's icon in the
-// taskbar. Dev gets its own id; the window icon then comes from BrowserWindow.icon.
-app.setAppUserModelId(app.isPackaged ? "app.mindpalace.desktop" : "app.mindpalace.desktop.dev");
+// The installed app's Start-menu shortcut carries "app.mindpalace.desktop". A dev run is electron.exe,
+// so it gets its own id, and every window names its taskbar icon explicitly (setTaskbarIcon below):
+// without a shortcut for the id, Windows would otherwise fall back to electron.exe's icon.
+const APP_ID = app.isPackaged ? "app.mindpalace.desktop" : "app.mindpalace.desktop.dev";
+app.setAppUserModelId(APP_ID);
+
+/** Windows: ties the taskbar button (and its thumbnail) to the Mindpalace icon, also for electron.exe in dev. */
+function setTaskbarIcon(win: BrowserWindow): void {
+  if (process.platform !== "win32") return;
+  // Packaged: the exe carries the icon. Dev: build-electron.mjs writes icon.ico next to main.cjs.
+  const ico = app.isPackaged ? process.execPath : path.join(__dirname, "icon.ico");
+  if (!existsSync(ico)) return;
+  win.setAppDetails({ appId: APP_ID, appIconPath: ico, appIconIndex: 0, relaunchDisplayName: "Mindpalace" });
+}
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -147,6 +157,7 @@ function createWindow(): BrowserWindow {
       autoplayPolicy: "no-user-gesture-required",
     },
   });
+  setTaskbarIcon(win);
   if (state.maximized) win.maximize();
   win.once("ready-to-show", () => win.show());
 
