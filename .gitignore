@@ -3,3 +3,6 @@ dist/
 dist-electron/
 release/
 *.log
+
+# Agent-Worktrees paralleler Sessions
+.claude/worktrees/

@@ -11,7 +11,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
 const DEV_URL = "http://localhost:5173";
 
-const vite = spawn(process.execPath, [require.resolve("vite/bin/vite.js")], { cwd: root, stdio: "inherit" });
+// vite/bin/vite.js is not in Vite's "exports", so resolve it through package.json.
+const viteBin = path.join(path.dirname(require.resolve("vite/package.json")), "bin", "vite.js");
+const vite = spawn(process.execPath, [viteBin], { cwd: root, stdio: "inherit" });
 
 async function waitForServer(url, timeoutMs = 60_000) {
   const until = Date.now() + timeoutMs;
