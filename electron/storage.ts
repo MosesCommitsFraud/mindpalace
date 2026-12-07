@@ -222,9 +222,9 @@ export async function importJson(): Promise<string | null> {
   const win = parentWindow();
   const opts: Electron.OpenDialogOptions = {
     title: "Sicherung importieren",
-    defaultPath: app.getPath("documents"),
+    defaultPath: app.getPath("downloads"),
     properties: ["openFile"],
-    filters: [{ name: "JSON", extensions: ["json"] }],
+    filters: [{ name: "Sicherung (ZIP oder JSON)", extensions: ["zip", "json"] }],
   };
   const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
   if (r.canceled || !r.filePaths[0]) return null;

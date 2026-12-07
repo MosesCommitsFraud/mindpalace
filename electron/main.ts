@@ -536,6 +536,25 @@ function registerIpc(): void {
   ipcMain.on("window:openExternal", (_e, url: string) => {
     if (typeof url === "string" && isHttpUrl(url)) void shell.openExternal(url);
   });
+
+  // Reminders (schedule pushed by the renderer) and import (Outlook / Teams / clipboard).
+  ipcMain.on("reminders:setSchedule", (_e, items: unknown) => setReminderSchedule(items));
+  ipcMain.handle("reminders:test", () => testNotification());
+  ipcMain.handle("importer:parseFile", (_e, name: string, bytes: Uint8Array) => parseImportFile(String(name ?? ""), bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes ?? [])));
+  ipcMain.handle("importer:parseText", (_e, text: string, html?: string) => parseTextImport(String(text ?? ""), typeof html === "string" ? html : undefined));
+  ipcMain.handle("importer:fromClipboard", async () => {
+    const text = await clipboard.readText().catch(() => "");
+    let html: string | undefined;
+    try {
+      // Electron 44: async clipboard; HTML only to recognize Teams copies (and as text fallback).
+      const items = await clipboard.read();
+      const item = items.find((i) => i.types.includes("text/html"));
+      if (item) html = await ((await item.getType("text/html")) as Blob).text();
+    } catch {
+      /* no HTML on the clipboard */
+    }
+    return parseTextImport(text, html);
+  });
 }
 
 /* ------------------------------------------------------------------ */

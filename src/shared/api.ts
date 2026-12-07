@@ -335,6 +335,41 @@ export type UpdateState =
   | { status: "error"; message: string };
 
 /* ------------------------------------------------------------------ */
+/* Reminders & import                                                  */
+/* ------------------------------------------------------------------ */
+
+/** One scheduled reminder, pushed by the renderer whenever data changes. */
+export interface ReminderItem {
+  entryId: string;
+  topicId: string | null;
+  /** ms epoch */
+  at: number;
+  title: string;
+  /** Topic path + due, e.g. "Vertrieb · fällig Mo., 8. Dez." */
+  body: string;
+}
+
+/** Sent from main when the user interacts with a reminder notification. */
+export type ReminderAction =
+  | { type: "open"; entryId: string; topicId: string | null }
+  | { type: "done"; entryId: string; topicId: string | null }
+  | { type: "snooze"; entryId: string; topicId: string | null; until: number };
+
+/** A mail / chat message / text extracted from a drop or the clipboard. */
+export interface ImportedMessage {
+  source: ImportSource;
+  subject: string;
+  from: string;
+  /** ISO timestamp, null = unknown */
+  date: string | null;
+  /** Plain text body (already trimmed to a sensible length). */
+  body: string;
+  fileName?: string;
+}
+
+export type ImportResult = { ok: true; message: ImportedMessage } | { ok: false; error: string; fallback: ImportedMessage };
+
+/* ------------------------------------------------------------------ */
 /* Bridge                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -441,10 +476,38 @@ export interface MindpalaceApi {
   window: {
     /** Taskbar overlay with the number of open tasks (0 = none). */
     setBadge(count: number, dataUrl: string | null): void;
-    /** Fired when the global hotkey brings the window to front. */
+    /** Fired when the main window should focus its composer (legacy; the global hotkey now opens the quick-capture window). */
     onQuickCapture(cb: () => void): () => void;
     openExternal(url: string): void;
+    /** process.platform of the app ("win32", "darwin", "linux"). */
+    platform: string;
+    /** Caption buttons of the frameless window (Windows/Linux). */
+    control(action: "minimize" | "toggle-maximize" | "close"): Promise<void>;
+    getState(): Promise<WindowState>;
+    onState(cb: (s: WindowState) => void): () => void;
   };
+
+  reminders: {
+    /** Replaces the main process' reminder list (call on every data change). */
+    setSchedule(items: ReminderItem[]): void;
+    /** Shows a test notification; false when the system does not support notifications. */
+    test(): Promise<boolean>;
+    onAction(cb: (a: ReminderAction) => void): () => void;
+  };
+
+  importer: {
+    /** Parses a dropped .eml / .msg (bytes read in the renderer, so Outlook's virtual files work too). */
+    parseFile(name: string, bytes: Uint8Array): Promise<ImportResult>;
+    /** Dropped / pasted text (+ optional HTML) -> message (detects Teams / Outlook headers / URLs). */
+    parseText(text: string, html?: string): Promise<ImportedMessage | null>;
+    /** Reads the system clipboard (text + HTML); null when empty. */
+    fromClipboard(): Promise<ImportedMessage | null>;
+  };
+}
+
+export interface WindowState {
+  maximized: boolean;
+  fullscreen: boolean;
 }
 
 declare global {
