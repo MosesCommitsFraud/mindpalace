@@ -39,6 +39,12 @@ pub struct Workspace {
     pub expanded: std::collections::HashSet<String>,
     /// The row under the pointer ("entry:<id>", "topic:<id>"): shows its hover actions.
     pub hovered: Option<String>,
+    /// Person cards on the Bearbeiter page that were folded / unfolded by the user (this session).
+    pub people_toggled: std::collections::HashSet<String>,
+    /// Width of the main area (window minus sidebar), for the Electron app's container-query breakpoints.
+    pub main_width: f32,
+    /// Width of the entry rows being rendered (their `@container/entry` breakpoints).
+    pub row_width: std::cell::Cell<f32>,
     _subs: Vec<Subscription>,
 }
 
@@ -72,6 +78,9 @@ impl Workspace {
             assignee_filter: None,
             expanded: Default::default(),
             hovered: None,
+            people_toggled: Default::default(),
+            main_width: 919.,
+            row_width: std::cell::Cell::new(800.),
             _subs: vec![sub],
         };
         this.apply_debug_view();
@@ -83,11 +92,18 @@ impl Workspace {
     fn apply_debug_view(&mut self) {
         let Ok(spec) = std::env::var("MINDPALACE_DEBUG_VIEW") else { return };
         let mut parts = spec.split('|');
-        if let Some(name) = parts.next().filter(|n| !n.is_empty())
-            && let Some(t) = self.data.topics.iter().find(|t| t.name == name)
-        {
-            self.selection = Selection::Topic(t.id.clone());
-            self.ui.tree_open.insert(t.id.clone());
+        match parts.next().unwrap_or("") {
+            "" => {}
+            "@people" => self.selection = Selection::People,
+            "@trash" => self.selection = Selection::Trash,
+            "@unsorted" => self.selection = Selection::Unsorted,
+            "@archive" => self.selection = Selection::Archive(None),
+            name => {
+                if let Some(t) = self.data.topics.iter().find(|t| t.name == name) {
+                    self.selection = Selection::Topic(t.id.clone());
+                    self.ui.tree_open.insert(t.id.clone());
+                }
+            }
         }
         if let Some(name) = parts.next().filter(|n| !n.is_empty())
             && let Some(t) = self.data.topics.iter().find(|t| t.name == name)
@@ -311,7 +327,7 @@ fn window_controls(maximized: bool, t: &crate::theme::Tokens) -> impl IntoElemen
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.tokens().clone();
-        let _ = window;
+        self.main_width = f32::from(window.viewport_size().width) - self.ui.sidebar_width;
         div()
             .flex()
             .size_full()

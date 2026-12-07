@@ -74,12 +74,24 @@ impl Workspace {
         }
     }
 
-    pub fn render_main(&self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub fn render_main(&self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.tokens().clone();
         let d = Derived::new(&self.data);
         let base = self.base_entries(&d);
         let st = stats(&base);
+        // page content: px-6 on both sides, at most 80rem; rows sit inside a card with a 1px border
+        let content = (self.main_width - 2. * 1.5 * crate::REM).min(80. * crate::REM);
+        self.row_width.set(content - 2.);
         let show_capture = !matches!(self.selection, Selection::Trash | Selection::Archive(_));
+        if matches!(self.selection, Selection::People) {
+            return div()
+                .id("main-scroll")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(div().w_full().px_6().pt_4().pb_16().child(self.render_people(cx)))
+                .into_any_element();
+        }
         div()
             .id("main-scroll")
             .flex_1()
@@ -104,9 +116,11 @@ impl Workspace {
                             .when_some(self.load_error.clone(), |d, e| d.child(div().t_sm().text_color(t.destructive_foreground).child(e)))
                             .when(show_capture, |el| el.child(self.capture(cx)))
                             .when(!matches!(self.selection, Selection::Trash), |el| el.child(self.details_card(st, cx)))
-                            .when(!matches!(self.selection, Selection::Trash), |el| el.child(self.render_entries(&base, &d, cx))),
+                            .when(!matches!(self.selection, Selection::Trash), |el| el.child(self.render_entries(&base, &d, cx)))
+                            .when(matches!(self.selection, Selection::Trash), |el| el.child(self.render_trash(cx))),
                     ),
             )
+            .into_any_element()
     }
 
     fn page_header(&self, _d: &Derived, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -144,6 +158,10 @@ impl Workspace {
                     .justify_end()
                     .gap_1()
                     .when(summarize, |d| d.child(button("summarize", BtnVariant::Outline, BtnSize::Sm, cx).child(provider_icon(&self.settings).size_4()).child(label)))
+                    .when(matches!(self.selection, Selection::Trash) && !self.data.trash.is_empty(), |d| {
+                        let red = t.destructive_foreground;
+                        d.child(button("empty-trash", BtnVariant::Outline, BtnSize::Sm, cx).text_color(red).child("Papierkorb leeren"))
+                    })
                     .when(is_topic, |d| {
                         d.child(button("topic-settings", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("settings-2").size_4()))
                             .child(button("topic-menu", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("ellipsis").size_4()))

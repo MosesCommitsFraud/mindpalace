@@ -72,3 +72,10 @@ mod tests {
         assert!(format_due(&iso(3)).contains(", "));
     }
 }
+
+/// `toLocaleDateString("de-DE", { day: "numeric", month: "short", year: "numeric" })` = "8. Dez. 2026".
+pub fn format_date(ms: i64) -> String {
+    use chrono::TimeZone;
+    let Some(t) = Local.timestamp_millis_opt(ms).single() else { return String::new() };
+    format!("{}. {} {}", t.day(), MONTHS[t.month0() as usize], t.year())
+}

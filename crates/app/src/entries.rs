@@ -701,11 +701,20 @@ impl Workspace {
         }))
     }
 
+    pub fn entry_row_public(&self, e: &Entry, group_topic: Option<&str>, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.entry_row(e, group_topic, cx)
+    }
+
     fn entry_row(&self, e: &Entry, group_topic: Option<&str>, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = cx.tokens().clone();
+        // @container/entry breakpoints: md 28rem, lg 32rem, xl 36rem, 2xl 42rem
+        let w = self.row_width.get() / crate::REM;
+        let (md, lg, xl, xxl) = (w >= 28., w >= 32., w >= 36., w >= 42.);
         let expanded = self.expanded.contains(&e.id);
         let is_task = e.is_task();
-        let rel_path = if e.topic_id.as_deref() != group_topic {
+        let rel_path = if !xl {
+            None
+        } else if e.topic_id.as_deref() != group_topic {
             match &e.topic_id {
                 None => Some("Unsortiert".to_string()),
                 Some(tid) => {
@@ -727,16 +736,20 @@ impl Workspace {
         let hover_key = format!("entry:{}", e.id);
         let hovered = self.is_hovered(&hover_key);
         let mut actions = hover_slot().h_5();
-        if is_task && !e.done && e.assignee.is_none() {
+        // narrow rows keep only "Mehr"
+        if md && is_task && !e.done && e.assignee.is_none() {
             actions = actions.child(act(format!("assign-{}", e.id), "user-round-plus", cx));
         }
-        if is_task && !e.done {
+        if md && is_task && !e.done {
             actions = actions.child(act(format!("addsub-{}", e.id), "corner-down-right", cx));
         }
-        if !is_task {
+        if md && !is_task {
             actions = actions.child(act(format!("pin-{}", e.id), "pin", cx).when(e.pinned, |b| b.text_color(t.primary)));
         }
-        actions = actions.child(act(format!("edit-{}", e.id), "pencil", cx)).child(act(format!("more-{}", e.id), "ellipsis", cx));
+        if md {
+            actions = actions.child(act(format!("edit-{}", e.id), "pencil", cx));
+        }
+        actions = actions.child(act(format!("more-{}", e.id), "ellipsis", cx));
         div()
             .id(SharedString::from(format!("entry-{}", e.id)))
             .on_hover(self.hover_listener(hover_key, cx))
@@ -772,7 +785,7 @@ impl Workspace {
                                         .items_center()
                                         .gap_1()
                                         .child(priority_icon(e.priority, 14.875, cx))
-                                        .when(e.priority == 4, |d| d.child(div().t_xs().medium().text_color(t.destructive).child("Dringend"))),
+                                        .when(e.priority == 4 && xxl, |d| d.child(div().t_xs().medium().text_color(t.destructive).child("Dringend"))),
                                 )
                             })
                             .child(
@@ -820,7 +833,7 @@ impl Workspace {
                                                 .child(div().truncate().child(p)),
                                         )
                                     })
-                                    .when(!e.subtasks.is_empty(), |d| d.child(div().flex().h_5().items_center().px_1().rounded_sm().child(progress_count(sub_done, e.subtasks.len(), rems(3.), &t))))
+                                    .when(!e.subtasks.is_empty(), |d| d.child(div().flex().h_5().items_center().px_1().rounded_sm().child(progress_count(sub_done, e.subtasks.len(), if lg { rems(3.) } else { rems(1.75) }, &t))))
                                     .when_some(e.due.clone().filter(|_| !e.done), |d, due| {
                                         d.child(
                                             div()

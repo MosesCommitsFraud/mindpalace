@@ -3,6 +3,7 @@
 mod assets;
 mod entries;
 mod main_view;
+mod people;
 mod sidebar;
 mod state;
 mod theme;
