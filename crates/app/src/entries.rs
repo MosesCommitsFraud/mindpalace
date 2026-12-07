@@ -200,7 +200,10 @@ impl Workspace {
         let segment = |id: &'static str, label: &'static str, f: Filter, cx: &mut Context<Self>| {
             let tk = cx.tokens().clone();
             let on = self.filter == f;
-            let hover_bg = a(tk.background, 0.55);
+            // segmented toggle: pressed = background (dark: input/72), hover = background/55 (dark: input/32)
+            let group_bg = over(a(tk.input, 0.4), tk.background);
+            let hover_bg = if tk.dark { over(a(tk.input, 0.32), group_bg) } else { over(a(tk.background, 0.55), group_bg) };
+            let on_bg = if tk.dark { over(a(tk.input, 0.72), group_bg) } else { tk.background };
             let fg = tk.foreground;
             div()
                 .id(id)
@@ -217,7 +220,7 @@ impl Workspace {
                 .medium()
                 .map(|d| {
                     if on {
-                        d.bg(tk.background).text_color(tk.foreground).shadow(vec![BoxShadow {
+                        d.bg(on_bg).text_color(tk.foreground).shadow(vec![BoxShadow {
                             color: hsla(0., 0., 0., 0.1),
                             offset: point(px(0.), px(1.)),
                             blur_radius: px(2.),
@@ -631,7 +634,7 @@ impl Workspace {
                             .items_center()
                             .gap_1p5()
                             .rounded_md()
-                            .bg(over(a(t.muted, 0.6), t.background))
+                            .bg(over(a(t.muted, 0.6), over(a(t.card, 0.4), t.background)))
                             .px_2()
                             .py_0p5()
                             .t_xs()

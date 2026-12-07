@@ -57,7 +57,7 @@ impl Workspace {
             }
         });
         let dark = cx.tokens().dark;
-        Self {
+        let mut this = Self {
             settings,
             data,
             load_error,
@@ -70,6 +70,31 @@ impl Workspace {
             assignee_filter: None,
             expanded: Default::default(),
             _subs: vec![sub],
+        };
+        this.apply_debug_view();
+        this
+    }
+
+    /// MINDPALACE_DEBUG_VIEW="LITEF|Produkte|Spesen erstellen": open a topic, expand a folder section and an
+    /// entry by name. Used to compare screenshots with the Electron app.
+    fn apply_debug_view(&mut self) {
+        let Ok(spec) = std::env::var("MINDPALACE_DEBUG_VIEW") else { return };
+        let mut parts = spec.split('|');
+        if let Some(name) = parts.next().filter(|n| !n.is_empty())
+            && let Some(t) = self.data.topics.iter().find(|t| t.name == name)
+        {
+            self.selection = Selection::Topic(t.id.clone());
+            self.ui.tree_open.insert(t.id.clone());
+        }
+        if let Some(name) = parts.next().filter(|n| !n.is_empty())
+            && let Some(t) = self.data.topics.iter().find(|t| t.name == name)
+        {
+            self.ui.group_open.insert(t.id.clone());
+        }
+        if let Some(title) = parts.next().filter(|n| !n.is_empty())
+            && let Some(e) = self.data.entries.iter().find(|e| e.title == title)
+        {
+            self.expanded.insert(e.id.clone());
         }
     }
 

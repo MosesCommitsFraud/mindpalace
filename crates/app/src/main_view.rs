@@ -125,6 +125,7 @@ impl Workspace {
             Selection::All => ("layers".into(), t.muted_foreground, "Alle Einträge".into()),
         };
         let summarize = matches!(self.selection, Selection::All | Selection::Topic(_) | Selection::Unsorted);
+        let is_topic = matches!(self.selection, Selection::Topic(_));
         let label = format!("Mit {} zusammenfassen", self.ai_label());
         div()
             .flex()
@@ -135,9 +136,18 @@ impl Workspace {
             .child(div().flex().flex_shrink_0().items_center().child(lucide(&icon).size_5().text_color(icon_color)))
             .child(div().min_w_0().truncate().t_xl().semibold().text_color(t.foreground).child(title))
             .child(
-                div().ml_auto().flex().flex_shrink_0().items_center().justify_end().gap_1().when(summarize, |d| {
-                    d.child(button("summarize", BtnVariant::Outline, BtnSize::Sm, cx).child(lucide("sparkles").size_4()).child(label))
-                }),
+                div()
+                    .ml_auto()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_end()
+                    .gap_1()
+                    .when(summarize, |d| d.child(button("summarize", BtnVariant::Outline, BtnSize::Sm, cx).child(lucide("sparkles").size_4()).child(label)))
+                    .when(is_topic, |d| {
+                        d.child(button("topic-settings", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("settings-2").size_4()))
+                            .child(button("topic-menu", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("ellipsis").size_4()))
+                    }),
             )
     }
 
@@ -155,7 +165,8 @@ impl Workspace {
         let empty = self.composer.read(cx).value().trim().is_empty();
         let busy = matches!(self.formulating, Formulating::Running);
         let outline = if t.dark { a(gpui_kit::white(), 0.05) } else { hsla(0., 0., 0., 0.08) };
-        let surface = over(if t.dark { a(gpui_kit::white(), 0.2 * 0.8) } else { a(t.card, 0.8) }, t.background);
+        // --chat-composer-glass-surface: card (dark: --surface-raised = card) at --glass-opacity 80%.
+        let surface = over(a(t.card, 0.8), t.background);
         let select = |id: &'static str, icon: &str, label: &str, cx: &App| {
             let tk = cx.tokens();
             let hover_border = tk.border;

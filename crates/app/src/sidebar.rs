@@ -83,8 +83,8 @@ impl Workspace {
 
         let roots: Vec<Topic> = self.data.child_topics(None).into_iter().cloned().collect();
         let mut tree: Vec<AnyElement> = vec![self.nav_row("nav-all", "layers", "Alle Einträge", Selection::All, total, cx).into_any_element()];
-        for (i, topic) in roots.iter().enumerate() {
-            let node = div().when(i > 0, |d| d.mt_1()).children(self.topic_node(topic, 0, &d, cx));
+        for topic in roots.iter() {
+            let node = div().mt_1().children(self.topic_node(topic, 0, &d, cx));
             tree.push(node.into_any_element());
         }
         if roots.is_empty() {
