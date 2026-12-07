@@ -19,7 +19,8 @@
     "icon": "electron scripts/make-icon.cjs assets/icon.svg build/icon.png"
   },
   "dependencies": {
-    "electron-updater": "6.8"
+    "electron-updater": "6.8",
+    "transcribe-cpp": "0.5.2"
   },
   "devDependencies": {
     "@base-ui/react": "^1.9.0",
@@ -78,6 +79,12 @@
         "repo": "mindpalace",
         "releaseType": "draft"
       }
+    ],
+    "asarUnpack": [
+      "node_modules/transcribe-cpp/**",
+      "node_modules/@transcribe-cpp/**",
+      "node_modules/koffi/**",
+      "node_modules/@koromix/**"
     ]
   }
 }

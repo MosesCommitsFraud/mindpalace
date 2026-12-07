@@ -1,12 +1,16 @@
 // Electron main process for Mindpalace.
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, screen, shell } from "electron";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, screen, session, shell } from "electron";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { AiRequest, CliInstallProgress, MindpalaceData, ProviderId, Settings, UpdateState } from "../src/shared/api";
+import type { AiRequest, ChatsFile, CliInstallProgress, MindpalaceData, ProviderId, QuickCapturePayload, Settings, UpdateState } from "../src/shared/api";
 import { runAi } from "./ai";
+import * as dictation from "./dictation";
+import { LocalStt, packagedTranscribePaths } from "./localStt";
+import { installVcRuntime, vcRuntimeMissing } from "./vcRuntime";
 import { autoUpdateManaged, installCli } from "./cliManager";
 import type { CoreContext } from "./context";
+import { fetchLocalModels } from "./localModel";
 import { allProviderStatus, codexHome, latestVersion, openLogin } from "./providers";
 import { getSettings, onSettingsChange, updateSettings } from "./settings";
 import * as storage from "./storage";
@@ -135,6 +139,7 @@ function createWindow(): BrowserWindow {
       nodeIntegration: false,
       sandbox: false,
       spellcheck: true,
+      autoplayPolicy: "no-user-gesture-required",
     },
   });
   if (state.maximized) win.maximize();
@@ -191,6 +196,56 @@ function showWindow(): BrowserWindow {
   if (!mainWindow.isVisible()) mainWindow.show();
   mainWindow.focus();
   return mainWindow;
+}
+
+let dictationCtx: dictation.DictationContext | null = null;
+
+/** Built-in speech engine: models in %LOCALAPPDATA%\Mindpalace\models (large, not roaming). */
+let resetRuntimeCheck = () => {};
+
+/** First start (or after a failed attempt): download the configured local speech model once. A model the user deletes stays deleted. */
+function autoDownloadDictationModel(): void {
+  if (getSettings().dictation.engine !== "local") return;
+  const dctx = dictationContext();
+  const st = dictation.status(dctx);
+  const marker = path.join(dctx.local.modelsDir, ".auto-download");
+  if (st.local.installed || existsSync(marker)) return;
+  try {
+    mkdirSync(dctx.local.modelsDir, { recursive: true });
+    writeFileSync(marker, st.local.model);
+  } catch {
+    return;
+  }
+  console.log(`[dictation] downloading ${st.local.model} in the background`);
+  void dctx.local.download(st.local.model).catch((e) => {
+    console.warn("[dictation] model download failed", e);
+    try {
+      rmSync(marker, { force: true }); // try again next start
+    } catch {
+      /* ignore */
+    }
+  });
+}
+
+function dictationContext(): dictation.DictationContext {
+  if (!dictationCtx) {
+    const base = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Mindpalace") : app.getPath("userData");
+    const local = new LocalStt({
+      modelsDir: path.join(base, "models"),
+      onProgress: (p) => sendAll("dictation:modelProgress", p),
+      ...(app.isPackaged ? packagedTranscribePaths(process.resourcesPath) : {}),
+    });
+    const libDir = app.isPackaged ? path.dirname(packagedTranscribePaths(process.resourcesPath).libraryPath) : null;
+    // Checked once per run; a successful install below flips it back.
+    let missing: boolean | null = null;
+    dictationCtx = {
+      getSettings,
+      local,
+      runtimeMissing: () => (missing ??= vcRuntimeMissing(libDir)),
+    };
+    resetRuntimeCheck = () => (missing = null);
+  }
+  return dictationCtx;
 }
 
 function sendAll(channel: string, payload?: unknown): void {
@@ -332,23 +387,31 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
-app.on("will-quit", () => globalShortcut.unregisterAll());
+app.on("will-quit", () => {
+  globalShortcut.unregisterAll();
+  dictationCtx?.local.dispose();
+});
 
 void app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   const settings = getSettings();
   applyTheme(settings);
   registerIpc();
+  registerPermissions();
 
   onSettingsChange((next, prev) => {
     if (next.globalHotkey !== prev.globalHotkey) registerHotkey(next.globalHotkey);
     if (next.theme !== prev.theme) applyTheme(next);
+    if (next.dictation.engine !== prev.dictation.engine || next.dictation.localModel !== prev.dictation.localModel) dictation.stopDictation(dictationContext());
   });
 
   initUpdater((s: UpdateState) => sendAll("updates:state", s));
   mainWindow = createWindow();
   updateTitleBarOverlay();
   registerHotkey(settings.globalHotkey);
+
+  // Dictation works out of the box: the default speech model is fetched once in the background.
+  setTimeout(autoDownloadDictationModel, 8_000);
 
   // Background update of CLIs Mindpalace installed itself: shortly after start, then daily.
   const cliUpdate = () => void autoUpdateManaged(ctx, broadcastInstall).catch((e) => console.warn("[cli] auto update failed", e));

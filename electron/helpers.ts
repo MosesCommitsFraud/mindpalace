@@ -1,5 +1,5 @@
 // Pure helpers without Electron imports, so tests (tests/*.test.mjs) and smoke scripts can load them.
-import type { AiTask, ProviderId, ProviderSettings, Settings, UsageWindow } from "../src/shared/api";
+import type { AiTask, DictationSettings, LocalProviderSettings, ProviderId, ProviderSettings, Settings, UsageWindow } from "../src/shared/api";
 
 /* ------------------------------------------------------------------ */
 /* Settings                                                            */
@@ -49,6 +49,18 @@ export const DEFAULT_SETTINGS: Settings = {
   globalHotkey: "Alt+Shift+N",
   autoCheckUpdates: true,
   updateChannel: "latest",
+  dictation: {
+    // Built in (transcribe.cpp); the default model downloads on first start.
+    engine: "local",
+    language: "de",
+    serverUrl: "",
+    serverModel: "cohere-transcribe",
+    serverApiKey: "",
+    localModel: "parakeet_v3",
+    holdKey: "Ctrl+Space",
+    autoFormulate: false,
+  },
+  notifications: { enabled: true, defaultReminderTime: "09:00" },
 };
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -66,11 +78,50 @@ function mergeProvider(base: ProviderSettings, patch: unknown): ProviderSettings
   return out;
 }
 
+/** Max size of the local provider's custom icon file (the data URL is ~4/3 of that). */
+export const LOCAL_ICON_MAX_BYTES = 256 * 1024;
+
+function mergeLocalProvider(base: LocalProviderSettings, patch: unknown): LocalProviderSettings {
+  const out: LocalProviderSettings = { ...base, ...mergeProvider(base, patch) };
+  if (!isObject(patch)) return out;
+  for (const key of ["baseUrl", "model", "apiKey"] as const) {
+    const v = patch[key];
+    if (typeof v === "string") out[key] = v.trim();
+  }
+  if (typeof patch.displayName === "string") out.displayName = patch.displayName.trim() || DEFAULT_SETTINGS.providers.local.displayName;
+  const icon = patch.iconDataUrl;
+  if (icon === null || icon === "") out.iconDataUrl = "";
+  else if (typeof icon === "string" && /^data:image\/(png|jpeg|webp|svg\+xml);base64,/.test(icon) && icon.length <= LOCAL_ICON_MAX_BYTES * 1.4) {
+    out.iconDataUrl = icon;
+  }
+  return out;
+}
+
+function mergeDictation(base: DictationSettings, patch: unknown): DictationSettings {
+  const out: DictationSettings = { ...base };
+  if (!isObject(patch)) return out;
+  if (patch.engine === "off" || patch.engine === "server" || patch.engine === "local") out.engine = patch.engine;
+  else if (patch.engine === "hex") out.engine = "local"; // 0.2 betas drove an installed Hex; same models now built in
+  if (typeof patch.hexModel === "string" && patch.hexModel.trim() && typeof patch.localModel !== "string") out.localModel = patch.hexModel.trim();
+  for (const key of ["language", "serverUrl", "serverModel", "serverApiKey", "localModel", "holdKey"] as const) {
+    const v = patch[key];
+    if (typeof v === "string") out[key] = v.trim();
+  }
+  if (typeof patch.autoFormulate === "boolean") out.autoFormulate = patch.autoFormulate;
+  return out;
+}
+
 /** Merges a (possibly partial / untrusted) patch onto settings. Providers are deep-merged; unknown keys are dropped. */
 export function mergeSettings(base: Settings, patch: unknown): Settings {
   const out: Settings = {
     ...base,
-    providers: { claude: { ...base.providers.claude }, codex: { ...base.providers.codex } },
+    providers: {
+      claude: { ...base.providers.claude },
+      codex: { ...base.providers.codex },
+      // Older settings.json files have no "local" entry: start from the defaults.
+      local: { ...DEFAULT_SETTINGS.providers.local, ...base.providers.local },
+    },
+    dictation: mergeDictation(base.dictation ?? DEFAULT_SETTINGS.dictation, null),
   };
   if (!isObject(patch)) return out;
   if (patch.dataDir === null || typeof patch.dataDir === "string") out.dataDir = patch.dataDir || null;

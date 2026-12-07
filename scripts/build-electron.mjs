@@ -16,7 +16,7 @@ export async function buildElectron({ minify = false } = {}) {
     platform: "node",
     format: "cjs",
     target: "node20",
-    external: ["electron", "electron-updater"],
+    external: ["electron", "electron-updater", "transcribe-cpp"],
     sourcemap: "linked",
     minify,
     logLevel: "warning",
