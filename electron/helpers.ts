@@ -1,5 +1,6 @@
 // Pure helpers without Electron imports, so tests (tests/*.test.mjs) and smoke scripts can load them.
-import type { AiTask, DictationSettings, LocalProviderSettings, ProviderId, ProviderSettings, Settings, UsageWindow } from "../src/shared/api";
+import { findCatalogModel } from "../src/shared/modelCatalog";
+import type { AiRequest, AiTask, DictationSettings, LocalProviderSettings, ProviderId, ProviderSettings, Settings, UsageWindow } from "../src/shared/api";
 
 /* ------------------------------------------------------------------ */
 /* Settings                                                            */
@@ -161,6 +162,37 @@ export function effortFor(provider: ProviderId, level: unknown): string {
   if (level !== "low" && level !== "medium" && level !== "high" && level !== "xhigh" && level !== "max") return "";
   if (level === "max") return provider === "codex" ? "xhigh" : "max";
   return level;
+}
+
+export interface ClaudeInvocation {
+  model: string;
+  effort: string;
+  /** JSON for --settings ("" = none). */
+  settings: string;
+  /** Prepended to the prompt (Ultrathink). */
+  promptPrefix: string;
+}
+
+/** Resolves the chat picker's choice for Claude like DevBench's compileClaudeModelSelection. */
+export function claudeInvocation(req: Pick<AiRequest, "effort" | "fastMode" | "contextWindow" | "thinking">, model: string, fallbackEffort: string): ClaudeInvocation {
+  const cat = findCatalogModel("claude", model);
+  const level = typeof req.effort === "string" ? req.effort : "";
+  const known = cat ? cat.efforts.some((e) => e.id === level) : !!effortFor("claude", level);
+  let effort = fallbackEffort;
+  let promptPrefix = "";
+  const settings: Record<string, boolean> = {};
+  if (level && known) {
+    const option = cat?.efforts.find((e) => e.id === level);
+    const mapped = cat?.effortMap && level in cat.effortMap ? cat.effortMap[level] : level;
+    effort = mapped ?? "";
+    if (option?.promptInjected) promptPrefix = `${level}\n\n`;
+    if (level === "ultracode") settings.ultracode = true;
+  }
+  if (req.fastMode && (cat?.fastMode ?? true)) settings.fastMode = true;
+  if (typeof req.thinking === "boolean" && cat?.thinking !== undefined) settings.alwaysThinkingEnabled = req.thinking;
+  let id = model;
+  if (cat && req.contextWindow && cat.contextSuffix?.[req.contextWindow]) id = `${cat.slug}${cat.contextSuffix[req.contextWindow]}`;
+  return { model: id, effort: effort.replace(/[^a-z_-]/gi, ""), settings: Object.keys(settings).length ? JSON.stringify(settings) : "", promptPrefix };
 }
 
 export function pickModel(task: AiTask, p: ProviderSettings): { model: string; effort: string } {

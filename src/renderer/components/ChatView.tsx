@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArchiveIcon, CheckIcon, CopyIcon, LightbulbIcon, MessagesSquareIcon, PanelLeftIcon, PencilIcon, SearchIcon, SquarePenIcon, Trash2Icon, TriangleAlertIcon, XIcon } from "lucide-react";
 import type { ChatMessage, ChatThread } from "../../shared/api";
 import { addEntries } from "../lib/actions";
-import { ask, currentChat, deleteChat, loadChats, newChat, openChat, questionFor, renameChat, setIncludeArchive, useChat } from "../lib/chat";
+import { ask, currentChat, deleteChat, loadChats, newChat, openChat, questionFor, renameChat, useChat } from "../lib/chat";
 import { cn } from "../lib/cn";
 import { formatDateTime } from "../lib/model";
 import { providerLabel } from "../lib/providers";
@@ -18,7 +18,7 @@ import { observeVisibleAnimation } from "./db/hooks/visibleAnimation";
 import { EntryCitationChip } from "./EntryChip";
 import { relativeTime } from "./format";
 import { Hint } from "./Hint";
-import { ComposerControl, ComposerSendButton, ComposerSurface, COMPOSER_EDITOR } from "./db/composer";
+import { ComposerSendButton, ComposerSurface, COMPOSER_EDITOR } from "./db/composer";
 import { DictationIndicator, MicButton } from "./DictationControl";
 import { useMentions } from "./MentionMenu";
 import { ProviderInstanceIcon } from "./providers/ProviderInstanceIcon";
@@ -417,7 +417,6 @@ function WorkingRow({ startedAt }: { startedAt: number }) {
 
 function ChatComposer({ working }: { working: boolean }) {
   const [text, setText] = useState("");
-  const includeArchive = useChat((s) => s.includeArchive);
   const settings = useStore((s) => s.settings);
   const aiOn = !!settings && Object.values(settings.providers).some((p) => p?.enabled);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -467,7 +466,7 @@ function ChatComposer({ working }: { working: boolean }) {
                   }}
                   onSelect={mentions.sync}
                   onBlur={mentions.sync}
-                  placeholder={aiOn ? "Frag deinen Gedankenpalast … @ für Mitarbeiter oder Thema" : "Keine KI aktiv – in den Einstellungen einen Anbieter aktivieren"}
+                  placeholder={aiOn ? "Frag deinen Gedankenpalast … @ für Bearbeiter oder Thema" : "Keine KI aktiv – in den Einstellungen einen Anbieter aktivieren"}
                   onKeyDown={(e) => {
                     if (mentions.onKeyDown(e)) return;
                     // Enter sends, Shift+Enter is a new line.
@@ -492,14 +491,6 @@ function ChatComposer({ working }: { working: boolean }) {
               >
                 <div className="me-auto flex min-w-0 items-center gap-0.5">
                   <ChatModelPicker />
-                  <Hint label={includeArchive ? "Archiv wird einbezogen" : "Archiv einbeziehen"}>
-                    <ComposerControl aria-pressed={includeArchive} aria-label="Archiv einbeziehen" onClick={() => setIncludeArchive(!includeArchive)}>
-                      <ArchiveIcon />
-                      <span data-composer-control-label className="hidden @xl/composer-surface:inline">
-                        Archiv
-                      </span>
-                    </ComposerControl>
-                  </Hint>
                 </div>
               </ComposerSurface.Footer>
             </ComposerSurface.Main>

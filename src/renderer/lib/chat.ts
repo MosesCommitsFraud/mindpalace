@@ -25,13 +25,26 @@ export interface ChatSelection {
   /** undefined = the provider's configured model. */
   model?: string;
   effort: AiEffort;
+  /** Claude Fast Mode / Codex Fast service tier. */
+  fastMode?: boolean;
+  contextWindow?: string;
+  thinking?: boolean;
+}
+
+/** The traits of a selection that are stored on a chat and sent with each question. */
+function traits(sel: ChatSelection) {
+  return {
+    ...(sel.fastMode ? { fastMode: true } : {}),
+    ...(sel.contextWindow ? { contextWindow: sel.contextWindow } : {}),
+    ...(typeof sel.thinking === "boolean" ? { thinking: sel.thinking } : {}),
+  };
 }
 
 const SELECTION_KEY = "mindpalace:chatSelection";
 function readSelection(): ChatSelection {
   try {
     const v = JSON.parse(localStorage.getItem(SELECTION_KEY) ?? "null");
-    if (v && typeof v === "object") return { provider: v.provider ?? null, ...(typeof v.model === "string" ? { model: v.model } : {}), effort: v.effort ?? "" };
+    if (v && typeof v === "object") return { provider: v.provider ?? null, ...(typeof v.model === "string" ? { model: v.model } : {}), effort: v.effort ?? "", ...traits(v) };
   } catch {
     /* ignore */
   }
@@ -85,7 +98,7 @@ export function newChat() {
 export function openChat(id: string) {
   const c = st.chats.find((x) => x.id === id);
   // A chat continues with the model it was started with.
-  const selection = c?.provider ? { provider: c.provider, ...(c.model !== undefined ? { model: c.model } : {}), effort: c.effort ?? "" } : st.selection;
+  const selection = c?.provider ? { provider: c.provider, ...(c.model !== undefined ? { model: c.model } : {}), effort: c.effort ?? "", ...traits(c as ChatSelection) } : st.selection;
   set({ currentId: id, selection });
 }
 
@@ -97,7 +110,7 @@ export function setSelection(sel: ChatSelection) {
     /* ignore */
   }
   const c = currentChat();
-  if (c) upsertQuiet({ ...c, provider: sel.provider ?? undefined, model: sel.model, effort: sel.effort });
+  if (c) upsertQuiet({ ...c, provider: sel.provider ?? undefined, model: sel.model, effort: sel.effort, fastMode: undefined, contextWindow: undefined, thinking: undefined, ...traits(sel) });
 }
 
 export function renameChat(id: string, title: string) {
@@ -138,7 +151,7 @@ export async function ask(question: string) {
   const userMsg: ChatMessage = { id: uid(), role: "user", text: q, at: now, ...(includeArchive ? { includeArchive: true } : {}) };
   const history = chat ? chat.messages.filter((m) => !m.error).map((m) => ({ role: m.role, text: m.text })) : [];
   const sel = st.selection;
-  const pick = { provider: sel.provider ?? undefined, model: sel.model, effort: sel.effort };
+  const pick = { provider: sel.provider ?? undefined, model: sel.model, effort: sel.effort, ...traits(sel) };
   chat = chat
     ? { ...chat, ...pick, updatedAt: now, messages: [...chat.messages, userMsg] }
     : { id: uid(), title: titleFrom(q), ...pick, createdAt: now, updatedAt: now, messages: [userMsg] };
@@ -156,6 +169,7 @@ export async function ask(question: string) {
       ...(sel.provider ? { provider: sel.provider } : {}),
       ...(sel.model !== undefined ? { model: sel.model } : {}),
       effort: sel.effort,
+      ...traits(sel),
     });
     const res = run.data;
     const known = new Set(data.entries.map((e) => e.id));

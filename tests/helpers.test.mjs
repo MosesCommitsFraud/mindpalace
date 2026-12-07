@@ -185,3 +185,19 @@ test("effortFor maps the composer thinking level per CLI", () => {
   assert.equal(h.effortFor("claude", ""), "");
   assert.equal(h.effortFor("claude", "rm -rf"), "");
 });
+
+test("claudeInvocation follows DevBench's model selection compile", () => {
+  const ultra = h.claudeInvocation({ effort: "ultracode", fastMode: true }, "claude-opus-5-5", "");
+  assert.equal(ultra.model, "claude-opus-5-5");
+  assert.equal(ultra.effort, "xhigh");
+  assert.deepEqual(JSON.parse(ultra.settings), { ultracode: true, fastMode: true });
+  const think = h.claudeInvocation({ effort: "ultrathink" }, "claude-sonnet-5-5", "medium");
+  assert.equal(think.effort, "");
+  assert.equal(think.promptPrefix, "ultrathink\n\n");
+  const ctx = h.claudeInvocation({ contextWindow: "1m" }, "claude-opus-4-6", "high");
+  assert.equal(ctx.model, "claude-opus-4-6[1m]");
+  assert.equal(ctx.effort, "high");
+  const fallback = h.claudeInvocation({}, "haiku", "low");
+  assert.equal(fallback.effort, "low");
+  assert.equal(fallback.settings, "");
+});

@@ -99,8 +99,8 @@ export interface MindpalaceData {
   entries: Entry[];
   trash: TrashItem[];
   assignees: string[];
-  /** Chosen color (hue 0-359) per assignee code; others get one derived from the code. */
-  assigneeColors?: Record<string, number>;
+  /** Chosen color per assignee code: a palette hue (0-359) or a free "#rrggbb"; others get one derived from the code. */
+  assigneeColors?: Record<string, number | string>;
   /** Hints dismissed per topic ("Nicht jetzt"): topicId|"all" -> until timestamp. */
   snoozedStaleHint: Record<string, number>;
   assigneeAdoptionDismissed: boolean;
@@ -139,6 +139,9 @@ export interface ChatThread {
   provider?: ProviderId;
   model?: string;
   effort?: AiEffort;
+  fastMode?: boolean;
+  contextWindow?: string;
+  thinking?: boolean;
   createdAt: number;
   updatedAt: number;
   messages: ChatMessage[];
@@ -301,7 +304,7 @@ export interface NotificationSettings {
 /** Composer "Denkstufe": "" = the provider's configured default; "max" maps to Codex's "xhigh". */
 export type Priority = 0 | 1 | 2 | 3 | 4;
 
-export type AiEffort = "" | "low" | "medium" | "high" | "xhigh" | "max";
+export type AiEffort = "" | "low" | "medium" | "high" | "xhigh" | "max" | "ultracode" | "ultrathink";
 
 export interface AiRequest {
   task: AiTask;
@@ -309,6 +312,12 @@ export interface AiRequest {
   effort?: AiEffort;
   /** Optional model for this request (chat composer); undefined = the provider's configured model. */
   model?: string;
+  /** Chat composer traits (DevBench model picker): Claude fast mode / Codex fast tier. */
+  fastMode?: boolean;
+  /** Claude: context window option id ("1m" appends "[1m]" to the model). */
+  contextWindow?: string;
+  /** Claude models with an on/off thinking switch. */
+  thinking?: boolean;
   /** Full prompt text (system rules + context + user note), already built by the renderer. */
   prompt: string;
   /** JSON Schema the answer must follow. */

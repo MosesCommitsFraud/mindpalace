@@ -207,7 +207,7 @@ export async function runAiFull<T>(
   task: AiTask,
   prompt: string,
   schema: Record<string, unknown>,
-  opts: { provider?: ProviderId; model?: string; effort?: AiEffort } = {},
+  opts: { provider?: ProviderId; model?: string; effort?: AiEffort; fastMode?: boolean; contextWindow?: string; thinking?: boolean } = {},
 ): Promise<{ data: T; provider: ProviderId; model: string | null; durationMs: number }> {
   const res = await window.mindpalace.ai.run({
     task,
@@ -216,6 +216,9 @@ export async function runAiFull<T>(
     ...(opts.provider ? { provider: opts.provider } : {}),
     ...(opts.model !== undefined ? { model: opts.model } : {}),
     ...(opts.effort ? { effort: opts.effort } : {}),
+    ...(opts.fastMode ? { fastMode: true } : {}),
+    ...(opts.contextWindow ? { contextWindow: opts.contextWindow } : {}),
+    ...(typeof opts.thinking === "boolean" ? { thinking: opts.thinking } : {}),
   });
   if (!res.ok) throw new Error(res.error);
   return { data: res.data as T, provider: res.provider, model: res.model, durationMs: res.durationMs };

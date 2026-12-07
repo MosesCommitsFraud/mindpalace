@@ -5,14 +5,14 @@ import os from "node:os";
 import path from "node:path";
 import type { AiRequest, AiResult, ProviderId } from "../src/shared/api";
 import type { CoreContext } from "./context";
-import { codexModelFromOutput, effortFor, extractJson, parseClaudeOutput, pickModel, providerLabel, tailText } from "./helpers";
+import { claudeInvocation, codexModelFromOutput, effortFor, extractJson, parseClaudeOutput, pickModel, providerLabel, tailText } from "./helpers";
 import { runLocal } from "./localModel";
 import { runProcess } from "./proc";
 import { cliEnv, resolveBinary } from "./providers";
 
 export const AI_TIMEOUT_MS = 120_000;
 
-export function claudeArgs(schemaJson: string, model: string, effort: string): string[] {
+export function claudeArgs(schemaJson: string, model: string, effort: string, settingsJson = ""): string[] {
   const args = [
     "-p",
     "--output-format",
@@ -28,10 +28,12 @@ export function claudeArgs(schemaJson: string, model: string, effort: string): s
   ];
   if (model) args.push("--model", model);
   if (effort) args.push("--effort", effort);
+  // Fast mode / Ultracode / thinking switch, as DevBench passes them (claude --settings JSON).
+  if (settingsJson) args.push("--settings", settingsJson);
   return args;
 }
 
-export function codexArgs(schemaFile: string, lastMessageFile: string, cwd: string, model: string, effort: string): string[] {
+export function codexArgs(schemaFile: string, lastMessageFile: string, cwd: string, model: string, effort: string, fast = false): string[] {
   const args = [
     "exec",
     "--skip-git-repo-check",
@@ -48,6 +50,7 @@ export function codexArgs(schemaFile: string, lastMessageFile: string, cwd: stri
     lastMessageFile,
   ];
   if (effort) args.push("-c", `model_reasoning_effort="${effort.replace(/[^a-z_-]/gi, "")}"`);
+  if (fast) args.push("-c", 'service_tier="fast"');
   if (model) args.push("-m", model);
   args.push("-");
   return args;
@@ -77,11 +80,11 @@ export function modelOverride(req: AiRequest): string | undefined {
 
 async function runClaude(ctx: CoreContext, bin: string, req: AiRequest): Promise<AiResult> {
   const picked = pickModel(req.task, ctx.getSettings().providers.claude);
-  const model = modelOverride(req) ?? picked.model;
-  const effort = effortFor("claude", req.effort) || picked.effort;
+  const inv = claudeInvocation(req, modelOverride(req) ?? picked.model, picked.effort);
+  const model = inv.model;
   const started = Date.now();
-  const r = await runProcess(bin, claudeArgs(JSON.stringify(req.schema), model, effort), {
-    input: req.prompt,
+  const r = await runProcess(bin, claudeArgs(JSON.stringify(req.schema), model, inv.effort, inv.settings), {
+    input: inv.promptPrefix + req.prompt,
     cwd: await aiWorkDir(),
     env: cliEnv(ctx, "claude"),
     timeoutMs: AI_TIMEOUT_MS,
@@ -116,7 +119,7 @@ async function runCodex(ctx: CoreContext, bin: string, req: AiRequest): Promise<
     await fsp.writeFile(schemaFile, JSON.stringify(req.schema), "utf8");
     const cwd = await aiWorkDir();
     const started = Date.now();
-    const r = await runProcess(bin, codexArgs(schemaFile, outFile, cwd, model, effort), {
+    const r = await runProcess(bin, codexArgs(schemaFile, outFile, cwd, model, effort, !!req.fastMode), {
       input: req.prompt,
       cwd,
       env: cliEnv(ctx, "codex"),
