@@ -1,0 +1,368 @@
+//! Sidebar (port of Sidebar.tsx + SidebarFooter.tsx).
+
+use crate::state::{Derived, Selection, is_open_task};
+use crate::theme::ActiveTokens as _;
+use crate::ui::*;
+use crate::workspace::Workspace;
+use gpui_kit::component::Icon;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use mindpalace_core::model::{Entry, Topic};
+
+/// Linear-style tree: each level's icon sits under the name of the row above (16px icon + 10px gap).
+const LEVEL: f32 = 26.;
+/// `--sidebar-row-content-inset`; rows draw their selection ring as a 1px border, so the padding is 1px less.
+fn row_inset() -> Pixels {
+    r(0.625) - px(1.)
+}
+
+/// ROW: h-8 rounded px-inset text-sm, hover background; ROW_SELECTED when `selected`.
+fn row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div> {
+    let t = cx.tokens();
+    let hover = t.sidebar_row_hover;
+    let r = div()
+        .id(id)
+        .group("row")
+        .relative()
+        .flex()
+        .h_8()
+        .w_full()
+        .min_w_0()
+        .flex_shrink_0()
+        .cursor_pointer()
+        .items_center()
+        .gap_2p5()
+        .rounded_control()
+        .px(row_inset())
+        .t_sm()
+        .border_1()
+        .border_color(transparent_black());
+    if selected {
+        r.bg(t.sidebar_row_active).text_color(t.sidebar_foreground).medium().shadow_xs5().border_color(a(t.sidebar_border, 0.7))
+    } else {
+        r.hover(move |s| s.bg(hover))
+    }
+}
+
+/// ICON: size-4, --sidebar-icon-color
+fn row_icon(name: &str, cx: &App) -> Icon {
+    lucide(name).size_4().flex_shrink_0().text_color(cx.tokens().sidebar_icon)
+}
+
+fn count(n: usize, cx: &App) -> Div {
+    div().ml_auto().flex_shrink_0().t_xs().text_color(cx.tokens().sidebar_muted_foreground).child(n.to_string())
+}
+
+fn chevron(open: bool, cx: &App) -> Div {
+    let t = cx.tokens();
+    div().flex().flex_shrink_0().size_4().items_center().justify_center().rounded_sm().text_color(t.sidebar_muted_foreground).child(
+        lucide("chevron-down").size_3().when(!open, |i| i.rotate(radians(-std::f32::consts::FRAC_PI_2))),
+    )
+}
+
+impl Workspace {
+    fn nav_row(&self, id: &'static str, icon: &str, label: &str, sel: Selection, n: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+        let t = cx.tokens();
+        let selected = self.selection == sel;
+        row(id, selected, cx)
+            .when(!selected, |r| r.medium().text_color(a(t.sidebar_foreground, 0.9)))
+            .child(row_icon(icon, cx))
+            .child(div().flex_1().truncate().child(label.to_string()))
+            .when(n > 0, |r| r.child(count(n, cx)))
+            .on_click(cx.listener(move |this, _, _, cx| this.select(sel.clone(), cx)))
+    }
+
+    pub fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = cx.tokens().clone();
+        let d = Derived::new(&self.data);
+        let total = self.data.entries.iter().filter(|e| is_open_task(e) && d.is_active(e)).count();
+        let unsorted = self.data.entries.iter().filter(|e| e.topic_id.is_none() && is_open_task(e)).count();
+        let archived = self.data.entries.iter().filter(|e| e.archived || e.topic_id.as_ref().is_some_and(|t| d.archived_topics.contains(t))).count();
+        let trash = self.data.trash.len();
+        let logo = self.logo.clone();
+
+        let roots: Vec<Topic> = self.data.child_topics(None).into_iter().cloned().collect();
+        let mut tree: Vec<AnyElement> = vec![self.nav_row("nav-all", "layers", "Alle Einträge", Selection::All, total, cx).into_any_element()];
+        for (i, topic) in roots.iter().enumerate() {
+            let node = div().when(i > 0, |d| d.mt_1()).children(self.topic_node(topic, 0, &d, cx));
+            tree.push(node.into_any_element());
+        }
+        if roots.is_empty() {
+            tree.push(
+                div()
+                    .px(rems(0.625))
+                    .py_2()
+                    .t_xs()
+                    .text_color(t.sidebar_muted_foreground)
+                    .child("Noch keine Themen. Lege eins mit + an oder lass beim Ausformulieren eins vorschlagen.")
+                    .into_any_element(),
+            );
+        }
+
+        div()
+            .relative()
+            .flex()
+            .flex_col()
+            .h_full()
+            .flex_shrink_0()
+            .w(px(self.ui.sidebar_width))
+            .border_r_1()
+            .border_color(t.sidebar_border)
+            .bg(t.sidebar)
+            .text_color(t.sidebar_foreground)
+            // Title row: logo + wordmark (go home).
+            .child(
+                div().flex().h(px(40.)).flex_shrink_0().items_center().gap_2p5().px(rems(1.125)).child(
+                    div()
+                        .id("home")
+                        .flex()
+                        .items_end()
+                        .gap_2()
+                        .cursor_pointer()
+                        .hover(|s| s.opacity(0.8))
+                        .on_click(cx.listener(|this, _, _, cx| this.select(Selection::All, cx)))
+                        .child(img(logo).size(px(16.)).flex_shrink_0())
+                        .child(div().font_family("Outfit").t_px(20.92, 16.).semibold().text_color(t.foreground).mb(px(-3.)).child("mindpalace")),
+                ),
+            )
+            // Search, new note, undo/redo.
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_shrink_0()
+                    .gap_0p5()
+                    .px_2()
+                    .pb_2()
+                    .child(
+                        row("search", false, cx)
+                            .gap_2()
+                            .cursor_text()
+                            .medium()
+                            .text_color(a(t.sidebar_foreground, 0.9))
+                            .child(row_icon("search", cx))
+                            .child(div().flex_1().child("Suchen")),
+                    )
+                    .child(row("new-note", false, cx).medium().text_color(a(t.sidebar_foreground, 0.9)).child(row_icon("square-pen", cx)).child(div().flex_1().truncate().child("Neue Notiz")))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_0p5()
+                            .child(
+                                row("undo", false, cx)
+                                    .flex_1()
+                                    .medium()
+                                    .text_color(a(t.sidebar_foreground, 0.9))
+                                    .child(row_icon("undo-2", cx))
+                                    .child(div().flex_1().truncate().child("Rückgängig")),
+                            )
+                            .child(row("redo", false, cx).w_8().justify_center().px_0().opacity(0.64).child(row_icon("redo-2", cx))),
+                    ),
+            )
+            // Scrolling part: topics, then the fixed views.
+            .child(
+                div()
+                    .id("sidebar-scroll")
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px_2()
+                    .pb_3()
+                    .child(
+                        div()
+                            .flex()
+                            .h_8()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap_2()
+                            .pl(rems(0.625))
+                            .pr_1()
+                            .t_xs()
+                            .medium()
+                            .text_color(t.sidebar_muted_foreground)
+                            .child(div().flex_1().truncate().child("Themen"))
+                            .child(button("new-topic", BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("plus").size(btn_icon_size(BtnSize::IconXs)))),
+                    )
+                    .child(div().flex().flex_col().children(tree))
+                    .child(
+                        div()
+                            .mt_3()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .border_t_1()
+                            .border_color(a(t.sidebar_border, 0.7))
+                            .pt_3()
+                            .child(self.nav_row("nav-people", "circle-user-round", "Bearbeiter", Selection::People, 0, cx))
+                            .child(self.nav_row("nav-unsorted", "inbox", "Unsortiert", Selection::Unsorted, unsorted, cx))
+                            .child(self.nav_row("nav-archive", "archive", "Archiv", Selection::Archive(None), archived, cx))
+                            .child(self.nav_row("nav-trash", "trash", "Papierkorb", Selection::Trash, trash, cx)),
+                    ),
+            )
+            .child(self.sidebar_footer(cx))
+    }
+
+    fn topic_node(&self, topic: &Topic, depth: usize, d: &Derived, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let t = cx.tokens().clone();
+        let children: Vec<Topic> = self.data.child_topics(Some(&topic.id)).into_iter().cloned().collect();
+        let tasks: Vec<Entry> =
+            self.data.entries.iter().filter(|e| e.topic_id.as_deref() == Some(topic.id.as_str()) && is_open_task(e)).cloned().collect();
+        let has_kids = !children.is_empty() || !tasks.is_empty();
+        let open = self.ui.tree_open.contains(&topic.id);
+        let selected = self.selection == Selection::Topic(topic.id.clone());
+        let agg = d.agg.get(&topic.id).copied().unwrap_or_default();
+        let hue = topic_hue(Derived::root_of(&self.data, &topic.id));
+        let icon = topic_icon_name(topic.icon.as_deref(), open && has_kids);
+
+        let id = topic.id.clone();
+        let toggle_id = topic.id.clone();
+        let mut r = row(SharedString::from(format!("topic-{}", topic.id)), selected, cx)
+            .pl(row_inset() + px(depth as f32 * LEVEL))
+            .on_click(cx.listener(move |this, _, _, cx| this.select(Selection::Topic(id.clone()), cx)));
+        if !selected {
+            r = if depth == 0 { r.medium().text_color(a(t.sidebar_foreground, 0.9)) } else { r.text_color(a(t.sidebar_foreground, 0.8)) };
+        }
+        r = if depth == 0 {
+            let (border, bg, fg) = tile_tint(hue, &t);
+            r.child(
+                div()
+                    .mx(px(-2.))
+                    .flex()
+                    .size_5()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(5.))
+                    .border_1()
+                    .border_color(border)
+                    .bg(bg)
+                    .child(lucide(&icon).size_3().text_color(fg)),
+            )
+        } else {
+            r.child(lucide(&icon).size_4().flex_shrink_0().text_color(t.sidebar_muted_foreground))
+        };
+        r = r
+            .child(div().min_w_0().flex_1().truncate().child(topic.name.clone()))
+            .when(agg.urgent > 0, |r| r.child(priority_icon(4, 12., cx)))
+            .when(agg.open > 0, |r| r.child(div().flex_shrink_0().t_xs().text_color(t.sidebar_muted_foreground).child(agg.open.to_string())))
+            .when(has_kids, |r| {
+                r.child(
+                    div()
+                        .id(SharedString::from(format!("toggle-{}", topic.id)))
+                        .child(chevron(open, cx))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.toggle_tree(&toggle_id, cx);
+                        })),
+                )
+            });
+
+        let mut out = vec![r.into_any_element()];
+        if open && has_kids {
+            for c in &children {
+                out.extend(self.topic_node(c, depth + 1, d, cx));
+            }
+            for e in &tasks {
+                out.extend(self.task_node(e, depth + 1, cx));
+            }
+        }
+        out
+    }
+
+    fn task_node(&self, e: &Entry, depth: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let t = cx.tokens().clone();
+        let key = format!("e:{}", e.id);
+        let open = self.ui.tree_open.contains(&key);
+        let pad = |n: usize| row_inset() + px(n as f32 * LEVEL);
+        let done = e.subtasks_done();
+        let toggle_key = key.clone();
+        let r = row(SharedString::from(format!("task-{}", e.id)), false, cx)
+            .h_7()
+            .t_px(13., 18.)
+            .text_color(t.sidebar_muted_foreground)
+            .pl(pad(depth))
+            .child(checkbox(false, e.priority == 4, 0.875, cx))
+            .when(e.priority > 0, |r| r.child(priority_icon(e.priority, 12., cx)))
+            .child(div().min_w_0().flex_1().truncate().child(e.title.clone()))
+            .when(!e.subtasks.is_empty(), |r| {
+                r.child(div().flex_shrink_0().t_xs().text_color(a(t.sidebar_muted_foreground, 0.8)).child(format!("{done}/{}", e.subtasks.len())))
+            })
+            .child(
+                div()
+                    .id(SharedString::from(format!("ttoggle-{}", e.id)))
+                    .when(e.subtasks.is_empty(), |d| d.invisible())
+                    .child(chevron(open, cx))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_tree(&toggle_key, cx);
+                    })),
+            );
+        let mut out = vec![r.into_any_element()];
+        if open {
+            for s in &e.subtasks {
+                out.push(
+                    row(SharedString::from(format!("sub-{}", s.id)), false, cx)
+                        .h_6()
+                        .cursor_default()
+                        .t_xs()
+                        .text_color(a(t.sidebar_muted_foreground, 0.8))
+                        .pl(pad(depth + 1))
+                        .child(checkbox(s.done, false, 0.75, cx))
+                        .child(div().min_w_0().flex_1().truncate().when(s.done, |d| d.line_through()).child(s.text.clone()))
+                        .into_any_element(),
+                );
+            }
+        }
+        out
+    }
+
+    fn sidebar_footer(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = cx.tokens().clone();
+        let icon_btn = |id: &'static str, icon: &str, cx: &App| {
+            let hover = t.sidebar_row_hover;
+            div()
+                .id(id)
+                .flex()
+                .size_8()
+                .flex_shrink_0()
+                .cursor_pointer()
+                .items_center()
+                .justify_center()
+                .rounded_control()
+                .hover(move |s| s.bg(hover))
+                .child(lucide(icon).size_4().text_color(cx.tokens().sidebar_icon))
+        };
+        let hover = t.sidebar_row_hover;
+        div().flex().flex_col().flex_shrink_0().gap_1().px_2().pt_1().pb_2().child(
+            div()
+                .flex()
+                .min_w_0()
+                .items_center()
+                .gap_1()
+                .child(
+                    div()
+                        .id("fragen")
+                        .flex()
+                        .h_8()
+                        .min_w_0()
+                        .flex_1()
+                        .cursor_pointer()
+                        .items_center()
+                        .gap_2()
+                        .rounded_control()
+                        .px_2()
+                        .t_sm()
+                        .medium()
+                        .text_color(a(t.sidebar_foreground, 0.9))
+                        .hover(move |s| s.bg(hover))
+                        .child(lucide("messages-square").size_4().flex_shrink_0().text_color(t.sidebar_icon))
+                        .child(div().truncate().child("Fragen")),
+                )
+                .child(icon_btn("save-state", "folder-check", cx))
+                .child(icon_btn("backup", "archive", cx))
+                .child(icon_btn("settings", "settings", cx)),
+        )
+    }
+}

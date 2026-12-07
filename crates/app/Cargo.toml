@@ -13,3 +13,4 @@ mindpalace-core = { path = "../core" }
 gpui-kit = "0.13.0"
 serde_json.workspace = true
 anyhow.workspace = true
+serde.workspace = true

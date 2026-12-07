@@ -1,0 +1,272 @@
+//! The main window: sidebar, top bar with breadcrumbs and caption buttons, main view.
+
+use crate::state::{Selection, UiPrefs};
+use crate::theme::ActiveTokens as _;
+use crate::ui::*;
+use gpui_kit::component::input::{InputEvent, TextareaState};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use mindpalace_core::{
+    ai::{self, Formulated},
+    model::MindpalaceData,
+    providers::{self, Task},
+    settings::Settings,
+    storage,
+};
+use std::sync::Arc;
+use std::time::Instant;
+
+pub enum Formulating {
+    Idle,
+    Running,
+    Done { result: Formulated, model: Option<String>, secs: f32 },
+    Failed(String),
+}
+
+pub struct Workspace {
+    pub settings: Settings,
+    pub data: MindpalaceData,
+    pub load_error: Option<String>,
+    pub selection: Selection,
+    pub ui: UiPrefs,
+    pub logo: Arc<Image>,
+    pub composer: Entity<TextareaState>,
+    pub formulating: Formulating,
+    _subs: Vec<Subscription>,
+}
+
+impl Workspace {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let settings = Settings::load();
+        let (data, load_error) = match settings.data_dir() {
+            None => (MindpalaceData::default(), Some("Es ist noch kein Datenordner gewählt.".to_string())),
+            Some(dir) => match storage::load(&dir) {
+                Ok(d) => (d.unwrap_or_default(), None),
+                Err(e) => (MindpalaceData::default(), Some(format!("{e:#}"))),
+            },
+        };
+        let composer = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 8).placeholder("Gedanke oder Aufgabe notieren … @ für Bearbeiter oder Thema"));
+        let sub = cx.subscribe_in(&composer, window, |this, _, ev: &InputEvent, window, cx| {
+            if let InputEvent::PressEnter { shift: false, .. } = ev {
+                this.formulate(window, cx);
+            }
+        });
+        let dark = cx.tokens().dark;
+        Self {
+            settings,
+            data,
+            load_error,
+            selection: Selection::All,
+            ui: UiPrefs::load(),
+            logo: Arc::new(Image::from_bytes(ImageFormat::Svg, logo_svg(dark).into_bytes())),
+            composer,
+            formulating: Formulating::Idle,
+            _subs: vec![sub],
+        }
+    }
+
+    pub fn select(&mut self, sel: Selection, cx: &mut Context<Self>) {
+        self.selection = sel;
+        cx.notify();
+    }
+
+    pub fn toggle_tree(&mut self, key: &str, cx: &mut Context<Self>) {
+        if !self.ui.tree_open.remove(key) {
+            self.ui.tree_open.insert(key.to_string());
+        }
+        self.ui.save();
+        cx.notify();
+    }
+
+    pub fn selected_topic(&self) -> Option<&str> {
+        match &self.selection {
+            Selection::Topic(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    pub fn formulate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let note = self.composer.read(cx).value().trim().to_string();
+        if note.is_empty() || matches!(self.formulating, Formulating::Running) {
+            return;
+        }
+        self.composer.update(cx, |s, cx| s.set_value(note.clone(), window, cx));
+        let prompt = ai::build_formulate_prompt(&note, &self.data, self.selected_topic());
+        let settings = self.settings.clone();
+        self.formulating = Formulating::Running;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let started = Instant::now();
+            let res = cx.background_spawn(async move { providers::run_claude(&settings, Task::Formulate, &prompt, &ai::formulate_schema()) }).await;
+            let secs = started.elapsed().as_secs_f32();
+            this.update(cx, |this, cx| {
+                this.formulating = match res {
+                    Ok(ok) => match serde_json::from_value::<Formulated>(ok.data) {
+                        Ok(result) => Formulating::Done { result, model: ok.model, secs },
+                        Err(e) => Formulating::Failed(format!("Antwort unlesbar: {e}")),
+                    },
+                    Err(e) => Formulating::Failed(e),
+                };
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Breadcrumbs of the current view: (label, target when clickable).
+    fn crumbs(&self) -> Vec<(String, Option<Selection>)> {
+        match &self.selection {
+            Selection::Topic(id) => {
+                let mut v = vec![];
+                let mut cur = self.data.topic(id);
+                while let Some(t) = cur {
+                    v.push((t.name.clone(), Some(Selection::Topic(t.id.clone()))));
+                    cur = t.parent_id.as_deref().and_then(|p| self.data.topic(p));
+                }
+                v.reverse();
+                v
+            }
+            Selection::Archive(topic) => {
+                let mut v = vec![("Archiv".to_string(), Some(Selection::Archive(None)))];
+                if let Some(id) = topic {
+                    v.push((self.data.topic_path(id), None));
+                }
+                v
+            }
+            Selection::All => vec![("Alle Einträge".into(), None)],
+            Selection::Unsorted => vec![("Unsortiert".into(), None)],
+            Selection::Trash => vec![("Papierkorb".into(), None)],
+            Selection::People => vec![("Bearbeiter".into(), None)],
+        }
+    }
+
+    fn top_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = cx.tokens().clone();
+        let crumbs = self.crumbs();
+        let n = crumbs.len();
+        let up: Option<Selection> = match &self.selection {
+            Selection::All => None,
+            _ if n > 1 => crumbs[n - 2].1.clone(),
+            _ => Some(Selection::All),
+        };
+        let nav_btn = |id: &'static str, icon: &str, enabled: bool, cx: &App| {
+            button(id, BtnVariant::GhostMuted, BtnSize::IconSm, cx).when(!enabled, |b| b.opacity(0.64)).child(lucide(icon).size_4())
+        };
+        div()
+            .flex()
+            .h(px(40.))
+            .min_w_0()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1p5()
+            .pl_2()
+            .t_sm()
+            .window_control_area(WindowControlArea::Drag)
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_0p5()
+                    .child(nav_btn("nav-sidebar", "panel-left", true, cx))
+                    .child(nav_btn("nav-back", "arrow-left", false, cx))
+                    .child(nav_btn("nav-forward", "arrow-right", false, cx)),
+            )
+            .child(div().w_1p5().flex_shrink_0())
+            .child(
+                div()
+                    .id("crumb-home")
+                    .flex_shrink_0()
+                    .text_color(t.muted_foreground)
+                    .when_some(up, |d, sel| d.cursor_pointer().hover(|s| s.text_color(t.foreground)).on_click(cx.listener(move |this, _, _, cx| this.select(sel.clone(), cx))))
+                    .child("Mindpalace"),
+            )
+            .children(crumbs.into_iter().enumerate().map(|(i, (label, target))| {
+                let last = i == n - 1;
+                div()
+                    .flex()
+                    .min_w_0()
+                    .items_center()
+                    .gap_1p5()
+                    .child(div().text_color(a(t.muted_foreground, 0.6)).child("/"))
+                    .child(
+                        div()
+                            .id(("crumb", i))
+                            .truncate()
+                            .when(last, |d| d.medium().text_color(t.foreground))
+                            .when(!last, |d| {
+                                d.text_color(t.muted_foreground)
+                                    .cursor_pointer()
+                                    .hover(|s| s.text_color(t.foreground))
+                                    .when_some(target, |d, sel| d.on_click(cx.listener(move |this, _, _, cx| this.select(sel.clone(), cx))))
+                            })
+                            .child(label),
+                    )
+            }))
+            .child(div().flex_1().h_full())
+            .child(window_controls(window_is_maximized(cx), &t))
+    }
+}
+
+fn window_is_maximized(_cx: &App) -> bool {
+    false
+}
+
+/// Caption buttons like DevBench's windowChrome.ts: 46px wide, Segoe Fluent Icons 10px, red close.
+fn window_controls(maximized: bool, t: &crate::theme::Tokens) -> impl IntoElement {
+    let fg = a(t.foreground, 0.85);
+    let btn = |id: &'static str, glyph: char, area: WindowControlArea, close: bool| {
+        div()
+            .id(id)
+            .flex()
+            .h_full()
+            .w(px(46.))
+            .items_center()
+            .justify_center()
+            .font_family("Segoe Fluent Icons")
+            .text_size(px(10.))
+            .text_color(fg)
+            .window_control_area(area)
+            .map(|d| {
+                if close {
+                    d.hover(|s| s.bg(rgb(0xc42b1c)).text_color(white())).active(|s| s.bg(rgb(0xb3261a)).text_color(white()))
+                } else {
+                    d.hover(|s| s.bg(hsla(0., 0., 0.5, 0.18))).active(|s| s.bg(hsla(0., 0., 0.5, 0.28)))
+                }
+            })
+            .child(glyph.to_string())
+    };
+    div()
+        .flex()
+        .h_full()
+        .flex_shrink_0()
+        .child(btn("win-min", '\u{E921}', WindowControlArea::Min, false))
+        .child(btn("win-max", if maximized { '\u{E923}' } else { '\u{E922}' }, WindowControlArea::Max, false))
+        .child(btn("win-close", '\u{E8BB}', WindowControlArea::Close, true))
+}
+
+impl Render for Workspace {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = cx.tokens().clone();
+        let _ = window;
+        div()
+            .flex()
+            .size_full()
+            .bg(t.background)
+            .text_color(t.foreground)
+            .font_family("Funnel Sans")
+            .t_base()
+            .child(self.render_sidebar(cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_w_0()
+                    .flex_1()
+                    .bg(t.background)
+                    .child(self.top_bar(cx))
+                    .child(self.render_main(window, cx)),
+            )
+    }
+}
