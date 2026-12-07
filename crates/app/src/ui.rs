@@ -54,6 +54,28 @@ pub fn r(x: f32) -> Pixels {
     px(x * crate::REM)
 }
 
+/// ProviderIcon.tsx: Claude's mark (orange), OpenAI's mark (text colour), the local model's brand icon (text colour)
+/// or DevBench's server icon.
+pub fn provider_icon(settings: &mindpalace_core::settings::Settings) -> Icon {
+    match settings.active_provider() {
+        "codex" => Icon::empty().path("brand/openai.svg"),
+        "local" => {
+            let key = mindpalace_core::model_icons::pick_icon_key(
+                crate::assets::model_icon_keys(),
+                settings.local_model(),
+                None,
+                None,
+                Some(settings.local_base_url()),
+            );
+            match key {
+                Some(k) => Icon::empty().path(SharedString::from(format!("model-icons/{k}.svg"))),
+                None => lucide("server"),
+            }
+        }
+        _ => Icon::empty().path("brand/claude.svg").text_color(rgb(0xd97757)),
+    }
+}
+
 /// `color/alpha` as in Tailwind (`text-sidebar-foreground/90`).
 pub fn a(c: Hsla, alpha: f32) -> Hsla {
     Hsla { a: c.a * alpha, ..c }

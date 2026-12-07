@@ -14,3 +14,4 @@ gpui-kit = "0.13.0"
 serde_json.workspace = true
 anyhow.workspace = true
 serde.workspace = true
+rust-embed = { version = "8", features = ["include-exclude"] }

@@ -1,5 +1,6 @@
 //! Mindpalace – native app (GPUI). Being rebuilt to look exactly like the Electron version.
 
+mod assets;
 mod entries;
 mod main_view;
 mod sidebar;
@@ -17,7 +18,7 @@ pub const REM: f32 = 17.;
 
 fn main() {
     let started = Instant::now();
-    gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
+    gpui_kit::application().with_assets(assets::AppAssets).run(move |cx| {
         gpui_kit::init(cx);
         cx.text_system()
             .add_fonts(vec![

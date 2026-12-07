@@ -143,7 +143,7 @@ impl Workspace {
                     .items_center()
                     .justify_end()
                     .gap_1()
-                    .when(summarize, |d| d.child(button("summarize", BtnVariant::Outline, BtnSize::Sm, cx).child(lucide("sparkles").size_4()).child(label)))
+                    .when(summarize, |d| d.child(button("summarize", BtnVariant::Outline, BtnSize::Sm, cx).child(provider_icon(&self.settings).size_4()).child(label)))
                     .when(is_topic, |d| {
                         d.child(button("topic-settings", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("settings-2").size_4()))
                             .child(button("topic-menu", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("ellipsis").size_4()))

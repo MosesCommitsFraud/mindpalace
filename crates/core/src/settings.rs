@@ -83,6 +83,15 @@ impl Settings {
         self.str("/activeProvider")
     }
 
+    /// providers.local.model (configured model id, "" = first served).
+    pub fn local_model(&self) -> &str {
+        self.str("/providers/local/model")
+    }
+
+    pub fn local_base_url(&self) -> &str {
+        self.str("/providers/local/baseUrl")
+    }
+
     pub fn provider(&self, id: &str) -> ProviderSettings {
         let p = |k: &str| self.str(&format!("/providers/{id}/{k}")).to_string();
         ProviderSettings {
