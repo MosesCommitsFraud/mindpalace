@@ -16,7 +16,7 @@ import { GROUP } from "./components/styles";
 import { installCli, PROVIDER_LABEL, providerLabel, refreshStatus, startProviderWatch, useProviders } from "./lib/providers";
 import { boot, getState, hideToast, loadFromDisk, redoLast, undoLast, updateSettings, useStore } from "./lib/store";
 import { DraftInput } from "./components/providers/DraftInput";
-import { focusCapture, setView, useNarrow, useView } from "./lib/view";
+import { openNewNote, setView, useNarrow, useView } from "./lib/view";
 import { startQuickCaptureListener } from "./lib/quickCapture";
 import { importFromClipboard, importFromDrop, isImportDrag } from "./lib/importer";
 import { CustomReminderDialogHost, useReminderSync } from "./components/Reminders";
@@ -52,7 +52,6 @@ export function App() {
     );
   return (
     <TooltipProvider>
-      <WindowControls />
       {!settings.dataDir ? (
         <Onboarding />
       ) : (
@@ -69,6 +68,9 @@ export function App() {
           <Toast />
         </div>
       )}
+      {/* Last in the DOM on purpose: Electron applies app-region drag/no-drag in document order,
+          so the full-width drag titlebars must come first or they swallow the caption buttons. */}
+      <WindowControls />
     </TooltipProvider>
   );
 }
@@ -105,8 +107,7 @@ function ResponsiveSidebar() {
 
 /** Leaves "Fragen" if needed, then focuses the note composer once the list is mounted. */
 function openCapture() {
-  setView({ chatOpen: false });
-  setTimeout(focusCapture, 0);
+  openNewNote();
 }
 
 function isTyping(e: KeyboardEvent) {

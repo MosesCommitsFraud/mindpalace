@@ -88,6 +88,7 @@ import { ToggleGroup, ToggleGroupItem } from "./db/toggle-group";
 import { AssigneePill, Bullet, EntryRow } from "./EntryRow";
 import { Hint } from "./Hint";
 import { CopyTasksButton, PeopleView } from "./PeopleView";
+import { PriorityIcon } from "./PriorityIcon";
 import { openTasksOf } from "../lib/exportTasks";
 import { SimpleSelect } from "./SimpleSelect";
 import { DETAILS_CARD, DETAILS_ICON, DETAILS_ROW, GROUP, SECTION_LABEL } from "./styles";
@@ -178,7 +179,7 @@ function TopBar({ sel, d, search }: { sel: Selection; d: Derived; search: string
     if (sel.topicId) for (const t of topicPath(d.idx, sel.topicId)) crumbs.push({ label: t.name, onClick: () => select({ type: "archive", topicId: t.id }) });
   } else
     crumbs.push({
-      label: { all: "Alle Einträge", unsorted: "Unsortiert", trash: "Papierkorb", assignee: "Mitarbeiter", people: "Mitarbeiter" }[sel.type],
+      label: { all: "Alle Einträge", unsorted: "Unsortiert", trash: "Papierkorb", assignee: "Bearbeiter", people: "Bearbeiter" }[sel.type],
       onClick: sel.type === "assignee" ? () => select({ type: "people" }) : undefined,
     });
   if (sel.type === "assignee") crumbs.push({ label: sel.code });
@@ -263,7 +264,7 @@ function PageHeader({ sel, d, search, base }: { sel: Selection; d: Derived; sear
           <>
             {agg && agg.urgent > 0 && (
               <Hint label={`${agg.urgent} dringend`}>
-                <FlameIcon className="size-4 shrink-0 text-destructive" />
+                <PriorityIcon priority={4} className="size-4" />
               </Hint>
             )}
             {t.defaultAssignee && <AssigneePill code={t.defaultAssignee} />}
@@ -468,11 +469,16 @@ async function summarize(key: string, base: Entry[]) {
 
 /* ---------------- details card (DevBench thread details panel) ---------------- */
 
+/** Stat icon for "Dringend": the priority mark, grey while nothing is urgent. */
+function UrgentStatIcon({ className }: { className?: string }) {
+  return <PriorityIcon priority={4} className={cn(className, "[&>rect:first-child]:fill-current", !className?.includes("text-destructive") && "text-muted-foreground/60")} />;
+}
+
 function DetailsCard({ st, sel, search, base, inline }: { st: ReturnType<typeof stats>; sel: Selection; search: string; base: Entry[]; inline?: boolean }) {
   const sumKey = summaryKey(sel, search);
   const rows = [
     { icon: CircleDotIcon, label: "Offene Aufgaben", value: st.open, filter: "offen" as EntryFilter },
-    { icon: FlameIcon, label: "Dringend", value: st.urgent, tone: st.urgent ? "text-destructive" : "", filter: "offen" as EntryFilter },
+    { icon: UrgentStatIcon, label: "Dringend", value: st.urgent, tone: st.urgent ? "text-destructive" : "", filter: "offen" as EntryFilter },
     st.overdue
       ? { icon: CalendarClockIcon, label: "Überfällig", value: st.overdue, tone: "text-destructive", filter: "offen" as EntryFilter }
       : { icon: CalendarClockIcon, label: "Fällig in 7 Tagen", value: st.dueSoon, filter: "offen" as EntryFilter },
@@ -907,7 +913,7 @@ function Toolbar({ base }: { base: Entry[] }) {
         </div>
       </div>
       {showAssignees && (
-        <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+        <div className="-mx-1 -my-1 flex min-w-0 items-center gap-1 overflow-x-auto px-1 py-1 [scrollbar-width:none]">
           <span className="me-1 text-xs text-muted-foreground">Bearbeiter</span>
           {[{ code: null as string | null, label: "Alle" }, ...assignees.map((a) => ({ code: a, label: a })), { code: "__none", label: "Ohne" }].map((c) => {
             const on = assignee === c.code;
@@ -1053,7 +1059,7 @@ function FolderLevel({ topicId, entries, d, filterActive, depth, ui }: { topicId
               >
                 {c.name}
               </button>
-              <FlameIcon className="size-3.5 shrink-0 text-destructive" aria-label="dringend" />
+              <PriorityIcon priority={4} />
               {subfolders > 0 && (
                 <span className="shrink-0 rounded-sm bg-muted px-1.5 text-2xs leading-5 text-muted-foreground">
                   {subfolders} {subfolders === 1 ? "Unterordner" : "Unterordner"}

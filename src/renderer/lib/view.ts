@@ -92,6 +92,18 @@ export function focusCapture() {
   for (const f of focusListeners) f();
 }
 
+/**
+ * "Neue Notiz": go to a view that has the composer (leaving Fragen, search, people, archive or
+ * trash), scroll it into view and focus it once it is mounted.
+ */
+export function openNewNote() {
+  const v = getView();
+  const hasComposer = v.sel.type === "all" || v.sel.type === "topic" || v.sel.type === "unsorted" || v.sel.type === "assignee";
+  setView({ chatOpen: false, search: "", sidebarOpen: false, ...(hasComposer ? {} : { sel: { type: "all" } as Selection }) });
+  // Two frames: the view switch renders first, then the composer registers its focus listener.
+  requestAnimationFrame(() => requestAnimationFrame(focusCapture));
+}
+
 /** Below this window width the sidebar collapses into an overlay. */
 export const NARROW_QUERY = "(max-width: 759px)";
 

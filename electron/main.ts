@@ -26,7 +26,10 @@ const DEV_URL = process.env.MINDPALACE_DEV_URL || "";
 const isDev = !app.isPackaged || !!DEV_URL;
 const BG = "#fcfcfc";
 
-app.setAppUserModelId("app.mindpalace.desktop");
+// The installed app's Start-menu shortcut carries "app.mindpalace.desktop". Windows groups a window
+// with that id under the shortcut, so a dev run (electron.exe) would get Electron's icon in the
+// taskbar. Dev gets its own id; the window icon then comes from BrowserWindow.icon.
+app.setAppUserModelId(app.isPackaged ? "app.mindpalace.desktop" : "app.mindpalace.desktop.dev");
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();

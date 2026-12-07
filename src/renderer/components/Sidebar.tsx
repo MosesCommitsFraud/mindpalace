@@ -15,7 +15,9 @@ import {
   Settings2Icon,
   SquarePenIcon,
   Trash2Icon,
+  ChevronLeftIcon,
   FlameIcon,
+  PencilIcon,
   Redo2Icon,
   Undo2Icon,
   XIcon,
@@ -41,11 +43,13 @@ import { cn } from "../lib/cn";
 import { archiveTree, derived } from "../lib/derive";
 import { parseAssigneeTag, sortTasks } from "../lib/model";
 import { DEFAULT_SIDEBAR, redoLast, setUi, undoLast, useStore } from "../lib/store";
-import { focusCapture, sameSel, select, setView, useView, type Selection } from "../lib/view";
+import { openNewNote, sameSel, select, setView, useView, type Selection } from "../lib/view";
 import { Button } from "./db/button";
 import { Input } from "./db/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "./db/popover";
 import { AssigneePill } from "./EntryRow";
+import { AssigneeEditor } from "./Assignee";
+import { PriorityIcon } from "./PriorityIcon";
 import { AppLogo } from "./Logo";
 import { openTopicSettings } from "./TopicSettingsDialog";
 import { TopicIcon } from "./TopicIcon";
@@ -132,7 +136,7 @@ export function Sidebar() {
         {/* DevBench SidebarThreadHeader: the field lights up while focused or while a search is active. */}
         <div
           className={cn(
-            "flex h-8 min-w-0 cursor-text items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70",
+            "flex h-8 min-w-0 cursor-text items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-sm font-medium text-sidebar-foreground/90 hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70",
             search && "bg-sidebar-row-selected text-sidebar-foreground shadow-xs/5 ring-1 ring-inset ring-sidebar-border/70",
           )}
           onClick={() => searchRef.current?.focus()}
@@ -145,7 +149,7 @@ export function Sidebar() {
             onKeyDown={(e) => e.key === "Escape" && setView({ search: "" })}
             placeholder="Suchen"
             aria-label="Einträge durchsuchen (Ctrl+F)"
-            className="min-w-0 flex-1 bg-transparent text-sm font-normal text-sidebar-foreground outline-none placeholder:font-medium placeholder:text-sidebar-muted-foreground/80"
+            className="min-w-0 flex-1 bg-transparent text-sm font-normal text-sidebar-foreground outline-none placeholder:font-medium placeholder:text-sidebar-foreground/90"
           />
           {search ? (
             <Button size="icon-micro" variant="ghost-muted" aria-label="Suche leeren" onClick={() => setView({ search: "" })}>
@@ -161,17 +165,14 @@ export function Sidebar() {
         )}
         <button
           className={cn(ROW, "font-medium text-sidebar-foreground/90")}
-          onClick={() => {
-            setView({ chatOpen: false });
-            setTimeout(focusCapture, 0);
-          }}
+          onClick={openNewNote}
         >
           <SquarePenIcon className={ICON} />
           <span className="flex-1 truncate">Neue Notiz</span>
         </button>
                 <div className="flex gap-0.5">
           <Hint label={lastUndo ? `Rückgängig: ${lastUndo.label} (Ctrl+Z)` : "Nichts rückgängig zu machen"} side="right">
-            <button className={cn(ROW, "flex-1 font-medium text-sidebar-muted-foreground/80 disabled:opacity-64")} onClick={undoLast} disabled={!lastUndo}>
+            <button className={cn(ROW, "flex-1 font-medium text-sidebar-foreground/90 disabled:opacity-64")} onClick={undoLast} disabled={!lastUndo}>
               <Undo2Icon className={ICON} />
               <span className="flex-1 truncate">Rückgängig</span>
             </button>
@@ -179,7 +180,7 @@ export function Sidebar() {
           <Hint label={lastRedo ? `Wiederholen: ${lastRedo.label} (Ctrl+Y)` : "Nichts zu wiederholen"} side="right">
             <button
               aria-label="Wiederholen"
-              className={cn(ROW, "w-8 shrink-0 justify-center px-0 text-sidebar-muted-foreground/80 disabled:opacity-64")}
+              className={cn(ROW, "w-8 shrink-0 justify-center px-0 text-sidebar-foreground/90 disabled:opacity-64")}
               onClick={redoLast}
               disabled={!lastRedo}
             >
@@ -360,9 +361,10 @@ function TopicNode({ topic, depth }: { topic: Topic; depth: number }) {
       >
         <TopicIcon topic={topic} open={open && hasKids} className={cn(ICON, depth === 0 && "text-sidebar-foreground/70")} />
         <span className="min-w-0 flex-1 truncate">{topic.name}</span>
-        {agg.urgent > 0 && <FlameIcon className="size-3 shrink-0 text-destructive" aria-label={`${agg.urgent} dringend`} />}
-        {agg.open > 0 && <span className="shrink-0 text-xs tabular-nums text-sidebar-muted-foreground group-hover/row:invisible">{agg.open}</span>}
-        <span className={cn("absolute inset-y-0 flex items-center opacity-0 group-hover/row:opacity-100", hasKids ? "right-6" : "right-1")}>
+        {agg.urgent > 0 && <PriorityIcon priority={4} className="size-3" />}
+        {agg.open > 0 && <span className="shrink-0 text-xs tabular-nums text-sidebar-muted-foreground group-hover/row:hidden">{agg.open}</span>}
+        {/* Row actions slide in on hover and push the marks aside instead of covering them. */}
+        <span className="-ms-1.5 flex max-w-0 shrink-0 items-center overflow-hidden opacity-0 transition-[max-width,opacity,margin] duration-200 ease-out group-hover/row:ms-0 group-hover/row:max-w-12 group-hover/row:opacity-100 group-focus-within/row:ms-0 group-focus-within/row:max-w-12 group-focus-within/row:opacity-100">
           <Button
             size="icon-xs"
             variant="ghost-muted"
@@ -458,15 +460,15 @@ function TaskNode({ entry, depth }: { entry: Entry; depth: number }) {
         className={cn(ROW, "h-7 text-[13px] text-sidebar-muted-foreground")}
         style={pad(depth)}
       >
-        <TaskCheck size="sm" checked={false} urgent={entry.urgent} onChange={() => toggleDone(entry.id)} />
+        <TaskCheck size="sm" checked={false} urgent={entry.priority === 4} onChange={() => toggleDone(entry.id)} />
+        {entry.priority > 0 && <PriorityIcon priority={entry.priority} className="size-3" />}
         <span className="min-w-0 flex-1 truncate">{entry.title}</span>
-        {entry.urgent && <FlameIcon className="size-3 shrink-0 text-destructive" aria-label="dringend" />}
         {entry.subtasks.length > 0 && (
-          <span className="shrink-0 text-xs tabular-nums text-sidebar-muted-foreground/80 group-hover/row:invisible">
+          <span className="shrink-0 text-xs tabular-nums text-sidebar-muted-foreground/80 group-hover/row:hidden">
             {entry.subtasks.filter((s) => s.done).length}/{entry.subtasks.length}
           </span>
         )}
-        <span className="absolute inset-y-0 right-6 flex items-center opacity-0 group-hover/row:opacity-100">
+        <span className="-ms-1.5 flex max-w-0 shrink-0 items-center overflow-hidden opacity-0 transition-[max-width,opacity,margin] duration-200 ease-out group-hover/row:ms-0 group-hover/row:max-w-6 group-hover/row:opacity-100">
           <Button
             size="icon-micro"
             variant="ghost-muted"
@@ -510,7 +512,7 @@ function UnsortedRow() {
   const drop = useDrop((kind, id) => kind === "entry" && moveEntry(id, null), ["entry"]);
   return (
     <button
-      className={cn(ROW, "font-medium text-sidebar-muted-foreground/80", sameSel(sel, { type: "unsorted" }) && ROW_SELECTED, drop.over && ROW_DROP)}
+      className={cn(ROW, "font-medium text-sidebar-foreground/90", sameSel(sel, { type: "unsorted" }) && ROW_SELECTED, drop.over && ROW_DROP)}
       onClick={() => select({ type: "unsorted" })}
       {...drop.props}
     >
@@ -529,7 +531,7 @@ function TrashRow() {
     <button
       className={cn(
         ROW,
-        "font-medium text-sidebar-muted-foreground/80",
+        "font-medium text-sidebar-foreground/90",
         sameSel(sel, { type: "trash" }) && ROW_SELECTED,
         drop.over && "bg-destructive/8 ring-1 ring-inset ring-destructive/60",
       )}
@@ -557,7 +559,7 @@ function ArchiveSection() {
       <div
         role="button"
         tabIndex={0}
-        className={cn(ROW, "font-medium text-sidebar-muted-foreground/80", sameSel(sel, { type: "archive", topicId: null }) && ROW_SELECTED, drop.over && ROW_DROP)}
+        className={cn(ROW, "font-medium text-sidebar-foreground/90", sameSel(sel, { type: "archive", topicId: null }) && ROW_SELECTED, drop.over && ROW_DROP)}
         onClick={() => select({ type: "archive", topicId: null })}
         {...drop.props}
       >
@@ -620,6 +622,7 @@ function AssigneeDropdown() {
   const sel = useView((v) => v.sel);
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
   const current = sel.type === "assignee" ? sel.code : null;
   const openCount = (code: string) => d.active.filter((e) => e.kind === "aufgabe" && !e.done && e.assignee === code).length;
   const query = q.trim().toUpperCase();
@@ -637,11 +640,11 @@ function AssigneeDropdown() {
   };
 
   return (
-    <Popover open={open} onOpenChange={(o) => (setOpen(o), !o && setQ(""))}>
+    <Popover open={open} onOpenChange={(o) => (setOpen(o), !o && (setQ(""), setEditing(null)))}>
       <PopoverTrigger
         render={
           <button
-            className={cn(ROW, "font-medium text-sidebar-muted-foreground/80", (current || open || sel.type === "people") && ROW_SELECTED)}
+            className={cn(ROW, "font-medium text-sidebar-foreground/90", (current || open || sel.type === "people") && ROW_SELECTED)}
           />
         }
       >
@@ -651,6 +654,17 @@ function AssigneeDropdown() {
         <ChevronsUpDownIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
       </PopoverTrigger>
       <PopoverPopup side="right" align="start" sideOffset={8} padding="none" className="w-80">
+        {editing ? (
+          <div className="flex flex-col">
+            <button
+              onClick={() => setEditing(null)}
+              className="flex h-9 cursor-pointer items-center gap-1.5 border-b border-border/60 px-3 text-left text-xs text-muted-foreground hover:text-foreground"
+            >
+              <ChevronLeftIcon className="size-3.5" /> Alle Bearbeiter
+            </button>
+            <AssigneeEditor code={editing} onDone={() => setEditing(null)} />
+          </div>
+        ) : (
         <div className="flex flex-col">
           <div className="flex items-center justify-between px-3 pt-3 pb-2">
             <span className="text-sm font-semibold text-foreground">Bearbeiter</span>
@@ -689,18 +703,18 @@ function AssigneeDropdown() {
                     {n ? `${n} offene ${n === 1 ? "Aufgabe" : "Aufgaben"}` : "keine offenen Aufgaben"}
                   </span>
                   {current === a && <CheckIcon className="size-4 shrink-0 text-foreground" />}
-                  <Hint label={`${a} aus der Liste entfernen (Aufgaben behalten das Kürzel)`}>
+                  <Hint label={`${a} bearbeiten: Name, Farbe, löschen`}>
                     <Button
                       size="icon-xs"
                       variant="ghost-muted"
-                      aria-label={`${a} entfernen`}
-                      className="opacity-0 group-hover/assignee:opacity-100"
+                      aria-label={`${a} bearbeiten`}
+                      className="opacity-0 group-hover/assignee:opacity-100 focus-visible:opacity-100"
                       onClick={(e) => {
                         e.stopPropagation();
-                        removeAssignee(a);
+                        setEditing(a);
                       }}
                     >
-                      <XIcon />
+                      <PencilIcon />
                     </Button>
                   </Hint>
                 </div>
@@ -725,7 +739,7 @@ function AssigneeDropdown() {
               className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-2 text-left text-sm text-foreground outline-none hover:bg-accent"
             >
               <LayersIcon className="size-4 shrink-0 text-muted-foreground" />
-              <span className="flex-1 truncate">Übersicht: alle Aufgaben nach Mitarbeiter</span>
+              <span className="flex-1 truncate">Übersicht: alle Aufgaben nach Bearbeiter</span>
             </button>
           </div>
           {current && (
@@ -740,6 +754,7 @@ function AssigneeDropdown() {
             </div>
           )}
         </div>
+        )}
       </PopoverPopup>
     </Popover>
   );

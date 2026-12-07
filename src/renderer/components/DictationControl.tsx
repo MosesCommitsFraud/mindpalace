@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MicIcon, SquareIcon, XIcon } from "lucide-react";
 import { cn } from "../lib/cn";
-import { cancelDictation, getDictation, toggleDictation, useDictation, type DictCallbacks } from "../lib/dictation";
+import { cancelDictation, liveLevel, toggleDictation, useDictation, type DictCallbacks } from "../lib/dictation";
 import { keyLabel } from "../lib/dictationText";
 import { Button } from "./db/button";
 import { Hint } from "./Hint";
@@ -48,15 +48,17 @@ function useElapsed(since: number, running: boolean) {
 
 /** Ring around the stop button that grows with the voice level. */
 function MicHalo() {
-  const level = useDictation((s) => s.level);
-  const scale = 1 + voiceLevel(level) * 0.18;
-  return (
-    <span
-      aria-hidden
-      className="pointer-events-none absolute inset-0 rounded-[inherit] bg-destructive/15 transition-transform duration-100 ease-out motion-reduce:hidden"
-      style={{ transform: `scale(${scale})` }}
-    />
-  );
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      if (ref.current) ref.current.style.transform = `scale(${1 + voiceLevel(liveLevel()) * 0.18})`;
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  return <span ref={ref} aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-destructive/15 transition-transform duration-75 ease-out motion-reduce:hidden" />;
 }
 
 const BAR_COUNT = 24;
@@ -69,25 +71,30 @@ function voiceLevel(level: number): number {
 /** Rolling waveform: the newest level enters on the right, older ones scroll left and fade. */
 function Waveform({ live, className }: { live: boolean; className?: string }) {
   const [bars, setBars] = useState<number[]>(() => Array(BAR_COUNT).fill(0));
-  const phase = useRef(0);
   useEffect(() => {
-    const t = setInterval(() => {
-      phase.current += 1;
-      // Before the mic delivers levels (or while transcribing) a calm travelling wave keeps it alive.
-      // Noise gate + gentle gain, then smoothed against the previous bar so it does not twitch.
-      const raw = live ? voiceLevel(getDictation().level) : 0.14 + 0.08 * Math.sin(phase.current / 2.6);
-      setBars((b) => [...b.slice(1), b[b.length - 1] * 0.55 + raw * 0.45]);
-    }, 70);
-    return () => clearInterval(t);
+    let raf = 0;
+    let last = 0;
+    let phase = 0;
+    let prev = 0;
+    // Animation frames + the analyser's current window: the bar follows the voice within ~40 ms.
+    const tick = (t: number) => {
+      raf = requestAnimationFrame(tick);
+      if (t - last < 40) return;
+      last = t;
+      phase += 1;
+      const raw = live ? voiceLevel(liveLevel()) : 0.14 + 0.08 * Math.sin(phase / 3);
+      // Fast attack, slower release: quick to react, calm when the voice stops.
+      prev = raw > prev ? raw : prev * 0.6 + raw * 0.4;
+      const v = prev;
+      setBars((b) => [...b.slice(1), v]);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
   }, [live]);
   return (
     <span className={cn("flex h-5 items-center gap-[2px]", className)} aria-hidden="true">
       {bars.map((v, i) => (
-        <span
-          key={i}
-          className="w-[2px] rounded-full bg-current transition-[height] duration-100 ease-out"
-          style={{ height: `${Math.max(2, Math.round(20 * v))}px`, opacity: 0.25 + 0.75 * ((i + 1) / BAR_COUNT) }}
-        />
+        <span key={i} className="w-[2px] rounded-full bg-current" style={{ height: `${Math.max(2, Math.round(20 * v))}px`, opacity: 0.25 + 0.75 * ((i + 1) / BAR_COUNT) }} />
       ))}
     </span>
   );

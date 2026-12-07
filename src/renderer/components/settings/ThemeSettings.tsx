@@ -168,7 +168,7 @@ export function ThemeLibrary({ settings }: { settings: Settings }) {
 
   const renderWireframe = (mode: ThemeMode) => (
     <ThemeWireframe
-      className="h-[8.75rem]"
+      className="aspect-[16/10]"
       panes={
         mode === "system"
           ? [
@@ -181,7 +181,7 @@ export function ThemeLibrary({ settings }: { settings: Settings }) {
   );
 
   const renderModeTiles = () => (
-    <div aria-label="Farbschema" className="grid w-full grid-cols-3 gap-3" role="group">
+    <div aria-label="Farbschema" className="grid w-full grid-cols-[repeat(auto-fit,minmax(12.5rem,1fr))] gap-3" role="group">
       {(["system", "light", "dark"] as const).map((mode) => {
         const isActive = appearanceMode === mode;
         return (

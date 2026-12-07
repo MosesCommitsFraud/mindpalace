@@ -48,12 +48,24 @@ interface Rec {
   source: MediaStreamAudioSourceNode;
   proc: ScriptProcessorNode;
   sink: GainNode;
+  /** Live level for the waveform (no ScriptProcessor buffering delay). */
+  analyser: AnalyserNode;
   chunks: Float32Array[];
   rate: number;
   cb: DictCallbacks;
   maxTimer: ReturnType<typeof setTimeout>;
 }
 let rec: Rec | null = null;
+let liveBuf: Float32Array<ArrayBuffer> | null = null;
+
+/** Mic level right now (same 0..1 dB scale as levelOf), read straight from an AnalyserNode. */
+export function liveLevel(): number {
+  const a = rec?.analyser;
+  if (!a) return st.level;
+  if (!liveBuf || liveBuf.length !== a.fftSize) liveBuf = new Float32Array(a.fftSize);
+  a.getFloatTimeDomainData(liveBuf);
+  return levelOf(liveBuf);
+}
 let startToken = 0;
 
 function micError(e: unknown): string {
@@ -126,11 +138,15 @@ export async function startDictation(owner: string, cb: DictCallbacks): Promise<
     const lvl = levelOf(data);
     set({ level: st.level * 0.5 + lvl * 0.5 });
   };
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 512;
+  analyser.smoothingTimeConstant = 0;
+  source.connect(analyser);
   source.connect(proc);
   proc.connect(sink);
   sink.connect(ctx.destination);
   if (ctx.state === "suspended") await Promise.race([ctx.resume().catch(() => undefined), new Promise((r) => setTimeout(r, 500))]);
-  rec = { stream, ctx, source, proc, sink, chunks, rate: ctx.sampleRate, cb, maxTimer: setTimeout(() => void stopDictation(), MAX_MS) };
+  rec = { stream, ctx, source, proc, sink, analyser, chunks, rate: ctx.sampleRate, cb, maxTimer: setTimeout(() => void stopDictation(), MAX_MS) };
   set({ phase: "recording", startedAt: Date.now() });
 }
 

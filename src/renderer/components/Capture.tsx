@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { CheckIcon, ChevronDownIcon, FolderIcon, GitMergeIcon, LightbulbIcon, Link2Icon, MailIcon, SaveIcon, ShapesIcon, SquareCheckIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, FolderIcon, GitMergeIcon, LightbulbIcon, Link2Icon, MailIcon, ShapesIcon, SquareCheckIcon, XIcon } from "lucide-react";
 import type { ImportedMessage, Priority } from "../../shared/api";
 import { parseRecurrence, recurrenceToString } from "../../shared/reminders";
 import { addEntries, applyMerge, jumpToEntry, notifySimilar } from "../lib/actions";
@@ -26,7 +26,7 @@ import { Textarea } from "./db/textarea";
 import { AiIcon } from "./AiIcon";
 import { Hint } from "./Hint";
 import { SimpleSelect } from "./SimpleSelect";
-import { ComposerControl, ComposerSelectControl, ComposerSendButton, ComposerStopButton, ComposerSurface, COMPOSER_EDITOR } from "./db/composer";
+import { ComposerSelectControl, ComposerSendButton, ComposerStopButton, ComposerSurface, COMPOSER_EDITOR } from "./db/composer";
 import { Select, SelectItem, SelectPopup, SelectValue } from "./db/select";
 
 interface Draft extends FormulatedEntry {
@@ -368,7 +368,7 @@ export function Capture() {
                 }}
                 onSelect={mentions.sync}
                 onBlur={mentions.sync}
-                placeholder="Gedanke oder Aufgabe notieren … @ für Mitarbeiter oder Thema"
+                placeholder="Gedanke oder Aufgabe notieren … @ für Bearbeiter oder Thema"
                 onKeyDown={(e) => {
                   if (mentions.onKeyDown(e)) return;
                   // Enter sends, Shift+Enter is a new line; Strg+Umschalt+Enter saves without AI.
@@ -421,14 +421,6 @@ export function Capture() {
                   { value: "gedanke", label: "Gedanke" },
                 ]}
               />
-              {aiEnabled && !busy && (
-                <Hint label="Ohne KI unverändert speichern (Strg+Umschalt+Enter)">
-                  <ComposerControl disabled={!text.trim()} onClick={directSave} aria-label="Direkt speichern">
-                    <SaveIcon className="@xl/composer-surface:hidden" />
-                    <span className="hidden @xl/composer-surface:inline">Direkt speichern</span>
-                  </ComposerControl>
-                </Hint>
-              )}
             </ComposerSurface.Footer>
           </ComposerSurface.Main>
         </ComposerSurface.Host>
