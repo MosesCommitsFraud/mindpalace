@@ -129,3 +129,14 @@ test("priority: old urgent flags become Dringend, levels stay in sync with urgen
   const sorted = model.sortTasks([h, e, model.normalizeEntry({ id: "d", kind: "aufgabe", title: "x" })], "due").map((x) => x.id);
   assert.deepEqual(sorted, ["a", "b", "d"]);
 });
+
+test("a single entry copies as a short Teams message", async () => {
+  const ex = await loadModule("src/renderer/lib/exportTasks.ts");
+  const data = model.normalizeData({
+    topics: [{ id: "t", name: "LITEF" }],
+    entries: [{ id: "e", kind: "aufgabe", title: "Angebot schicken", body: "Mit Preisen", topicId: "t", priority: 4, due: "2026-12-09", assignee: "MH", subtasks: [{ id: "s", text: "PDF bauen", done: false }, { id: "s2", text: "Preise klären", done: true }] }],
+  });
+  const text = ex.entryToText(data, data.entries[0]);
+  assert.equal(text, "Angebot schicken (dringend, bis 09.12.2026)\nMit Preisen\n• PDF bauen");
+  assert.equal(ex.entryToHtml(data, data.entries[0]), "<p><b>Angebot schicken</b> (dringend, bis 09.12.2026)<br>Mit Preisen</p><ul><li>PDF bauen</li></ul>");
+});

@@ -50,7 +50,11 @@ export function normalizeData(raw: unknown): MindpalaceData {
     assignees: normalizeAssignees(d.assignees, entries, topics),
     assigneeColors:
       d.assigneeColors && typeof d.assigneeColors === "object"
-        ? Object.fromEntries(Object.entries(d.assigneeColors).filter(([k, v]) => typeof k === "string" && typeof v === "number" && v >= 0 && v < 360))
+        ? Object.fromEntries(
+            Object.entries(d.assigneeColors).filter(
+              ([k, v]) => typeof k === "string" && ((typeof v === "number" && v >= 0 && v < 360) || (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v))),
+            ),
+          )
         : {},
     snoozedStaleHint: d.snoozedStaleHint ?? {},
     assigneeAdoptionDismissed: !!d.assigneeAdoptionDismissed,
@@ -320,7 +324,7 @@ export const ASSIGNEE_HUES: { hue: number; label: string }[] = [
   { hue: 250, label: "Indigo" },
 ];
 
-export function assigneeHue(code: string, colors?: Record<string, number>): number {
+export function assigneeHue(code: string, colors?: Record<string, number | string>): number {
   const set = colors?.[code];
   if (typeof set === "number") return set;
   let h = 0;

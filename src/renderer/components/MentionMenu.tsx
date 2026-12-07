@@ -171,7 +171,7 @@ export function useMentions({
       <MentionDrawer placement={placement} kind={kind} onKind={(k) => (setKind(k), setActive(0))}>
         {items.length === 0 ? (
           <p className="px-3 pt-1.5 pb-2 text-xs text-secondary-label">
-            {kind === "person" ? "Noch keine Mitarbeiter. Tippe ein Kürzel, um eines anzulegen." : kind === "topic" ? "Noch keine Themen. Tippe einen Namen, um eines anzulegen." : "Tippe einen Namen oder ein Kürzel."}
+            {kind === "person" ? "Noch keine Bearbeiter. Tippe ein Kürzel, um einen anzulegen." : kind === "topic" ? "Noch keine Themen. Tippe einen Namen, um eines anzulegen." : "Tippe einen Namen oder ein Kürzel."}
           </p>
         ) : (
           items.map((it, i) => {
@@ -179,7 +179,7 @@ export function useMentions({
             const isNew = it.type === "new-topic" || (it.type === "person" && it.isNew);
             const Icon = isNew ? PlusIcon : it.type === "person" ? UserRoundIcon : FolderIcon;
             const label = it.type === "person" ? (it.isNew ? `@${it.code}` : `@${it.code}`) : it.type === "topic" ? it.label : it.name;
-            const description = isNew ? (it.type === "person" ? "Als Mitarbeiter anlegen" : "Als neues Thema anlegen") : it.type === "person" ? "Mitarbeiter" : "Thema";
+            const description = isNew ? (it.type === "person" ? "Als Bearbeiter anlegen" : "Als neues Thema anlegen") : it.type === "person" ? "Bearbeiter" : "Thema";
             return (
               <div
                 key={key}
@@ -220,7 +220,7 @@ function MentionDrawer({ placement, kind, onKind, children }: { placement: "abov
         [
           ["all", "Alle"],
           ["topic", "Themen"],
-          ["person", "Mitarbeiter"],
+          ["person", "Bearbeiter"],
         ] as const
       ).map(([k, label]) => (
         <button
@@ -244,7 +244,7 @@ function MentionDrawer({ placement, kind, onKind, children }: { placement: "abov
   return (
     <div
       role="listbox"
-      aria-label="Mitarbeiter oder Thema erwähnen"
+      aria-label="Bearbeiter oder Thema erwähnen"
       data-composer-command-drawer="true"
       className={cn(
         // Inset like DevBench's --chat-composer-drawer-inset and tucked 1rem under the composer.

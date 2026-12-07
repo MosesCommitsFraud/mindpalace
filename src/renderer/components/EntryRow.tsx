@@ -6,6 +6,7 @@ import {
   BellIcon,
   CalendarIcon,
   CheckIcon,
+  CopyIcon,
   FolderIcon,
   LightbulbIcon,
   CornerDownRightIcon,
@@ -42,7 +43,8 @@ import { buildStepsPrompt, buildStructurePrompt, runAi, STEPS_SCHEMA, STRUCTURE_
 import { cn } from "../lib/cn";
 import { derived } from "../lib/derive";
 import { assigneeHue, displayTitle, priorityFields, todayIso, formatDate, formatDue, isOverdue, parseAssigneeTag, pathLabel, topicPath } from "../lib/model";
-import { commit, showToast, useStore } from "../lib/store";
+import { commit, getState, showToast, useStore } from "../lib/store";
+import { copyEntry } from "../lib/exportTasks";
 import { setView, useView } from "../lib/view";
 import { Badge } from "./db/badge";
 import { Button } from "./db/button";
@@ -63,7 +65,8 @@ import { AssigneeAvatar } from "./Assignee";
 import { TopicPickerList } from "./TopicPicker";
 import { EntryPickerList, LinkChip } from "./EntryChip";
 
-export { AssigneePill } from "./Assignee";
+import { AssigneePill } from "./Assignee";
+export { AssigneePill };
 
 /** Avatar of the assignee (click = change). Without one, a "+ person" icon for the hover slot. */
 function AssigneePicker({ entry, empty }: { entry: Entry; empty?: boolean }) {
@@ -76,18 +79,17 @@ function AssigneePicker({ entry, empty }: { entry: Entry; empty?: boolean }) {
             <UserRoundPlusIcon />
           </MenuTrigger>
         ) : (
-          <MenuTrigger className="inline-flex h-5 cursor-pointer items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={(e) => e.stopPropagation()}>
-            <AssigneeAvatar code={entry.assignee!} />
+          <MenuTrigger className="inline-flex h-5 cursor-pointer items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={(e) => e.stopPropagation()}>
+            <AssigneePill code={entry.assignee!} />
           </MenuTrigger>
         )}
       </Hint>
       <MenuPopup align="end">
         <MenuGroupLabel>Bearbeiter</MenuGroupLabel>
-        {assignees.length === 0 && <div className="px-2 py-1.5 text-xs text-muted-foreground">Noch keine Mitarbeiter angelegt.</div>}
+        {assignees.length === 0 && <div className="px-2 py-1.5 text-xs text-muted-foreground">Noch keine Bearbeiter angelegt.</div>}
         {assignees.map((a) => (
           <MenuItem key={a} onClick={() => updateEntry(entry.id, { assignee: a }, `Bearbeiter ${a}`)}>
-            <AssigneeAvatar code={a} />
-            <span className="min-w-0 flex-1">{a}</span>
+            <AssigneePill code={a} className="min-w-9 justify-center" />
             {entry.assignee === a && <CheckIcon className="ms-auto size-3.5" />}
           </MenuItem>
         ))}
@@ -299,19 +301,8 @@ export function EntryRow({
               {!archiveView && <ReminderBell entry={entry} />}
               <RecurrenceMark entry={entry} />
             </span>
-            {entry.due && !entry.done && (
-              <span
-                className={cn(
-                  CHIP,
-                  "tabular-nums",
-                  isOverdue(entry) ? "border-destructive/30 bg-destructive/8 font-medium text-destructive" : entry.due === todayIso() ? "border-warning/40 bg-warning/10 text-warning-foreground" : "text-foreground/75",
-                )}
-              >
-                <CalendarIcon />
-                {formatDue(entry.due)}
-              </span>
-            )}
-            {isTask && entry.assignee && (archiveView ? <AssigneeAvatar code={entry.assignee} /> : <AssigneePicker entry={entry} />)}
+            {entry.due && !entry.done && <span className={cn("text-xs whitespace-nowrap tabular-nums", isOverdue(entry) ? "font-medium text-destructive" : "text-foreground/70")}>{formatDue(entry.due)}</span>}
+            {isTask && entry.assignee && (archiveView ? <AssigneePill code={entry.assignee} /> : <AssigneePicker entry={entry} />)}
           </div>
         </div>
 
@@ -424,6 +415,17 @@ export function EntryRow({
                 <MoreHorizontalIcon />
               </MenuTrigger>
               <MenuPopup align="end" className="min-w-56">
+                <MenuItem
+                  onClick={async () => {
+                    await copyEntry(getState().data, entry);
+                    showToast("Eintrag kopiert");
+                  }}
+                >
+                  <CopyIcon />
+                  Kopieren
+                  <span className="ms-auto ps-3 text-xs text-muted-foreground">für Teams</span>
+                </MenuItem>
+                <MenuSeparator />
                 {isTask && !entry.done && (
                   <MenuSub>
                     <MenuSubTrigger>
@@ -555,7 +557,7 @@ function PriorityMark({ entry }: { entry: Entry }) {
   return (
     <span className="inline-flex items-center gap-1">
       <PriorityIcon priority={entry.priority} />
-      {entry.priority === 4 && <span className="hidden font-medium text-destructive @2xl/entry:inline">Dringend</span>}
+      {entry.priority === 4 && <span className="hidden text-xs font-medium text-destructive @2xl/entry:inline">Dringend</span>}
     </span>
   );
 }

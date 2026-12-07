@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { CheckIcon, ChevronDownIcon, CopyIcon, ListFilterIcon, MoreHorizontalIcon, PlusIcon, Trash2Icon, UsersRoundIcon } from "lucide-react";
-import { addAssignee, removeAssignee } from "../lib/actions";
+import { CheckIcon, ChevronDownIcon, CopyIcon, ListFilterIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, UsersRoundIcon } from "lucide-react";
+import { addAssignee } from "../lib/actions";
+import { AssigneeAvatar, AssigneeEditor } from "./Assignee";
+import { Popover, PopoverPopup, PopoverTrigger } from "./db/popover";
 import { cn } from "../lib/cn";
 import { copyTasks, openTasksOf, peopleCodes, type PersonBlock } from "../lib/exportTasks";
 import { showToast, useStore } from "../lib/store";
@@ -57,12 +59,12 @@ export function PeopleView() {
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-card text-muted-foreground shadow-xs/5 [&_svg]:size-4">
           <UsersRoundIcon />
         </span>
-        <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight text-foreground">Mitarbeiter</h1>
+        <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight text-foreground">Bearbeiter</h1>
         <div className="ms-auto flex shrink-0 items-center gap-1">
           <CopyTasksButton blocks={blocks} label="Alle kopieren" size="sm" />
           <Button size="sm" variant="ghost-muted" onClick={() => setAdding(true)}>
             <PlusIcon />
-            Mitarbeiter
+            Bearbeiter
           </Button>
         </div>
       </div>
@@ -86,7 +88,7 @@ export function PeopleView() {
 
       {!codes.length && !adding && (
         <div className={cn(GROUP, "flex flex-col items-center gap-1 px-6 py-12 text-center")}>
-          <p className="text-sm font-medium text-foreground">Noch keine Mitarbeiter</p>
+          <p className="text-sm font-medium text-foreground">Noch keine Bearbeiter</p>
           <p className="text-xs text-muted-foreground">Lege Kürzel an, um Aufgaben zuzuteilen – oder schreibe @MF in eine Notiz.</p>
         </div>
       )}
@@ -108,6 +110,7 @@ export function PeopleView() {
 
 function PersonCard({ block, managed, defaultOpen = true }: { block: PersonBlock; managed: boolean; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
+  const [editOpen, setEditOpen] = useState(false);
   const { code, tasks } = block;
   const urgent = tasks.filter((e) => e.urgent).length;
   return (
@@ -115,6 +118,7 @@ function PersonCard({ block, managed, defaultOpen = true }: { block: PersonBlock
       <div className="flex h-8 items-center gap-2 px-1">
         <button className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm text-sm font-semibold text-foreground outline-none" onClick={() => setOpen(!open)}>
           <ChevronDownIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", !open && "-rotate-90")} />
+          {code && <AssigneeAvatar code={code} />}
           <span className="truncate">{code ?? "Ohne Bearbeiter"}</span>
         </button>
         <span className="text-xs tabular-nums text-muted-foreground">
@@ -133,17 +137,25 @@ function PersonCard({ block, managed, defaultOpen = true }: { block: PersonBlock
                   <ListFilterIcon />
                   Alle Aufgaben von {code} öffnen
                 </MenuItem>
-                {managed && (
-                  <>
-                    <MenuSeparator />
-                    <MenuItem variant="destructive" onClick={() => removeAssignee(code)}>
-                      <Trash2Icon />
-                      Aus der Liste entfernen
-                    </MenuItem>
-                  </>
-                )}
+                <MenuSeparator />
+                <MenuItem onClick={() => setEditOpen(true)}>
+                  <PencilIcon />
+                  {managed ? "Bearbeiten: Name, Farbe, löschen …" : "Kürzel bearbeiten …"}
+                </MenuItem>
               </MenuPopup>
             </Menu>
+          )}
+          {code && (
+            <Popover open={editOpen} onOpenChange={setEditOpen}>
+              <Hint label={`${code} bearbeiten: Name, Farbe, löschen`}>
+                <PopoverTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label={`${code} bearbeiten`} />}>
+                  <PencilIcon />
+                </PopoverTrigger>
+              </Hint>
+              <PopoverPopup align="end" padding="none" className="p-0">
+                <AssigneeEditor code={code} onDone={() => setEditOpen(false)} />
+              </PopoverPopup>
+            </Popover>
           )}
         </div>
       </div>

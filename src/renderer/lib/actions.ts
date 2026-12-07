@@ -570,7 +570,7 @@ export function renameAssignee(from: string, to: string): boolean {
   return true;
 }
 
-export function setAssigneeColor(code: string, hue: number) {
+export function setAssigneeColor(code: string, hue: number | string) {
   commit(`Farbe von ${code} geändert`, (d) => {
     d.assigneeColors = { ...(d.assigneeColors ?? {}), [code]: hue };
   });

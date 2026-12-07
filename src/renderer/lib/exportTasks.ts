@@ -24,9 +24,11 @@ export function openTasksOf(data: MindpalaceData, code: string | null): Entry[] 
 const dateDe = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+const PRIORITY_WORD = ["", "Priorität niedrig", "Priorität mittel", "Priorität hoch", "dringend"];
+
 function meta(e: Entry): string[] {
   const m: string[] = [];
-  if (e.urgent) m.push("dringend");
+  if (e.kind === "aufgabe" && e.priority) m.push(PRIORITY_WORD[e.priority]);
   if (e.due) m.push(`fällig ${dateDe(e.due)}`);
   return m;
 }
@@ -87,6 +89,53 @@ export function tasksToHtml(data: MindpalaceData, blocks: PersonBlock[]): string
     }
   }
   return out.join("");
+}
+
+/**
+ * One entry as a short message for the person who has to do it: no assignee, topic or labels,
+ * only the title (with "dringend" / due date), the description and what is still open.
+ */
+function messageParts(e: Entry) {
+  const info: string[] = [];
+  if (e.kind === "aufgabe" && e.priority === 4) info.push("dringend");
+  if (e.kind === "aufgabe" && e.due) info.push(`bis ${dateDe(e.due)}`);
+  const points = e.kind === "aufgabe" ? e.subtasks.filter((st) => !st.done).map((st) => st.text) : e.bullets;
+  return { title: e.title, info, body: e.body.trim(), points };
+}
+
+export function entryToText(_data: MindpalaceData, e: Entry): string {
+  const m = messageParts(e);
+  const out = [m.info.length ? `${m.title} (${m.info.join(", ")})` : m.title];
+  if (m.body) out.push(...m.body.split(/\n+/));
+  out.push(...m.points.map((p) => `• ${p}`));
+  return out.join("\n");
+}
+
+export function entryToHtml(_data: MindpalaceData, e: Entry): string {
+  const m = messageParts(e);
+  let html = `<p><b>${esc(m.title)}</b>${m.info.length ? ` (${esc(m.info.join(", "))})` : ""}`;
+  if (m.body) html += `<br>${esc(m.body).replace(/\n+/g, "<br>")}`;
+  html += "</p>";
+  if (m.points.length) html += `<ul>${m.points.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>`;
+  return html;
+}
+
+/** Copies one entry for a Teams chat or an e-mail (HTML with a plain-text fallback). */
+export async function copyEntry(data: MindpalaceData, e: Entry): Promise<void> {
+  await writeClipboard(entryToText(data, e), entryToHtml(data, e));
+}
+
+async function writeClipboard(text: string, html: string) {
+  try {
+    await navigator.clipboard.write([
+      new ClipboardItem({
+        "text/plain": new Blob([text], { type: "text/plain" }),
+        "text/html": new Blob([html], { type: "text/html" }),
+      }),
+    ]);
+  } catch {
+    await navigator.clipboard.writeText(text);
+  }
 }
 
 /** Copies rich HTML (Teams / Outlook keep the formatting) with a plain-text fallback. */
