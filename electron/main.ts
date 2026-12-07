@@ -120,14 +120,15 @@ function createWindow(): BrowserWindow {
     y: state.y,
     width: state.width,
     height: state.height,
-    minWidth: 900,
-    minHeight: 600,
+    minWidth: 480,
+    minHeight: 420,
     show: false,
     backgroundColor: BG,
     title: "Mindpalace",
     icon: iconPath(),
-    titleBarStyle: "hidden",
-    ...(process.platform === "win32" ? { titleBarOverlay: { color: BG, symbolColor: "#3f3f46", height: 48 } } : {}),
+    // macOS keeps its traffic lights; on Windows/Linux the page draws its own caption buttons
+    // (WindowControls.tsx), like DevBench's frameless window.
+    ...(process.platform === "darwin" ? { titleBarStyle: "hidden" as const } : { frame: false }),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -144,6 +145,10 @@ function createWindow(): BrowserWindow {
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => saveWindowState(win), 500);
   };
+  const sendState = () => {
+    if (!win.isDestroyed()) win.webContents.send("window:state", { maximized: win.isMaximized(), fullscreen: win.isFullScreen() });
+  };
+  for (const ev of ["maximize", "unmaximize", "enter-full-screen", "leave-full-screen", "restore"] as const) win.on(ev as "maximize", sendState);
   win.on("resize", scheduleSave);
   win.on("move", scheduleSave);
   win.on("close", () => saveWindowState(win));
@@ -296,6 +301,19 @@ function registerIpc(): void {
     } catch {
       win.setOverlayIcon(null, "");
     }
+  });
+  ipcMain.handle("window:control", (e, action: string) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    if (!win) return;
+    if (action === "minimize") win.minimize();
+    else if (action === "toggle-maximize") {
+      if (win.isMaximized()) win.unmaximize();
+      else win.maximize();
+    } else if (action === "close") win.close();
+  });
+  ipcMain.handle("window:getState", (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    return { maximized: !!win?.isMaximized(), fullscreen: !!win?.isFullScreen() };
   });
   ipcMain.on("window:openExternal", (_e, url: string) => {
     if (typeof url === "string" && isHttpUrl(url)) void shell.openExternal(url);
