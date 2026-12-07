@@ -1,0 +1,278 @@
+// Contract between the Electron main process (electron/*) and the renderer (src/renderer/*).
+// The preload script exposes `window.mindpalace: MindpalaceApi`.
+
+import type { UsageSummary, UsageSummaryInput } from "./usage/contracts";
+export type { UsageSummary, UsageSummaryInput } from "./usage/contracts";
+
+/* ------------------------------------------------------------------ */
+/* Data model (persisted as mindpalace.json in the user's data folder) */
+/* ------------------------------------------------------------------ */
+
+export type EntryKind = "gedanke" | "aufgabe";
+
+export interface Subtask {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface Entry {
+  id: string;
+  kind: EntryKind;
+  title: string;
+  /** Thoughts: the core sentence. Tasks: 1–2 neutral sentences. */
+  body: string;
+  /** Thoughts only: structured bullet points, "Stichwort: Inhalt" gets a bold keyword. */
+  bullets: string[];
+  topicId: string | null; // null = "Unsortiert"
+  due: string | null; // ISO date YYYY-MM-DD
+  urgent: boolean;
+  done: boolean;
+  doneAt: number | null;
+  subtasks: Subtask[];
+  /** Tasks only: one assignee short code, e.g. "MF". */
+  assignee: string | null;
+  pinned: boolean;
+  archived: boolean;
+  archivedAt: number | null;
+  /** The original quick note the entry was formulated from. */
+  original: string;
+  createdAt: number;
+  updatedAt: number;
+  /** Custom sort order within its folder (lower first). */
+  order: number;
+}
+
+export interface TopicSummary {
+  text: string;
+  at: number;
+}
+
+export interface Topic {
+  id: string;
+  name: string;
+  parentId: string | null;
+  /** Archived folders disappear from the normal tree and show up in the archive tree. */
+  archived: boolean;
+  archivedAt: number | null;
+  defaultAssignee: string | null;
+  summary: TopicSummary | null;
+  createdAt: number;
+}
+
+export interface TrashItem {
+  id: string;
+  deletedAt: number;
+  type: "entry" | "topic";
+  entry?: Entry;
+  topic?: Topic;
+  /** For topics: the ids of child topics / entries that moved up one level on delete. */
+  movedTopicIds?: string[];
+  movedEntryIds?: string[];
+}
+
+export interface MindpalaceData {
+  version: 1;
+  topics: Topic[];
+  entries: Entry[];
+  trash: TrashItem[];
+  assignees: string[];
+  /** Hints dismissed per topic ("Nicht jetzt"): topicId|"all" -> until timestamp. */
+  snoozedStaleHint: Record<string, number>;
+  assigneeAdoptionDismissed: boolean;
+}
+
+/* ------------------------------------------------------------------ */
+/* Settings (stored in Electron userData/settings.json)               */
+/* ------------------------------------------------------------------ */
+
+export type ProviderId = "claude" | "codex";
+export type ThemeMode = "light" | "dark" | "system";
+export type AiTask = "formulate" | "steps" | "summarize" | "structure";
+
+export interface ProviderSettings {
+  enabled: boolean;
+  /** Empty = auto-detect (PATH, DevBench tools folder, well-known install paths). */
+  binaryPath: string;
+  /** Empty = CLI default. e.g. "haiku", "sonnet", "opus" or "gpt-5.5-codex". */
+  modelQuick: string;
+  modelDefault: string;
+  /** Claude: --effort; Codex: model_reasoning_effort. Empty = CLI default. */
+  effortQuick: string;
+  effortDefault: string;
+  /** Codex only: CODEX_HOME override. Empty = ~/.codex */
+  homePath: string;
+}
+
+export interface Settings {
+  /** Folder that holds mindpalace.json and the Markdown mirror. Null until chosen in onboarding. */
+  dataDir: string | null;
+  theme: ThemeMode;
+  activeProvider: ProviderId;
+  providers: Record<ProviderId, ProviderSettings>;
+  /** Write Markdown files per topic next to mindpalace.json on every save. */
+  markdownMirror: boolean;
+  globalHotkey: string; // Electron accelerator, "" = off. Default "Alt+Shift+N"
+  autoCheckUpdates: boolean;
+  updateChannel: "latest" | "beta";
+}
+
+/* ------------------------------------------------------------------ */
+/* AI                                                                  */
+/* ------------------------------------------------------------------ */
+
+export interface AiRequest {
+  task: AiTask;
+  /** Full prompt text (system rules + context + user note), already built by the renderer. */
+  prompt: string;
+  /** JSON Schema the answer must follow. */
+  schema: Record<string, unknown>;
+  /** Optional provider override; default = settings.activeProvider. */
+  provider?: ProviderId;
+}
+
+export type AiResult =
+  | { ok: true; data: unknown; provider: ProviderId; model: string | null; durationMs: number; costUsd?: number }
+  | { ok: false; error: string; provider: ProviderId };
+
+/* ------------------------------------------------------------------ */
+/* Providers & usage (same shape as DevBench's usage limits)           */
+/* ------------------------------------------------------------------ */
+
+export interface CliInstallProgress {
+  id: ProviderId;
+  phase: "resolving" | "downloading" | "verifying" | "extracting" | "done" | "error";
+  percent: number; // 0..100 (downloading), else 0 or 100
+  version?: string;
+  message?: string;
+}
+
+export interface ProviderStatus {
+  id: ProviderId;
+  label: string; // "Claude Code" | "Codex"
+  enabled: boolean;
+  installed: boolean;
+  binaryPath: string | null;
+  /** "managed" = installed by Mindpalace into its tools folder; "system" = found on PATH/elsewhere; "custom" = settings.binaryPath. */
+  source: "managed" | "system" | "custom" | null;
+  version: string | null;
+  /** Latest known published version (cached), for the "Update" button. */
+  latestVersion: string | null;
+  updateAvailable: boolean;
+  auth: { status: "authenticated" | "unauthenticated" | "unknown"; account?: string; plan?: string };
+  message?: string;
+  checkedAt: number;
+}
+
+export interface UsageWindow {
+  /** "Session (5 Std.)", "Woche", "Woche · Opus" ... */
+  label: string;
+  usedPercent: number; // 0..100
+  resetsAt: string | null; // ISO
+  windowMinutes?: number;
+}
+
+export interface ProviderUsage {
+  id: ProviderId;
+  available: boolean;
+  plan?: string;
+  windows: UsageWindow[];
+  reason?: "unauthenticated" | "unsupported" | "failed";
+  message?: string;
+  checkedAt: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Updates (mirrors DevBench's desktop update states)                  */
+/* ------------------------------------------------------------------ */
+
+export type UpdateState =
+  | { status: "disabled"; reason: string } // dev build / portable
+  | { status: "idle"; checkedAt: number | null }
+  | { status: "checking" }
+  | { status: "available"; version: string; releaseNotes: string | null; releaseDate: string | null }
+  | { status: "downloading"; version: string; percent: number; bytesPerSecond: number }
+  | { status: "ready"; version: string; releaseNotes: string | null }
+  | { status: "upToDate"; checkedAt: number }
+  | { status: "error"; message: string };
+
+/* ------------------------------------------------------------------ */
+/* Bridge                                                              */
+/* ------------------------------------------------------------------ */
+
+export interface LoadResult {
+  /** null when the folder has no mindpalace.json yet. */
+  data: MindpalaceData | null;
+  path: string;
+}
+
+export interface MindpalaceApi {
+  platform: NodeJS.Platform;
+  appVersion(): Promise<string>;
+
+  settings: {
+    get(): Promise<Settings>;
+    update(patch: Partial<Settings>): Promise<Settings>;
+  };
+
+  storage: {
+    /** Opens a folder picker; returns the chosen folder or null. Does not change settings. */
+    pickFolder(): Promise<string | null>;
+    /** Loads mindpalace.json from settings.dataDir. */
+    load(): Promise<LoadResult>;
+    /** Atomically writes mindpalace.json (+ Markdown mirror if enabled). */
+    save(data: MindpalaceData, markdown: Record<string, string>): Promise<{ ok: true; savedAt: number } | { ok: false; error: string }>;
+    openFolder(): Promise<void>;
+    /** Save dialog for a backup ZIP; bytes produced by the renderer (JSZip). */
+    exportZip(fileName: string, bytes: Uint8Array): Promise<string | null>;
+    /** Save dialog for a single .json file. */
+    saveAs(fileName: string, json: string): Promise<string | null>;
+    /** Open dialog for a .json backup; returns its text or null. */
+    importJson(): Promise<string | null>;
+  };
+
+  ai: {
+    run(req: AiRequest): Promise<AiResult>;
+  };
+
+  providers: {
+    status(): Promise<ProviderStatus[]>;
+    usage(): Promise<ProviderUsage[]>;
+    /** Opens a terminal window running `claude` (then /login) or `codex login` so the user can sign in. */
+    login(id: ProviderId): Promise<void>;
+    /** Latest published CLI version (Claude: downloads.claude.ai stable channel, Codex: releases.openai.com latest channel). */
+    latestVersion(id: ProviderId): Promise<string | null>;
+    /** Downloads + verifies (SHA256) + activates the latest CLI into the app's managed tools folder. Also used for updates. */
+    install(id: ProviderId): Promise<{ ok: true; version: string } | { ok: false; error: string }>;
+    onInstallProgress(cb: (p: CliInstallProgress) => void): () => void;
+    /**
+     * Token/cost history from local Claude Code + Codex transcripts, as DevBench's usage.summary:
+     * the single local environment's UsageSummary (merge with src/shared/usage/usageMerge.mergeUsage,
+     * environmentId LOCAL_ENVIRONMENT_ID). Build the input with usageFormat.makeWindow(days, now, resolution).
+     * Rejects with "Usage read failed (invalidWindow|scanFailed): ..." on a bad window.
+     */
+    usageSummary(input: UsageSummaryInput): Promise<UsageSummary>;
+  };
+
+  updates: {
+    state(): Promise<UpdateState>;
+    check(): Promise<UpdateState>;
+    download(): Promise<void>;
+    install(): Promise<void>;
+    onState(cb: (s: UpdateState) => void): () => void;
+  };
+
+  window: {
+    /** Taskbar overlay with the number of open tasks (0 = none). */
+    setBadge(count: number, dataUrl: string | null): void;
+    /** Fired when the global hotkey brings the window to front. */
+    onQuickCapture(cb: () => void): () => void;
+    openExternal(url: string): void;
+  };
+}
+
+declare global {
+  interface Window {
+    mindpalace: MindpalaceApi;
+  }
+}

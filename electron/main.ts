@@ -1,0 +1,339 @@
+// Electron main process for Mindpalace.
+import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, screen, shell } from "electron";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { AiRequest, CliInstallProgress, MindpalaceData, ProviderId, Settings, UpdateState } from "../src/shared/api";
+import { runAi } from "./ai";
+import { autoUpdateManaged, installCli } from "./cliManager";
+import type { CoreContext } from "./context";
+import { allProviderStatus, codexHome, latestVersion, openLogin } from "./providers";
+import { getSettings, onSettingsChange, updateSettings } from "./settings";
+import * as storage from "./storage";
+import { checkForUpdates, downloadUpdate, getUpdateState, initUpdater, installUpdate } from "./updater";
+import { allUsage } from "./usage";
+import { UsageSummaryService, type UsageSourceDir } from "./usageHistory";
+import { RatesStore } from "./usagePricing";
+import type { UsageSummaryInput } from "../src/shared/api";
+
+const DEV_URL = process.env.MINDPALACE_DEV_URL || "";
+const isDev = !app.isPackaged || !!DEV_URL;
+const BG = "#fcfcfc";
+
+app.setAppUserModelId("app.mindpalace.desktop");
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
+}
+
+let mainWindow: BrowserWindow | null = null;
+
+const ctx: CoreContext = {
+  toolsDir: path.join(app.getPath("userData"), "tools"),
+  getSettings,
+  fetch: (input, init) => net.fetch(input as string, init as RequestInit),
+};
+
+/** Token/cost history (DevBench usage.summary): enabled providers' transcript folders. */
+const usageSummaryService = new UsageSummaryService({
+  sources: () => {
+    const s = getSettings();
+    const dirs: UsageSourceDir[] = [];
+    if (s.providers.claude.enabled) {
+      const claudeHome = process.env.CLAUDE_CONFIG_DIR?.trim() || path.join(os.homedir(), ".claude");
+      dirs.push({ provider: "claude", dir: path.resolve(claudeHome, "projects") });
+    }
+    if (s.providers.codex.enabled) dirs.push({ provider: "codex", dir: path.resolve(codexHome(ctx), "sessions") });
+    return dirs;
+  },
+  rates: new RatesStore({ cacheFile: path.join(app.getPath("userData"), "usage-model-rates.json"), fetch: ctx.fetch }),
+  cacheFile: path.join(app.getPath("userData"), "usage-cache.json"),
+});
+
+/* ------------------------------------------------------------------ */
+/* Window                                                              */
+/* ------------------------------------------------------------------ */
+
+interface WindowState {
+  x?: number;
+  y?: number;
+  width: number;
+  height: number;
+  maximized?: boolean;
+}
+
+const windowStateFile = () => path.join(app.getPath("userData"), "window.json");
+
+function loadWindowState(): WindowState {
+  const fallback: WindowState = { width: 1280, height: 820 };
+  try {
+    const s = JSON.parse(readFileSync(windowStateFile(), "utf8")) as WindowState;
+    if (!(s.width >= 900 && s.height >= 600)) return fallback;
+    if (typeof s.x === "number" && typeof s.y === "number") {
+      // only restore the position when it is still (mostly) on a connected display
+      const visible = screen.getAllDisplays().some((d) => {
+        const a = d.workArea;
+        return s.x! + 100 < a.x + a.width && s.x! + s.width - 100 > a.x && s.y! >= a.y - 10 && s.y! + 40 < a.y + a.height;
+      });
+      if (!visible) return { width: s.width, height: s.height, maximized: s.maximized };
+    }
+    return s;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveWindowState(win: BrowserWindow): void {
+  try {
+    const b = win.getNormalBounds();
+    const s: WindowState = { x: b.x, y: b.y, width: b.width, height: b.height, maximized: win.isMaximized() };
+    writeFileSync(windowStateFile(), JSON.stringify(s), "utf8");
+  } catch {
+    /* ignore */
+  }
+}
+
+function iconPath(): string | undefined {
+  const candidates = [path.join(__dirname, "icon.png"), path.join(app.getAppPath(), "build", "icon.png")];
+  return candidates.find((p) => existsSync(p));
+}
+
+function isHttpUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function isAppUrl(url: string): boolean {
+  if (DEV_URL) return url.startsWith(DEV_URL);
+  return url.startsWith("file://");
+}
+
+function createWindow(): BrowserWindow {
+  const state = loadWindowState();
+  const win = new BrowserWindow({
+    x: state.x,
+    y: state.y,
+    width: state.width,
+    height: state.height,
+    minWidth: 900,
+    minHeight: 600,
+    show: false,
+    backgroundColor: BG,
+    title: "Mindpalace",
+    icon: iconPath(),
+    titleBarStyle: "hidden",
+    ...(process.platform === "win32" ? { titleBarOverlay: { color: BG, symbolColor: "#3f3f46", height: 48 } } : {}),
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      spellcheck: true,
+    },
+  });
+  if (state.maximized) win.maximize();
+  win.once("ready-to-show", () => win.show());
+
+  let saveTimer: NodeJS.Timeout | null = null;
+  const scheduleSave = () => {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => saveWindowState(win), 500);
+  };
+  win.on("resize", scheduleSave);
+  win.on("move", scheduleSave);
+  win.on("close", () => saveWindowState(win));
+  win.on("closed", () => {
+    if (mainWindow === win) mainWindow = null;
+  });
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isHttpUrl(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  win.webContents.on("will-navigate", (e, url) => {
+    if (isAppUrl(url)) return;
+    e.preventDefault();
+    if (isHttpUrl(url)) void shell.openExternal(url);
+  });
+
+  if (isDev) {
+    win.webContents.on("before-input-event", (e, input) => {
+      if (input.type !== "keyDown") return;
+      const key = input.key.toLowerCase();
+      if (input.control && input.shift && key === "i") {
+        win.webContents.toggleDevTools();
+        e.preventDefault();
+      } else if (key === "f5" || (input.control && !input.shift && key === "r")) {
+        win.webContents.reload();
+        e.preventDefault();
+      }
+    });
+  }
+
+  if (DEV_URL) void win.loadURL(DEV_URL);
+  else void win.loadFile(path.join(app.getAppPath(), "dist", "index.html"));
+  return win;
+}
+
+function showWindow(): BrowserWindow {
+  if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createWindow();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  if (!mainWindow.isVisible()) mainWindow.show();
+  mainWindow.focus();
+  return mainWindow;
+}
+
+function sendAll(channel: string, payload?: unknown): void {
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) w.webContents.send(channel, payload);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Global hotkey / theme                                               */
+/* ------------------------------------------------------------------ */
+
+let registeredHotkey = "";
+
+function registerHotkey(accel: string): void {
+  if (registeredHotkey) {
+    globalShortcut.unregister(registeredHotkey);
+    registeredHotkey = "";
+  }
+  if (!accel) return;
+  try {
+    const ok = globalShortcut.register(accel, () => {
+      const win = showWindow();
+      win.webContents.send("window:quickCapture");
+    });
+    if (ok) registeredHotkey = accel;
+    else console.warn(`[hotkey] ${accel} is already in use`);
+  } catch (e) {
+    console.warn(`[hotkey] invalid accelerator ${accel}`, (e as Error).message);
+  }
+}
+
+function applyTheme(s: Settings): void {
+  nativeTheme.themeSource = s.theme;
+  updateTitleBarOverlay();
+}
+
+/** Keep the native window controls in step with the page background (light / dark). */
+function updateTitleBarOverlay(): void {
+  if (process.platform !== "win32") return;
+  const dark = nativeTheme.shouldUseDarkColors;
+  for (const w of BrowserWindow.getAllWindows()) {
+    try {
+      w.setTitleBarOverlay({ color: dark ? "#000000" : BG, symbolColor: dark ? "#d4d4d8" : "#3f3f46", height: 48 });
+      w.setBackgroundColor(dark ? "#000000" : BG);
+    } catch {
+      /* window without overlay */
+    }
+  }
+}
+nativeTheme.on("updated", updateTitleBarOverlay);
+
+/* ------------------------------------------------------------------ */
+/* IPC                                                                 */
+/* ------------------------------------------------------------------ */
+
+const isProvider = (id: unknown): id is ProviderId => id === "claude" || id === "codex";
+
+function broadcastInstall(p: CliInstallProgress): void {
+  sendAll("providers:installProgress", p);
+}
+
+function registerIpc(): void {
+  ipcMain.handle("app:version", () => app.getVersion());
+
+  ipcMain.handle("settings:get", () => getSettings());
+  ipcMain.handle("settings:update", (_e, patch: Partial<Settings>) => updateSettings(patch));
+
+  ipcMain.handle("storage:pickFolder", () => storage.pickFolder());
+  ipcMain.handle("storage:load", () => storage.load());
+  ipcMain.handle("storage:save", (_e, data: MindpalaceData, markdown: Record<string, string>) => storage.save(data, markdown));
+  ipcMain.handle("storage:openFolder", () => storage.openFolder());
+  ipcMain.handle("storage:exportZip", (_e, fileName: string, bytes: Uint8Array) => storage.exportZip(fileName, bytes));
+  ipcMain.handle("storage:saveAs", (_e, fileName: string, json: string) => storage.saveAs(fileName, json));
+  ipcMain.handle("storage:importJson", () => storage.importJson());
+
+  ipcMain.handle("ai:run", (_e, req: AiRequest) => runAi(ctx, req));
+
+  ipcMain.handle("providers:status", () => allProviderStatus(ctx));
+  ipcMain.handle("providers:usage", () => allUsage(ctx));
+  ipcMain.handle("providers:login", (_e, id: ProviderId) => {
+    if (!isProvider(id)) throw new Error("Unbekannter Anbieter");
+    return openLogin(ctx, id);
+  });
+  ipcMain.handle("providers:latestVersion", (_e, id: ProviderId) => (isProvider(id) ? latestVersion(ctx, id) : null));
+  ipcMain.handle("providers:install", (_e, id: ProviderId) => {
+    if (!isProvider(id)) return { ok: false, error: "Unbekannter Anbieter" };
+    return installCli(ctx, id, broadcastInstall);
+  });
+
+  ipcMain.handle("providers:usageSummary", (_e, input: UsageSummaryInput) => usageSummaryService.summary(input));
+
+  ipcMain.handle("updates:getState", () => getUpdateState());
+  ipcMain.handle("updates:check", () => checkForUpdates());
+  ipcMain.handle("updates:download", () => downloadUpdate());
+  ipcMain.handle("updates:install", () => installUpdate());
+
+  ipcMain.on("window:setBadge", (e, count: number, dataUrl: string | null) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    if (!win || process.platform !== "win32") return;
+    if (!count || count <= 0 || !dataUrl) {
+      win.setOverlayIcon(null, "");
+      return;
+    }
+    try {
+      const img = nativeImage.createFromDataURL(dataUrl);
+      win.setOverlayIcon(img.isEmpty() ? null : img, `${count} offene Aufgaben`);
+    } catch {
+      win.setOverlayIcon(null, "");
+    }
+  });
+  ipcMain.on("window:openExternal", (_e, url: string) => {
+    if (typeof url === "string" && isHttpUrl(url)) void shell.openExternal(url);
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Lifecycle                                                           */
+/* ------------------------------------------------------------------ */
+
+app.on("second-instance", () => showWindow());
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});
+
+app.on("will-quit", () => globalShortcut.unregisterAll());
+
+void app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
+  const settings = getSettings();
+  applyTheme(settings);
+  registerIpc();
+
+  onSettingsChange((next, prev) => {
+    if (next.globalHotkey !== prev.globalHotkey) registerHotkey(next.globalHotkey);
+    if (next.theme !== prev.theme) applyTheme(next);
+  });
+
+  initUpdater((s: UpdateState) => sendAll("updates:state", s));
+  mainWindow = createWindow();
+  updateTitleBarOverlay();
+  registerHotkey(settings.globalHotkey);
+
+  // Background update of CLIs Mindpalace installed itself: shortly after start, then daily.
+  const cliUpdate = () => void autoUpdateManaged(ctx, broadcastInstall).catch((e) => console.warn("[cli] auto update failed", e));
+  setTimeout(cliUpdate, 30_000);
+  setInterval(cliUpdate, 24 * 60 * 60 * 1000);
+
+  app.on("activate", () => showWindow());
+});

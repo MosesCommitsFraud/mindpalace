@@ -1,0 +1,85 @@
+import { useSyncExternalStore } from "react";
+
+export type Selection =
+  | { type: "all" }
+  | { type: "topic"; id: string }
+  | { type: "unsorted" }
+  | { type: "trash" }
+  | { type: "archive"; topicId: string | null }
+  | { type: "assignee"; code: string };
+
+export type EntryFilter = "all" | "gedanken" | "offen" | "erledigt";
+
+export interface ViewState {
+  sel: Selection;
+  filter: EntryFilter;
+  /** null = alle, "__none" = ohne Bearbeiter */
+  assignee: string | null;
+  search: string;
+  searchArchive: boolean;
+  /** Show only stale thoughts (from the "Ansehen" button of the stale hint). */
+  staleOnly: boolean;
+  /** Entry to scroll to + flash. */
+  focusEntry: string | null;
+  /** Entry ids with expanded body / bullets in the list. */
+  expanded: Record<string, boolean>;
+  settingsOpen: false | "general" | "providers" | "usage" | "updates";
+}
+
+let view: ViewState = {
+  sel: { type: "all" },
+  filter: "all",
+  assignee: null,
+  search: "",
+  searchArchive: false,
+  staleOnly: false,
+  focusEntry: null,
+  expanded: {},
+  settingsOpen: false,
+};
+const ls = new Set<() => void>();
+
+export function getView() {
+  return view;
+}
+
+export function setView(patch: Partial<ViewState> | ((v: ViewState) => Partial<ViewState>)) {
+  const p = typeof patch === "function" ? patch(view) : patch;
+  view = { ...view, ...p };
+  for (const l of ls) l();
+}
+
+export function useView<T>(sel: (v: ViewState) => T): T {
+  return useSyncExternalStore(
+    (l) => {
+      ls.add(l);
+      return () => ls.delete(l);
+    },
+    () => sel(view),
+  );
+}
+
+export function select(sel: Selection) {
+  setView({ sel, staleOnly: false, search: "" });
+}
+
+export function sameSel(a: Selection, b: Selection) {
+  if (a.type !== b.type) return false;
+  if (a.type === "topic" && b.type === "topic") return a.id === b.id;
+  if (a.type === "archive" && b.type === "archive") return a.topicId === b.topicId;
+  if (a.type === "assignee" && b.type === "assignee") return a.code === b.code;
+  return true;
+}
+
+/* Focus bus for the capture input (N key, global hotkey). */
+type Fn = () => void;
+const focusListeners = new Set<Fn>();
+export function onFocusCapture(fn: Fn) {
+  focusListeners.add(fn);
+  return () => {
+    focusListeners.delete(fn);
+  };
+}
+export function focusCapture() {
+  for (const f of focusListeners) f();
+}
