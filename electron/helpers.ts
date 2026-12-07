@@ -8,6 +8,8 @@ import type { AiTask, ProviderId, ProviderSettings, Settings, UsageWindow } from
 export const DEFAULT_SETTINGS: Settings = {
   dataDir: null,
   theme: "light",
+  themeId: "default",
+  themeHalves: {},
   activeProvider: "claude",
   providers: {
     claude: {
