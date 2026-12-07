@@ -1,13 +1,13 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Topic } from "../../shared/api";
 import { commit, useStore } from "../lib/store";
-import { cn } from "../lib/cn";
 import { Button } from "./db/button";
 import { Dialog, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle, DialogDescription } from "./db/dialog";
 import { Input } from "./db/input";
 import { Label } from "./db/label";
 import { SimpleSelect } from "./SimpleSelect";
-import { TOPIC_ICONS, TopicIcon } from "./TopicIcon";
+import { IconPicker } from "./IconPicker";
+import { normalizeIconKey, TopicIcon } from "./TopicIcon";
 
 /* Which topic's settings are open (one dialog for the whole app, mounted in App). */
 let openId: string | null = null;
@@ -36,7 +36,7 @@ export function TopicSettingsDialog() {
 function TopicSettingsForm({ topic }: { topic: Topic }) {
   const assignees = useStore((s) => s.data.assignees);
   const [name, setName] = useState(topic.name);
-  const [icon, setIcon] = useState<string>(topic.icon ?? "folder");
+  const [icon, setIcon] = useState<string>(normalizeIconKey(topic.icon));
   const [assignee, setAssignee] = useState(topic.defaultAssignee ?? "");
   useEffect(() => setName(topic.name), [topic.name]);
 
@@ -73,24 +73,7 @@ function TopicSettingsForm({ topic }: { topic: Topic }) {
           </div>
           <div className="flex flex-col gap-2">
             <Label>Symbol</Label>
-            <div className="grid grid-cols-9 gap-1">
-              {Object.entries(TOPIC_ICONS).map(([key, { icon: I, label }]) => (
-                <button
-                  key={key}
-                  type="button"
-                  title={label}
-                  aria-label={label}
-                  aria-pressed={icon === key}
-                  onClick={() => setIcon(key)}
-                  className={cn(
-                    "grid aspect-square cursor-pointer place-items-center rounded-lg border border-transparent text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-                    icon === key && "border-border bg-accent text-foreground shadow-xs/5",
-                  )}
-                >
-                  <I className="size-4" />
-                </button>
-              ))}
-            </div>
+            <IconPicker value={icon} onPick={(key) => setIcon(key ?? "folder")} className="overflow-hidden rounded-lg border" listClassName="h-56" />
           </div>
           <div className="flex flex-col gap-2">
             <Label>Standard-Bearbeiter</Label>

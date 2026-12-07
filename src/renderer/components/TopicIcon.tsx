@@ -37,11 +37,12 @@ import {
   WrenchIcon,
   ZapIcon,
 } from "lucide-react";
+import { useEffect, useSyncExternalStore } from "react";
 import type { Topic } from "../../shared/api";
 import { derived } from "../lib/derive";
 import { useStore } from "../lib/store";
 
-/** Icons a topic can use (Themen-Einstellungen). Keys are stored in Topic.icon. */
+/** Quick picks shown above the full Lucide search. Keys are Lucide icon names (kebab-case), stored in Topic.icon. */
 export const TOPIC_ICONS: Record<string, { icon: LucideIcon; label: string }> = {
   folder: { icon: FolderIcon, label: "Ordner" },
   briefcase: { icon: BriefcaseIcon, label: "Arbeit" },
@@ -55,13 +56,13 @@ export const TOPIC_ICONS: Record<string, { icon: LucideIcon; label: string }> = 
   mail: { icon: MailIcon, label: "Kommunikation" },
   megaphone: { icon: MegaphoneIcon, label: "Marketing" },
   wallet: { icon: WalletIcon, label: "Finanzen" },
-  cart: { icon: ShoppingCartIcon, label: "Einkauf" },
+  "shopping-cart": { icon: ShoppingCartIcon, label: "Einkauf" },
   building: { icon: BuildingIcon, label: "Firma" },
-  home: { icon: HomeIcon, label: "Privat" },
+  house: { icon: HomeIcon, label: "Privat" },
   heart: { icon: HeartIcon, label: "Gesundheit" },
-  graduation: { icon: GraduationCapIcon, label: "Lernen" },
-  book: { icon: BookOpenIcon, label: "Wissen" },
-  file: { icon: FileTextIcon, label: "Dokumente" },
+  "graduation-cap": { icon: GraduationCapIcon, label: "Lernen" },
+  "book-open": { icon: BookOpenIcon, label: "Wissen" },
+  "file-text": { icon: FileTextIcon, label: "Dokumente" },
   code: { icon: CodeIcon, label: "Code" },
   bug: { icon: BugIcon, label: "Fehler" },
   server: { icon: ServerIcon, label: "Server" },
@@ -72,7 +73,7 @@ export const TOPIC_ICONS: Record<string, { icon: LucideIcon; label: string }> = 
   wrench: { icon: WrenchIcon, label: "Wartung" },
   zap: { icon: ZapIcon, label: "Schnell" },
   shield: { icon: ShieldIcon, label: "Sicherheit" },
-  flask: { icon: FlaskConicalIcon, label: "Forschung" },
+  "flask-conical": { icon: FlaskConicalIcon, label: "Forschung" },
   beaker: { icon: BeakerIcon, label: "Experiment" },
   globe: { icon: GlobeIcon, label: "Web" },
   palette: { icon: PaletteIcon, label: "Design" },
@@ -80,9 +81,61 @@ export const TOPIC_ICONS: Record<string, { icon: LucideIcon; label: string }> = 
   plane: { icon: PlaneIcon, label: "Reise" },
 };
 
+/** German labels of the quick picks, so the search finds them by those words too. */
+export const TOPIC_ICON_LABELS: Record<string, string> = Object.fromEntries(Object.entries(TOPIC_ICONS).map(([k, v]) => [k, v.label]));
+
+/** Keys of the old fixed icon set that are not Lucide names (data saved before the Lucide search). */
+const LEGACY_KEYS: Record<string, string> = {
+  cart: "shopping-cart",
+  home: "house",
+  graduation: "graduation-cap",
+  book: "book-open",
+  file: "file-text",
+  flask: "flask-conical",
+};
+
+/** Stored icon key → Lucide name; null/"folder" = default folder. */
+export function normalizeIconKey(key: string | null | undefined): string {
+  if (!key) return "folder";
+  return LEGACY_KEYS[key] ?? key;
+}
+
+/* The full Lucide catalog lives in its own chunk and loads on first need. */
+type Catalog = typeof import("../lib/iconCatalog");
+let catalog: Catalog | null = null;
+let loading: Promise<Catalog> | null = null;
+const catalogListeners = new Set<() => void>();
+export function loadIconCatalog(): Promise<Catalog> {
+  loading ??= import("../lib/iconCatalog").then((m) => {
+    catalog = m;
+    for (const l of catalogListeners) l();
+    return m;
+  });
+  return loading;
+}
+/** The loaded catalog (null while loading); `load` starts loading it. */
+export function useIconCatalog(load = true): Catalog | null {
+  const c = useSyncExternalStore(
+    (l) => (catalogListeners.add(l), () => catalogListeners.delete(l)),
+    () => catalog,
+  );
+  useEffect(() => {
+    if (load && !c) void loadIconCatalog();
+  }, [load, c]);
+  return c;
+}
+
+/** The icon component for a stored key, or undefined (unknown, or catalog not loaded yet). */
+export function resolveIcon(key: string, c: Catalog | null): LucideIcon | undefined {
+  return TOPIC_ICONS[key]?.icon ?? c?.iconByName(key);
+}
+
 export function TopicIcon({ topic, open, className, style }: { topic: Pick<Topic, "icon"> | undefined; open?: boolean; className?: string; style?: React.CSSProperties }) {
-  const custom = topic?.icon ? TOPIC_ICONS[topic.icon] : undefined;
-  const Icon = custom && topic?.icon !== "folder" ? custom.icon : open ? FolderOpenIcon : FolderIcon;
+  const key = normalizeIconKey(topic?.icon);
+  const needsCatalog = key !== "folder" && !TOPIC_ICONS[key];
+  const c = useIconCatalog(needsCatalog);
+  const custom = key !== "folder" ? resolveIcon(key, c) : undefined;
+  const Icon = custom ?? (open ? FolderOpenIcon : FolderIcon);
   return <Icon className={className} style={style} aria-hidden />;
 }
 
