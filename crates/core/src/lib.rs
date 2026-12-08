@@ -13,6 +13,7 @@ pub mod markdown;
 pub mod model;
 pub mod ops;
 pub mod people;
+pub mod model_catalog;
 pub mod model_icons;
 pub mod proc;
 pub mod provider_status;

@@ -11,6 +11,6 @@ fn main() {
     let dir = s.data_dir().expect("no data folder");
     let data = storage::load(&dir).expect("load").unwrap_or_default();
     let started = std::time::Instant::now();
-    let m = chat::answer(&s, &data, &chat::AskInput { question: &question, history: vec![], include_archive: false, pinned: vec![], provider });
+    let m = chat::answer(&s, &data, &chat::AskInput { question: &question, history: vec![], include_archive: false, pinned: vec![], provider, pick: Default::default() });
     println!("error={:?} provider={:?} model={:?} {:?}\n{}\ncitations={:?}", m.error, m.provider, m.model, started.elapsed(), m.text, m.citations);
 }
