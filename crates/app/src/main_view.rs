@@ -469,7 +469,7 @@ impl Workspace {
                     ),
             )
             .when(!complete, |d| {
-                d.child(dither_bar(st.done as f32 / tasks.max(1) as f32, 3., 3, &t))
+                d.child(dot_bar(SharedString::from(format!("progress-{}-{}", st.done, tasks)), st.done as f32 / tasks.max(1) as f32, 2, 5., true, &t))
             })
     }
 
