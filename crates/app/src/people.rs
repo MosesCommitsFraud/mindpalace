@@ -89,8 +89,23 @@ impl Workspace {
                             .flex_shrink_0()
                             .items_center()
                             .gap_1()
-                            .child(button("copy-all", BtnVariant::Outline, BtnSize::Sm, cx).child(lucide("copy").size_4()).child("Alle kopieren"))
-                            .child(button("add-person", BtnVariant::GhostMuted, BtnSize::Sm, cx).child(lucide("plus").size_4()).child("Bearbeiter")),
+                            .child({
+                                let blocks: Vec<(Option<String>, Vec<Entry>)> = codes
+                                    .iter()
+                                    .map(|c| (Some(c.clone()), self.open_tasks_of(&d, Some(c)).into_iter().cloned().collect()))
+                                    .chain(std::iter::once((None, self.open_tasks_of(&d, None).into_iter().cloned().collect())))
+                                    .collect();
+                                button("copy-all", BtnVariant::Outline, BtnSize::Sm, cx)
+                                    .child(lucide("copy").size_4())
+                                    .child("Alle kopieren")
+                                    .on_click(cx.listener(move |ws, _, _, cx| ws.copy_tasks(blocks.clone(), cx)))
+                            })
+                            .child(
+                                button("add-person", BtnVariant::GhostMuted, BtnSize::Sm, cx)
+                                    .child(lucide("plus").size_4())
+                                    .child("Bearbeiter")
+                                    .on_click(cx.listener(|ws, _, w, cx| ws.open_person_editor(None, w, cx))),
+                            ),
                     ),
             )
             .when(codes.is_empty(), |el| {
@@ -179,14 +194,35 @@ impl Workspace {
                             .items_center()
                             .gap_1()
                             .child(
-                                button(SharedString::from(format!("copy-{key}")), BtnVariant::Outline, BtnSize::Xs, cx)
-                                    .when(tasks.is_empty(), |b| b.opacity(0.64))
-                                    .child(lucide("copy").size_3p5())
-                                    .child("Kopieren"),
+                                {
+                                    let block = vec![(code.cloned(), tasks.iter().map(|e| (*e).clone()).collect::<Vec<Entry>>())];
+                                    button(SharedString::from(format!("copy-{key}")), BtnVariant::Outline, BtnSize::Xs, cx)
+                                        .when(tasks.is_empty(), |b| b.opacity(0.64))
+                                        .child(lucide("copy").size_3p5())
+                                        .child("Kopieren")
+                                        .on_click(cx.listener(move |ws, _, _, cx| ws.copy_tasks(block.clone(), cx)))
+                                },
                             )
                             .when(code.is_some(), |d| {
-                                d.child(button(SharedString::from(format!("pmore-{key}")), BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("ellipsis").size_3p5()))
-                                    .child(button(SharedString::from(format!("pedit-{key}")), BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("pencil").size_3p5()))
+                                let c = code.cloned().unwrap_or_default();
+                                let (c1, c2, c3, c4) = (c.clone(), c.clone(), c.clone(), c.clone());
+                                d.child(crate::select::menu(
+                                    SharedString::from(format!("pmenu-{key}")),
+                                    button(SharedString::from(format!("pmore-{key}")), BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("ellipsis").size_3p5()),
+                                    vec![
+                                        crate::select::MenuEntry::item_win("pencil", "Bearbeiten …", move |ws, w, cx| ws.open_person_editor(Some(&c1), w, cx)),
+                                        crate::select::MenuEntry::Separator,
+                                        crate::select::MenuEntry::item("user-minus", "Aus der Liste entfernen", move |ws, cx| ws.remove_person(&c2, false, cx)).detail("Aufgaben behalten das Kürzel"),
+                                        crate::select::MenuEntry::item("trash", "Löschen", move |ws, cx| ws.remove_person(&c3, true, cx)).destructive(),
+                                    ],
+                                    rems(15.),
+                                    cx,
+                                ))
+                                .child(
+                                    button(SharedString::from(format!("pedit-{key}")), BtnVariant::GhostMuted, BtnSize::IconXs, cx)
+                                        .child(lucide("pencil").size_3p5())
+                                        .on_click(cx.listener(move |ws, _, w, cx| ws.open_person_editor(Some(&c4), w, cx))),
+                                )
                             }),
                     ),
             )

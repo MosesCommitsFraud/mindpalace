@@ -1,0 +1,27 @@
+# Checks the Rust app on every push to rust-rewrite and pull requests into it: tests and a build.
+name: CI (Rust)
+
+on:
+  push:
+    branches: [rust-rewrite]
+  pull_request:
+    branches: [rust-rewrite]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Test and build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p mindpalace-core -p mindpalace-dotscope
+      - run: cargo build -p mindpalace

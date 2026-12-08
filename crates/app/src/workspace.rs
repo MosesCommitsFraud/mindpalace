@@ -105,6 +105,16 @@ pub struct Workspace {
     pub palette_index: usize,
     /// Summary key being generated ("all", "unsorted" or a topic id).
     pub summarizing: Option<String>,
+    /// The person editor modal.
+    pub person_edit: Option<crate::person_editor::PersonEdit>,
+    /// Folder picked in the onboarding.
+    pub onboarding_dir: Option<std::path::PathBuf>,
+    /// @-drawer state: tab, highlighted row, "@" position the user closed it at.
+    pub mention_kind: crate::mention::MentionKind,
+    pub mention_index: usize,
+    pub mention_dismissed: Option<usize>,
+    /// Reminder scheduler state (reminders_ui.rs).
+    pub reminders: crate::reminders_ui::ReminderState,
     _subs: Vec<Subscription>,
 }
 
@@ -112,7 +122,7 @@ impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = Settings::load();
         let (data, load_error) = match settings.data_dir() {
-            None => (MindpalaceData::default(), Some("Es ist noch kein Datenordner gewählt.".to_string())),
+            None => (MindpalaceData::default(), None),
             Some(dir) => match storage::load(&dir) {
                 Ok(d) => (d.unwrap_or_default(), None),
                 Err(e) => (MindpalaceData::default(), Some(format!("{e:#}"))),
@@ -121,7 +131,10 @@ impl Workspace {
         let composer = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 8).placeholder("Gedanke oder Aufgabe notieren … @ für Bearbeiter oder Thema"));
         let sub = cx.subscribe_in(&composer, window, |this, _, ev: &InputEvent, window, cx| {
             if let InputEvent::PressEnter { shift: false, .. } = ev {
-                this.formulate(window, cx);
+                // Enter with the @-drawer open picks the highlighted row instead of sending
+                if !this.mention_enter(window, cx) {
+                    this.formulate(window, cx);
+                }
             }
         });
         let chats = settings.data_dir().map(|d| storage::load_chats(&d)).unwrap_or_default();
@@ -221,8 +234,16 @@ impl Workspace {
             palette_index: 0,
             summarizing: None,
             dictation: crate::dictation::DictationUi::new(window, cx),
+            person_edit: None,
+            onboarding_dir: None,
+            mention_kind: Default::default(),
+            mention_index: 0,
+            mention_dismissed: None,
+            reminders: Default::default(),
             _subs: vec![sub, search_sub, inline_sub, palette_sub],
         };
+        this.start_reminders(window, cx);
+        crate::quick_capture::register_main(window, cx);
         // Capture.tsx autoFocus: the composer has the keyboard at startup
         this.composer.update(cx, |s, cx| s.focus(window, cx));
         this.refresh_provider_status(cx);
@@ -615,7 +636,13 @@ impl Render for Workspace {
                 let k = &ev.keystroke;
                 let m = &k.modifiers;
                 let in_text = this.text_focused(window, cx);
-                if this.palette.is_some() && k.key == "escape" {
+                if this.mention_key(k, window, cx) {
+                    // the @-drawer used the key
+                } else if this.person_edit.is_some() && k.key == "escape" {
+                    this.close_person_editor(window, cx);
+                } else if this.person_edit.is_some() && k.key == "enter" {
+                    this.save_person(window, cx);
+                } else if this.palette.is_some() && k.key == "escape" {
                     this.close_palette(window, cx);
                 } else if this.palette.is_some() && (k.key == "down" || k.key == "up") {
                     this.palette_move(if k.key == "down" { 1 } else { -1 }, cx);
@@ -652,9 +679,12 @@ impl Render for Workspace {
                 }
                 cx.stop_propagation();
             }))
-            .when(docked, |d| d.child(self.render_sidebar(cx)))
+            .when(self.needs_onboarding(), |d| d.child(self.render_onboarding(cx)).child(div().absolute().top_0().right_0().h(px(40.)).child(window_controls(false, &t))))
+            .when(docked && !self.needs_onboarding(), |d| d.child(self.render_sidebar(cx)))
             .map(|d| {
-                if self.chat_open {
+                if self.needs_onboarding() {
+                    d
+                } else if self.chat_open {
                     d.child(self.render_chat(window, cx))
                 } else {
                     d.child(div().flex().flex_col().min_w_0().flex_1().bg(t.background).child(self.top_bar(cx)).child(self.render_main(window, cx)))
@@ -684,6 +714,7 @@ impl Render for Workspace {
             })
             .children(self.render_dictation_bubble())
             .children(self.render_palette(cx))
+            .children(self.render_person_editor(cx))
             .children(self.render_toast(cx))
             .when(self.settings_open, |d| {
                 // Caption buttons stay on top of modals (Electron renders WindowControls last, above everything).

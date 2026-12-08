@@ -221,17 +221,18 @@ impl Workspace {
 
         // Tile width: modal content (min(window - 5rem, 80rem) - border - 15rem nav), page max 56rem, px-6, 3 columns.
         let vw = self.main_width + self.ui.sidebar_width;
-        let modal = (vw - 5. * crate::REM).min(80. * crate::REM);
-        let content = (modal - 2. - 15. * crate::REM).min(56. * crate::REM) - 3. * crate::REM;
+        // modal: min(window - 5rem, 72rem), nav 13.5rem, page max 48rem with px-8
+        let modal = (vw - 5. * crate::REM).min(72. * crate::REM);
+        let content = (modal - 2. - 13.5 * crate::REM - 4. * crate::REM).min(48. * crate::REM - 4. * crate::REM);
         let cols = ((content + 0.75 * crate::REM) / (12.5 * crate::REM + 0.75 * crate::REM)).floor().clamp(1., 3.);
         let tile_w = (content - (cols - 1.) * 0.75 * crate::REM) / cols;
-        let wf_w = px(tile_w - 2. * 0.5 * crate::REM - 2. - 2.);
+        let wf_w = px(tile_w - 2. * 0.5 * crate::REM - 2. - 4.);
         let wf_h = wf_w * (10. / 16.);
 
         use mindpalace_core::settings::ThemeMode as M;
         let tiles = [(M::System, "System"), (M::Light, "Hell"), (M::Dark, "Dunkel")].map(|(m, label)| {
             let active = m == mode;
-            let frame = div().relative().w(wf_w).h(wf_h).overflow_hidden().rounded_lg().border_1().border_color(a(t.border, 0.6));
+            let frame = div().relative().w(wf_w).h(wf_h).overflow_hidden().rounded(px(6.)).border_1().border_color(t.border);
             let frame = match m {
                 M::System => frame
                     .child(div().absolute().top_0().left_0().h_full().w(wf_w / 2. - px(1.)).overflow_hidden().child(wireframe_pane(&lc, wf_w, wf_h)))
@@ -239,7 +240,7 @@ impl Workspace {
                 M::Light => frame.child(wireframe_pane(&lc, wf_w, wf_h)),
                 M::Dark => frame.child(wireframe_pane(&dc, wf_w, wf_h)),
             };
-            let hover = over(a(t.accent, 0.1), t.background);
+            let hover = if t.dark { a(t.foreground, 0.04) } else { t.accent };
             let value = match m {
                 M::System => "system",
                 M::Light => "light",
@@ -254,19 +255,26 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .items_stretch()
-                .gap_1p5()
+                .gap_2()
                 .cursor_pointer()
-                .rounded_xl()
+                .rounded(px(10.))
                 .p_2()
-                .map(|d| {
-                    if active {
-                        d.border_2().border_color(t.ring).p(r(0.5) - px(1.)).bg(over(a(t.accent, 0.3), t.background))
-                    } else {
-                        d.border_1().border_color(a(t.border, 0.7)).bg(over(a(t.card, 0.6), t.background)).hover(move |s| s.bg(hover))
-                    }
-                })
+                .border_1()
+                .bg(t.card)
+                .map(|d| if active { d.border_color(a(t.foreground, 0.75)) } else { d.border_color(t.border).hover(move |s| s.bg(hover)) })
                 .child(frame)
-                .child(div().flex().items_center().justify_center().t_xs().medium().text_color(if active { t.foreground } else { t.muted_foreground }).child(label))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .gap_1p5()
+                        .t_xs()
+                        .medium()
+                        .text_color(if active { t.foreground } else { t.muted_foreground })
+                        .when(active, |d| d.child(lucide("check").size_3()))
+                        .child(label),
+                )
         });
 
         let _theme_cards_el = cards.iter().map(|card| {
@@ -348,7 +356,22 @@ impl Workspace {
             19 => "Sehr groß",
             _ => "Standard",
         };
+        let mode_value = match mode {
+            M::System => "system",
+            M::Light => "light",
+            M::Dark => "dark",
+        };
+        let seg = crate::select::segmented("mode-seg", &[("light", "Hell"), ("dark", "Dunkel"), ("system", "System")], mode_value, |ws, v, window, cx| {
+            ws.set_setting("/theme", serde_json::json!(v), cx);
+            ws.apply_theme(window, cx);
+        }, cx);
         vec![
+            section(
+                "Erscheinungsbild",
+                vec![setting_row("Modus", Some("Hell, dunkel oder wie Windows.".into()), None, Some(seg.into_any_element()), &t)],
+                &t,
+            )
+            .into_any_element(),
             section(
                 "Größe",
                 vec![setting_row(
@@ -364,8 +387,8 @@ impl Workspace {
             div()
                 .flex()
                 .flex_col()
-                .gap_3()
-                .child(div().flex().min_h_7().items_center().px_4().t_base().semibold().child("Farbschema"))
+                .gap_2()
+                .child(div().flex().min_h_6().items_end().px_1().t_sm().medium().text_color(t.muted_foreground).child("Vorschau"))
                 .child(div().grid().grid_cols(cols as u16).gap_3().children(tiles))
                 // designs (themes) are off for now: light / dark / system only
                 .into_any_element(),

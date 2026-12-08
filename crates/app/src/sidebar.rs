@@ -20,6 +20,8 @@ pub fn row_inset() -> Pixels {
 fn row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div> {
     let t = cx.tokens();
     let hover = t.sidebar_row_hover;
+    let id: ElementId = id.into();
+    let bar_key = ElementId::from((id.clone(), "sel"));
     let r = div()
         .id(id)
         .group("row")
@@ -38,8 +40,8 @@ fn row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div> {
         .border_1()
         .border_color(transparent_black());
     if selected {
-        // Linear-style selection: a flat tint, no ring or shadow
-        r.bg(t.sidebar_row_active).text_color(t.sidebar_foreground).medium()
+        // Linear-style selection: a flat tint plus a thin lit bar at the edge (Hex glow, fades in once)
+        r.bg(t.sidebar_row_active).text_color(t.sidebar_foreground).medium().child(selection_bar(bar_key, t))
     } else {
         r.hover(move |s| s.bg(hover))
     }
@@ -83,7 +85,15 @@ impl Workspace {
         let logo = self.logo.clone();
 
         let roots: Vec<Topic> = self.data.child_topics(None).into_iter().cloned().collect();
-        let mut tree: Vec<AnyElement> = vec![self.nav_row("nav-all", "layers", "Alle Einträge", Selection::All, total, cx).into_any_element()];
+        // dropping a topic on "Alle Einträge" moves it to the top level
+        let all_row = self.nav_row("nav-all", "layers", "Alle Einträge", Selection::All, total, cx);
+        let all_row = all_row
+            .drag_over::<crate::dnd::DraggedTopic>({
+                let (bg, ring) = (a(t.foreground, 0.06), a(t.foreground, 0.35));
+                move |s, _, _, _| s.bg(bg).border_color(ring)
+            })
+            .on_drop(cx.listener(|ws, d: &crate::dnd::DraggedTopic, _, cx| ws.move_topic(&d.id, None, cx)));
+        let mut tree: Vec<AnyElement> = vec![all_row.into_any_element()];
         if self.inline == Some(crate::topics::Inline::NewTopic { parent: None }) {
             tree.push(self.inline_row(0, cx));
         }
@@ -260,7 +270,10 @@ impl Workspace {
                             .border_color(a(t.sidebar_border, 0.7))
                             .pt_3()
                             .child(self.nav_row("nav-people", "circle-user-round", "Bearbeiter", Selection::People, 0, cx))
-                            .child(self.nav_row("nav-unsorted", "inbox", "Unsortiert", Selection::Unsorted, unsorted, cx))
+                            .child({
+                                let r = self.nav_row("nav-unsorted", "inbox", "Unsortiert", Selection::Unsorted, unsorted, cx);
+                                self.drop_target(r, None, false, cx)
+                            })
                             .child(self.nav_row("nav-archive", "archive", "Archiv", Selection::Archive(None), archived, cx))
                             .child(self.nav_row("nav-trash", "trash", "Papierkorb", Selection::Trash, trash, cx)),
                     ),
@@ -291,6 +304,8 @@ impl Workspace {
             .on_hover(self.hover_listener(hover_key, cx))
             .pl(row_inset() + px(depth as f32 * LEVEL))
             .on_click(cx.listener(move |this, _, _, cx| this.select(Selection::Topic(id.clone()), cx)));
+        r = crate::dnd::drag_topic(r, &topic.id, &topic.name);
+        r = self.drop_target(r, Some(topic.id.clone()), true, cx);
         if !selected {
             r = if depth == 0 { r.medium().text_color(a(t.sidebar_foreground, 0.9)) } else { r.text_color(a(t.sidebar_foreground, 0.8)) };
         }
@@ -469,8 +484,17 @@ impl Workspace {
                         .child(lucide("messages-square").size_4().flex_shrink_0().text_color(t.sidebar_icon))
                         .child(div().truncate().child("Fragen")),
                 )
-                .child(icon_btn("save-state", "folder-check", cx))
-                .child(icon_btn("backup", "archive", cx))
+                .child(icon_btn("save-state", if self.save_error.is_some() { "folder-x" } else { "folder-check" }, cx).on_click(cx.listener(|this, _, _, cx| this.open_data_folder(cx))))
+                .child(crate::select::menu(
+                    "backup-menu",
+                    icon_btn("backup", "archive", cx),
+                    vec![
+                        crate::select::MenuEntry::item("download", "Sicherung exportieren …", |ws, cx| ws.export_backup(cx)),
+                        crate::select::MenuEntry::item("folder-open", "Datenordner öffnen", |ws, cx| ws.open_data_folder(cx)),
+                    ],
+                    rems(14.),
+                    cx,
+                ))
                 .child(icon_btn("settings", "settings", cx).on_click(cx.listener(|this, _, _, cx| {
                     this.settings_open = true;
                     cx.notify();

@@ -82,7 +82,7 @@ impl Workspace {
         }
     }
 
-    pub fn render_main(&self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub fn render_main(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.tokens().clone();
         let d = Derived::new(&self.data);
         let base = self.base_entries(&d);
@@ -119,7 +119,7 @@ impl Workspace {
             .max_w(px(page_w))
             .child(self.page_header(&d, cx))
             .when_some(self.load_error.clone(), |d, e| d.child(div().t_sm().text_color(t.destructive_foreground).child(e)))
-            .when(show_capture, |el| el.child(self.capture(cx)))
+            .when(show_capture, |el| el.child(div().flex().flex_col().child(self.capture(window, cx)).children(self.render_mention(window, cx))))
             .when(!two_col && !trash, |el| el.child(self.details_card(st, cx)))
             .when(!trash, |el| el.child(self.render_entries(&base, &d, cx)))
             .when(trash, |el| el.child(self.render_trash(cx)));
@@ -229,22 +229,24 @@ impl Workspace {
         }
     }
 
-    fn capture(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn capture(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
+        let focused = self.composer.read(cx).focus_handle(cx).is_focused(window);
         let empty = self.composer.read(cx).value().trim().is_empty();
         // MINDPALACE_DEBUG_BUSY=1 shows the pending state without asking the AI (screenshots)
         let busy = matches!(self.formulating, Formulating::Running) || std::env::var_os("MINDPALACE_DEBUG_BUSY").is_some();
-        let outline = if t.dark { a(gpui_kit::white(), 0.05) } else { hsla(0., 0., 0., 0.08) };
-        // --chat-composer-glass-surface: card (dark: --surface-raised = card) at --glass-opacity 80%.
-        let surface = over(a(t.card, 0.8), t.background);
+        // raised card; focus adds a faint foreground glow (Hex's lit-edge feel) instead of a coloured ring
+        let outline = if focused { a(t.foreground, if t.dark { 0.22 } else { 0.2 }) } else { t.border };
+        let surface = t.card;
         let show_labels = self.page_width.get() >= 32. * crate::REM;
         let select = |id: &'static str, icon: &str, label: &str, cx: &App| {
+            // ghost chips (Linear): no border until hovered
             let tk = cx.tokens();
-            let hover_border = tk.border;
+            let (hover_bg, hover_fg) = (tk.accent, tk.foreground);
             div()
                 .id(id)
                 .flex()
-                .h_7()
+                .h(px(28.))
                 .min_w_0()
                 .flex_shrink_0()
                 .cursor_pointer()
@@ -252,16 +254,13 @@ impl Workspace {
                 .gap_1p5()
                 .px_2()
                 .rounded_control()
-                .border_1()
-                .border_color(a(tk.border, 0.6))
-                .bg(a(tk.muted, 0.4))
                 .t_sm()
                 .medium()
-                .text_color(a(tk.foreground, 0.8))
-                .hover(move |s| s.border_color(hover_border))
-                .child(lucide(icon).size_3p5().text_color(tk.muted_foreground))
+                .text_color(tk.muted_foreground)
+                .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                .child(lucide(icon).size_3p5())
                 .when(show_labels, |d| d.child(div().min_w_0().truncate().child(label.to_string())))
-                .child(lucide("chevron-down").size_3p5().text_color(a(tk.foreground, 0.7)))
+                .child(lucide("chevron-down").size_3().opacity(0.7))
         };
         div()
             .flex()
@@ -271,11 +270,18 @@ impl Workspace {
                 div()
                     .relative()
                     .w_full()
-                    .rounded_2xl()
+                    .rounded(px(12.))
                     .bg(surface)
                     .border_1()
                     .border_color(outline)
-                    .shadow_xs5()
+                    .shadow(if focused {
+                        vec![
+                            BoxShadow { color: a(t.foreground, if t.dark { 0.10 } else { 0.06 }), offset: point(px(0.), px(0.)), blur_radius: px(14.), spread_radius: px(0.), inset: false },
+                            BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.3 } else { 0.05 }), offset: point(px(0.), px(4.)), blur_radius: px(12.), spread_radius: px(-4.), inset: false },
+                        ]
+                    } else {
+                        vec![BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.0 } else { 0.04 }), offset: point(px(0.), px(1.)), blur_radius: px(3.), spread_radius: px(0.), inset: false }]
+                    })
                     .child(
                         // Body px-4 pt-4 pb-2 around a textarea with leading-relaxed (1.625) and 2 rows minimum. The kit
                         // editor has 8/2px padding and a 1.25rem line height, so the box around it makes up the rest.
@@ -298,6 +304,9 @@ impl Workspace {
                                 .items_center()
                                 .justify_end()
                                 .gap_2()
+                                .when(!empty && !busy && show_labels, |d| {
+                                    d.child(div().flex().items_center().gap_1p5().pl_2().t_xs().text_color(t.muted_foreground).child(kbd("Enter", &t)).child("ausformulieren"))
+                                })
                                 .child(
                                     div()
                                         .flex()
@@ -358,19 +367,32 @@ impl Workspace {
                                 .child(self.mic_button(crate::dictation::Owner::Composer, "mic", cx))
                                 .child({
                                     let enabled = !empty && !busy;
-                                    let (bg, fg) = if enabled { (t.primary, t.primary_foreground) } else { (a(t.foreground, 0.12), t.muted_foreground) };
-                                    div()
+                                    let (bg, fg) = if enabled { (t.primary, t.primary_foreground) } else { (a(t.foreground, 0.08), a(t.muted_foreground, 0.8)) };
+                                    let hover = a(t.primary, 0.86);
+                                    let glow = a(t.foreground, if t.dark { 0.35 } else { 0.18 });
+                                    let btn = div()
                                         .id("send")
                                         .flex()
-                                        .size_8()
+                                        .size(px(30.))
                                         .flex_shrink_0()
                                         .items_center()
                                         .justify_center()
-                                        .rounded_full()
+                                        .rounded(px(8.))
                                         .bg(bg)
-                                        .when(enabled, |d| d.cursor_pointer().shadow_xs5())
+                                        .when(enabled, |d| {
+                                            // a soft halo like a lit Hex dot
+                                            d.cursor_pointer()
+                                                .hover(move |s| s.bg(hover))
+                                                .shadow(vec![BoxShadow { color: glow, offset: point(px(0.), px(0.)), blur_radius: px(10.), spread_radius: px(-2.), inset: false }])
+                                        })
                                         .child(gpui_kit::component::Icon::empty().data(SEND_SVG).size(px(14.)).text_color(fg))
-                                        .on_click(cx.listener(|this, _, window, cx| this.formulate(window, cx)))
+                                        .on_click(cx.listener(|this, _, window, cx| this.formulate(window, cx)));
+                                    if enabled {
+                                        // lights up once when it becomes available
+                                        btn.with_animation("send-on", Animation::new(std::time::Duration::from_millis(220)).with_easing(ease_out_quint()), |el, d| el.opacity(0.4 + 0.6 * d)).into_any_element()
+                                    } else {
+                                        btn.into_any_element()
+                                    }
                                 }),
                         ),
                     ),

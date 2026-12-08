@@ -29,126 +29,94 @@ const NAV: [(SettingsTab, &str, &str); 7] = [
     (SettingsTab::Updates, "Über & Updates", "info"),
 ];
 
-/// SettingsSection: title row + grouped card with hairline-divided rows.
+/// Settings section (Hex / OpenCode): a muted label above a raised card of hairline-divided rows.
 pub fn section(title: &str, rows: Vec<AnyElement>, t: &crate::theme::Tokens) -> Div {
     section_with(title, None, None, rows, t)
 }
 
-/// SettingsSection with a description under the title and an action at the right of the title row.
+/// Section with a description under the label and an action at the right of the label row.
 pub fn section_with(title: &str, description: Option<&str>, action: Option<AnyElement>, rows: Vec<AnyElement>, t: &crate::theme::Tokens) -> Div {
-    let mut card = div()
-        .flex()
-        .flex_col()
-        .rounded_xl()
-        .border_1()
-        .border_color(a(t.border, 0.6))
-        .bg(over(a(t.card, 0.4), t.background))
-        .shadow_xs5();
+    let mut card = surface_card(t);
     for (i, r) in rows.into_iter().enumerate() {
-        card = card.child(div().when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.5))).child(r));
+        card = card.child(div().when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.8))).child(r));
     }
     div()
         .flex()
         .flex_col()
-        .gap_2p5()
+        .gap_2()
         .child(
             div()
                 .flex()
                 .flex_wrap()
-                .min_h_7()
-                .items_start()
+                .min_h_6()
+                .items_end()
                 .justify_between()
                 .gap_x_4()
-                .gap_y_1()
-                .px_4()
-                .child(div().flex().min_h_7().items_center().t_base().semibold().text_color(t.foreground).child(title.to_string()))
-                .when_some(action, |d, a| d.child(div().flex().min_h_7().min_w_7().items_center().justify_end().child(a)))
-                .when_some(description, |d, s| d.child(div().w_full().t_xs().text_color(t.muted_foreground).child(s.to_string()))),
+                .gap_y_0p5()
+                .px_1()
+                .child(div().flex().min_h_6().items_center().t_sm().medium().text_color(t.muted_foreground).child(title.to_string()))
+                .when_some(action, |d, a| d.child(div().flex().min_h_6().items_center().justify_end().child(a)))
+                .when_some(description, |d, s| d.child(div().w_full().t_xs().text_color(a(t.muted_foreground, 0.85)).child(s.to_string()))),
         )
         .child(card)
 }
 
-/// SettingsRow: title, description, optional status line, control on the right.
+/// Settings row: title and description on the left, the control on the right; 48px minimum like Hex.
 pub fn setting_row(title: impl IntoElement, description: Option<String>, status: Option<AnyElement>, control: Option<AnyElement>, t: &crate::theme::Tokens) -> AnyElement {
     div()
+        .min_h_12()
         .px_4()
-        .py_3()
+        .py_2p5()
         .flex()
         .items_center()
-        .gap_8()
+        .gap_6()
         .child(
             div()
                 .min_w_0()
                 .flex_1()
                 .flex()
                 .flex_col()
-                .gap_1()
+                .gap_0p5()
                 .child(div().flex().min_h_5().items_center().gap_1p5().t_sm().medium().text_color(t.foreground).child(title))
-                .when_some(description, |d, s| d.child(div().max_w(rems(42.)).t_xs().line_height(rems(1.125)).text_color(t.muted_foreground).child(s)))
+                .when_some(description, |d, s| d.child(div().max_w(rems(40.)).t_xs().line_height(rems(1.1)).text_color(t.muted_foreground).child(s)))
                 .when_some(status, |d, s| d.child(div().pt_0p5().t_xs().text_color(t.muted_foreground).child(s))),
         )
         .when_some(control, |d, c| d.child(div().flex().flex_shrink_0().min_w_0().items_center().justify_end().gap_2().child(c)))
         .into_any_element()
 }
 
-/// SimpleSelect trigger (db/select.tsx default variant): value with optional icon and a chevron.
+/// Select trigger for settings rows (see `select::trigger_field`).
 pub fn select_trigger(id: impl Into<ElementId>, icon: Option<gpui_kit::component::Icon>, label: String, width: Rems, cx: &App) -> Stateful<Div> {
-    let t = cx.tokens();
-    let hover = if t.dark { a(t.input, 0.64) } else { t.background };
-    div()
-        .id(id)
-        .flex()
-        .h_8()
-        .w(width)
-        .min_w(rems(10.))
-        .flex_shrink_0()
-        .cursor_pointer()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .px(r(0.75) - px(1.))
-        .rounded_lg()
-        .border_1()
-        .border_color(t.input)
-        .bg(if t.dark { a(t.input, 0.32) } else { t.background })
-        .shadow_xs5()
-        .t_sm()
-        .text_color(t.foreground)
-        .hover(move |s| s.bg(hover))
-        .child(
-            div()
-                .flex()
-                .min_w_0()
-                .items_center()
-                .gap_2()
-                .when_some(icon, |d, i| d.child(i.size(px(14.)).flex_shrink_0()))
-                .child(div().min_w_0().truncate().child(label)),
-        )
-        .child(lucide("chevron-down").size_4().flex_shrink_0().text_color(a(t.muted_foreground, 0.8)))
+    crate::select::trigger_field(id, icon, label, width, cx)
 }
 
-/// db/switch.tsx (default size: thumb 1rem).
+/// A compact switch: 30×18, foreground track when on, thumb slides with a short ease.
 pub fn switch(id: impl Into<ElementId>, checked: bool, cx: &App) -> Stateful<Div> {
     let t = cx.tokens();
-    let thumb = r(1.);
+    let id: ElementId = id.into();
+    let (w, h, k) = (30., 18., 14.);
+    let off = if t.dark { a(t.foreground, 0.16) } else { hsla(0., 0., 0.84, 1.) };
     div()
-        .id(id)
-        .flex()
+        .id(id.clone())
+        .relative()
         .flex_shrink_0()
-        .h(thumb + px(2.))
-        .w(thumb * 2. - px(2.))
+        .w(px(w))
+        .h(px(h))
         .cursor_pointer()
-        .items_center()
         .rounded_full()
-        .p(px(2.))
-        .bg(if checked { t.primary } else { t.input })
+        .bg(if checked { t.primary } else { off })
         .child(
             div()
-                .size(thumb - px(2.))
+                .absolute()
+                .top(px((h - k) / 2.))
+                .size(px(k))
                 .rounded_full()
-                .bg(if t.dark && !checked { t.muted_foreground } else { t.background })
-                .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.05), offset: point(px(0.), px(1.)), blur_radius: px(3.), spread_radius: px(0.), inset: false }])
-                .when(checked, |d| d.ml(thumb - px(4.))),
+                .bg(if checked { t.primary_foreground } else if t.dark { hsla(0., 0., 0.92, 1.) } else { t.card })
+                .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.18), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false }])
+                .with_animation((id, if checked { "on" } else { "off" }), Animation::new(std::time::Duration::from_millis(140)).with_easing(ease_out_quint()), move |el, d| {
+                    let (from, to) = if checked { (2., w - k - 2.) } else { (w - k - 2., 2.) };
+                    el.left(px(from + (to - from) * d))
+                }),
         )
 }
 
@@ -476,7 +444,7 @@ impl Workspace {
         let label = NAV.iter().find(|n| n.0 == tab).map(|n| n.1).unwrap_or("");
         let hover = t.sidebar_row_hover;
         // The page behind is blurred in Electron; GPUI has no backdrop blur, so the dim layer is nearly opaque.
-        let backdrop = over(a(rgb(0x000000).into(), if t.dark { 0.45 } else { 0.05 }), t.background);
+        let backdrop = over(a(rgb(0x000000).into(), if t.dark { 0.5 } else { 0.08 }), t.background);
         div()
             .id("settings-backdrop")
             .absolute()
@@ -497,26 +465,26 @@ impl Workspace {
                     .relative()
                     .flex()
                     .size_full()
-                    .max_w(rems(80.))
-                    .max_h(rems(60.))
+                    .max_w(rems(72.))
+                    .max_h(rems(54.))
                     .min_h_0()
                     .overflow_hidden()
-                    .rounded_2xl()
+                    .rounded(px(14.))
                     .border_1()
-                    .border_color(t.border)
+                    .border_color(if t.dark { a(gpui_kit::white(), 0.09) } else { t.border })
                     .bg(t.background)
                     .text_color(t.foreground)
-                    .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.4 * 0.25), offset: point(px(0.), px(25.)), blur_radius: px(50.), spread_radius: px(-12.), inset: false }])
+                    .shadow(vec![BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.6 } else { 0.14 }), offset: point(px(0.), px(24.)), blur_radius: px(64.), spread_radius: px(-16.), inset: false }])
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             // max-[759px]:w-12 – icons only on narrow windows
-                            .w(if self.narrow { rems(3.) } else { rems(15.) })
+                            .w(if self.narrow { rems(3.) } else { rems(13.5) })
                             .flex_shrink_0()
-                            .rounded_tl_2xl()
-                            .rounded_bl_2xl()
+                            .rounded_tl(px(14.))
+                            .rounded_bl(px(14.))
                             .border_r_1()
                             .border_color(t.border)
                             .bg(t.sidebar)
@@ -528,20 +496,9 @@ impl Workspace {
                                     .gap_2()
                                     .p_2()
                                     .when(!self.narrow, |d| d.child(
-                                        div()
-                                            .flex()
-                                            .h_8()
-                                            .items_center()
-                                            .gap_2()
-                                            .rounded_md()
-                                            .px_2()
-                                            .t_sm()
-                                            .medium()
-                                            .text_color(t.sidebar_muted_foreground)
-                                            .child(lucide("search").size_4().flex_shrink_0().text_color(a(t.sidebar_muted_foreground, 0.8)))
-                                            .child("Suchen"),
+                                        div().flex().h_8().items_center().px(r(0.625)).t_xs().medium().text_color(t.sidebar_muted_foreground).child("Einstellungen"),
                                     ))
-                                    .child(div().flex().flex_col().gap_1().children(NAV.iter().map(|(id, label, icon)| {
+                                    .child(div().flex().flex_col().gap_0p5().children(NAV.iter().map(|(id, label, icon)| {
                                         let active = *id == tab;
                                         let target = *id;
                                         div()
@@ -551,12 +508,12 @@ impl Workspace {
                                             .w_full()
                                             .cursor_pointer()
                                             .items_center()
-                                            .gap_2()
+                                            .gap_2p5()
                                             .rounded_control()
                                             .px(r(0.625))
                                             .t_sm()
                                             .medium()
-                                            .map(|d| if active { d.bg(t.sidebar_row_active).text_color(t.sidebar_foreground) } else { d.text_color(a(t.sidebar_muted_foreground, 0.8)).hover(move |s| s.bg(hover)) })
+                                            .map(|d| if active { d.bg(t.sidebar_row_active).text_color(t.sidebar_foreground) } else { d.text_color(t.sidebar_muted_foreground).hover(move |s| s.bg(hover)) })
                                             .when(self.narrow, |d| d.justify_center().px_0())
                                             .child(lucide(icon).size_4().flex_shrink_0().text_color(t.sidebar_icon))
                                             .when(!self.narrow, |d| d.child(div().truncate().child(*label)))
@@ -585,19 +542,9 @@ impl Workspace {
                                     .border_color(t.border)
                                     .pl_5()
                                     .pr_2()
+                                    .child(div().min_w_0().truncate().t_base().semibold().child(label))
                                     .child(
-                                        div()
-                                            .flex()
-                                            .min_w_0()
-                                            .items_center()
-                                            .gap_1p5()
-                                            .t_sm()
-                                            .child(div().text_color(t.muted_foreground).child("Einstellungen"))
-                                            .child(lucide("chevron-right").size_3p5().text_color(a(t.muted_foreground, 0.7)))
-                                            .child(div().truncate().medium().child(label)),
-                                    )
-                                    .child(
-                                        div().ml_auto().child(
+                                        div().ml_auto().flex().items_center().gap_2().child(kbd("Esc", &t)).child(
                                             button("settings-close", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("x").size_4()).on_click(cx.listener(|this, _, _, cx| {
                                                 this.settings_open = false;
                                                 cx.notify();
@@ -613,12 +560,17 @@ impl Workspace {
                                         .flex()
                                         .flex_col()
                                         .w_full()
-                                        .max_w(rems(56.))
-                                        .gap_8()
-                                        .px_6()
+                                        .max_w(rems(48.))
+                                        .gap_7()
+                                        .px_8()
                                         .pt_6()
                                         .pb_12()
-                                        .children(self.settings_page(tab, cx)),
+                                        .children(self.settings_page(tab, cx))
+                                        .with_animation(
+                                            SharedString::from(format!("settings-tab-{tab:?}")),
+                                            Animation::new(std::time::Duration::from_millis(180)).with_easing(ease_out_quint()),
+                                            |el, d| el.opacity(d).mt(px(6. * (1. - d))),
+                                        ),
                                 ),
                             )),
                     ),
@@ -826,11 +778,19 @@ impl Workspace {
                             div().flex().items_center().gap_2().child("Mindpalace").child(
                                 div().font_family("Cascadia Mono").t_xs().font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(env!("CARGO_PKG_VERSION")),
                             ),
-                            Some("Noch nicht geprüft".into()),
+                            // updater wiring (updater_ui.rs): status line and the button for the current state
+                            Some(crate::updater_ui::status_text(cx)),
                             None,
-                            Some(button("check-updates", BtnVariant::Outline, BtnSize::Default, cx).h_7().child("Nach Updates suchen").into_any_element()),
+                            crate::updater_ui::action(cx).map(|(label, act)| {
+                                button("check-updates", BtnVariant::Outline, BtnSize::Default, cx).h_7().child(label).on_click(move |_, _, cx| act(cx)).into_any_element()
+                            }),
                             &t,
                         ),
+                        if let Some(notes) = crate::updater_ui::notes(cx) {
+                            setting_row("Neu in dieser Version", Some(notes), None, None, &t)
+                        } else {
+                            div().into_any_element()
+                        },
                         setting_row(
                             "Update-Kanal",
                             Some("Beta enthält Vorabversionen.".into()),
@@ -933,7 +893,7 @@ impl Workspace {
                                 "Test-Benachrichtigung",
                                 Some("Zeigt eine Beispiel-Benachrichtigung. Erscheint nichts, prüfe „Benachrichtigungen“ und „Nicht stören“ in den Windows-Einstellungen.".into()),
                                 None,
-                                Some(button("notif-test", BtnVariant::Outline, BtnSize::Default, cx).h_7().child("Testen").into_any_element()),
+                                Some(button("notif-test", BtnVariant::Outline, BtnSize::Default, cx).h_7().child("Testen").on_click(cx.listener(|ws, _, _, cx| ws.test_notification(cx))).into_any_element()),
                                 &t,
                             ),
                         ],

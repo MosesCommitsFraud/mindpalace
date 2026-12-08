@@ -18,6 +18,8 @@ pub enum Palette {
     MoveEntry(String),
     LinkEntry(String),
     AddSubtask(String),
+    /// Pick the icon of a topic.
+    IconPick(String),
 }
 
 type Action = Rc<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
@@ -46,6 +48,7 @@ impl Workspace {
             Palette::MoveEntry(_) => "Thema suchen …",
             Palette::LinkEntry(_) => "Eintrag suchen …",
             Palette::AddSubtask(_) => "Neue Unteraufgabe, Enter fügt hinzu",
+            Palette::IconPick(_) => "Symbol suchen, z. B. Geld, Auto, Haus …",
         };
         self.palette = Some(p);
         self.palette_index = 0;
@@ -141,6 +144,7 @@ impl Workspace {
                     out.push(it);
                 }
             }
+            Palette::IconPick(_) => {}
             Palette::AddSubtask(eid) => {
                 if let Some(e) = self.data.entries.iter().find(|e| &e.id == eid) {
                     for s in &e.subtasks {
@@ -156,6 +160,13 @@ impl Workspace {
     /// Enter in the palette field.
     pub fn palette_enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let q = self.palette_input.read(cx).value().to_string();
+        if let Some(Palette::IconPick(tid)) = self.palette.clone() {
+            if let Some(first) = mindpalace_core::icons::search_icons(&q).first() {
+                self.set_topic_icon(&tid, Some(first), cx);
+                self.close_palette(window, cx);
+            }
+            return;
+        }
         if let Some(Palette::AddSubtask(eid)) = self.palette.clone() {
             let text = q.trim().to_string();
             if !text.is_empty() {
@@ -190,12 +201,14 @@ impl Workspace {
         let title = match p {
             Palette::Jump => None,
             Palette::MoveEntry(id) | Palette::LinkEntry(id) | Palette::AddSubtask(id) => self.data.entries.iter().find(|e| &e.id == id).map(|e| e.title.clone()),
+            Palette::IconPick(id) => self.data.topic(id).map(|t| t.name.clone()),
         };
         let verb = match p {
             Palette::Jump => "",
             Palette::MoveEntry(_) => "Thema ändern",
             Palette::LinkEntry(_) => "Verknüpfen",
             Palette::AddSubtask(_) => "Unteraufgaben",
+            Palette::IconPick(_) => "Symbol",
         };
         let hover = t.accent;
         let list = div().id("palette-list").flex().flex_col().max_h(rems(24.)).overflow_y_scroll().p_1().children(items.into_iter().enumerate().map(|(i, it)| {
@@ -203,11 +216,11 @@ impl Workspace {
             div()
                 .id(("pal", i))
                 .flex()
-                .min_h_9()
+                .min_h(px(34.))
                 .items_center()
                 .gap_2p5()
                 .px_2p5()
-                .rounded_md()
+                .rounded_control()
                 .cursor_pointer()
                 .t_sm()
                 .when(i == sel, |d| d.bg(hover))
@@ -226,9 +239,9 @@ impl Workspace {
             .w(rems(36.))
             .max_w(relative(0.9))
             .overflow_hidden()
-            .rounded_xl()
+            .rounded(px(12.))
             .border_1()
-            .border_color(if t.dark { a(gpui_kit::white(), 0.1) } else { t.border })
+            .border_color(if t.dark { a(gpui_kit::white(), 0.09) } else { t.border })
             .bg(t.popover)
             .shadow(vec![BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.6 } else { 0.18 }), offset: point(px(0.), px(24.)), blur_radius: px(64.), spread_radius: px(-12.), inset: false }])
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -247,7 +260,25 @@ impl Workspace {
                     .child(lucide(if matches!(p, Palette::AddSubtask(_)) { "plus" } else { "search" }).size_4().text_color(t.muted_foreground))
                     .child(div().flex_1().min_w_0().child(Input::new(&self.palette_input).appearance(false).px_0().t_base())),
             )
-            .child(list);
+            .map(|d| match p {
+                Palette::IconPick(tid) => d.child(self.icon_grid(tid, &q, cx)),
+                _ => d.child(list),
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .px_3()
+                    .py_2()
+                    .border_t_1()
+                    .border_color(t.border)
+                    .t_xs()
+                    .text_color(t.muted_foreground)
+                    .child(div().flex().items_center().gap_1().child(kbd("↑", &t)).child(kbd("↓", &t)).child("auswählen"))
+                    .child(div().flex().items_center().gap_1().child(kbd("Enter", &t)).child(if matches!(p, Palette::AddSubtask(_)) { "hinzufügen" } else { "öffnen" }))
+                    .child(div().ml_auto().flex().items_center().gap_1().child(kbd("Esc", &t)).child("schließen")),
+            );
         Some(
             div()
                 .id("palette-dim")

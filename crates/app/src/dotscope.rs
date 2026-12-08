@@ -194,7 +194,7 @@ fn strip_fx(key: String, frac: f32, rows: usize, pitch_pt: f32, fx: Fx, marker: 
                 }
                 if animating || (st.shown - frac).abs() > 0.0 {
                     // the slow effects look the same at 20 fps and cost a third less
-                    let slow = animating && matches!(fx, Fx::Twinkle | Fx::Breathe) && st.shown == frac;
+                    let slow = animating && matches!(fx, Fx::Twinkle | Fx::Breathe | Fx::Braid | Fx::Moire | Fx::Ripple) && st.shown == frac;
                     tick(window, cx, if slow { 50 } else { 33 });
                 }
             });

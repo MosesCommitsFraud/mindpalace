@@ -157,6 +157,9 @@ impl Workspace {
             || self.search_input.read(cx).focus_handle(cx).is_focused(window)
             || self.inline_input.read(cx).focus_handle(cx).is_focused(window)
             || self.palette_input.read(cx).focus_handle(cx).is_focused(window)
+            || self.person_edit.as_ref().is_some_and(|p| {
+                p.code_input.read(cx).focus_handle(cx).is_focused(window) || p.name_input.read(cx).focus_handle(cx).is_focused(window) || p.alias_input.read(cx).focus_handle(cx).is_focused(window)
+            })
             || self.edit.as_ref().is_some_and(|e| {
                 e.title.read(cx).focus_handle(cx).is_focused(window) || e.body.read(cx).focus_handle(cx).is_focused(window) || e.bullets.read(cx).focus_handle(cx).is_focused(window)
             })
@@ -167,17 +170,27 @@ impl Workspace {
         let toast = self.toast.as_ref()?;
         let t = cx.tokens().clone();
         let kind = toast.kind;
+        let line = a(t.foreground, if t.dark { 0.5 } else { 0.35 });
         let el = div()
             .absolute()
             .right_4()
             .bottom_4()
+            .overflow_hidden()
+            // a phosphor line that burns down while the toast stays (6 s)
+            .child(
+                div().absolute().left_0().bottom_0().h(px(1.5)).w_full().bg(line).with_animation(
+                    ("toast-life", toast.id as usize),
+                    Animation::new(Duration::from_millis(6000)),
+                    |el, d| el.w(relative(1. - d)).opacity(1. - 0.6 * d),
+                ),
+            )
             .flex()
             .max_w(rems(30.))
             .items_center()
             .gap_2()
-            .rounded_xl()
+            .rounded(px(10.))
             .border_1()
-            .border_color(t.border)
+            .border_color(if t.dark { a(gpui_kit::white(), 0.09) } else { t.border })
             .bg(t.popover)
             .py_2()
             .pl(rems(0.875))
