@@ -8,6 +8,7 @@ mod main_view;
 mod people;
 mod providers_page;
 mod settings_view;
+mod select;
 mod sidebar;
 mod state;
 mod theme;

@@ -221,6 +221,15 @@ impl Workspace {
         self.hovered.as_deref() == Some(key)
     }
 
+    /// Changes a value in settings.json (shared with the Electron app) and re-renders.
+    pub fn set_setting(&mut self, ptr: &str, value: serde_json::Value, cx: &mut Context<Self>) {
+        self.settings.set(ptr, value);
+        if let Err(e) = self.settings.save() {
+            eprintln!("[settings] save failed: {e:#}");
+        }
+        cx.notify();
+    }
+
     pub fn update_ui(&mut self, f: impl FnOnce(&mut UiPrefs), cx: &mut Context<Self>) {
         f(&mut self.ui);
         self.ui.save();

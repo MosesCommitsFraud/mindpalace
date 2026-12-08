@@ -2,7 +2,9 @@
 
 use crate::theme::ActiveTokens as _;
 use crate::ui::*;
+use crate::select::{SelectOption, select};
 use crate::workspace::Workspace;
+use serde_json::json;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -178,8 +180,40 @@ impl Workspace {
             Some("Taste halten, sprechen, loslassen – der Text erscheint an der Cursorposition im Eingabefeld."),
             None,
             vec![
-                setting_row("Spracherkennung", Some(engine_desc.into()), None, Some(select_trigger("dict-engine", None, engine_label.into(), rems(14.), cx).into_any_element()), &t),
-                setting_row("Sprache", None, None, Some(select_trigger("dict-lang", None, lang_label.into(), rems(14.), cx).into_any_element()), &t),
+                setting_row(
+                    "Spracherkennung",
+                    Some(engine_desc.into()),
+                    None,
+                    Some(
+                        select(
+                            "dict-engine",
+                            select_trigger("dict-engine-t", None, engine_label.into(), rems(14.), cx),
+                            vec![SelectOption::new("off", "Aus"), SelectOption::new("server", "Server (OpenAI-kompatibel)"), SelectOption::new("local", "Lokal (eingebaut)")],
+                            engine,
+                            |ws, v, cx| ws.set_setting("/dictation/engine", json!(v), cx),
+                            cx,
+                        )
+                        .into_any_element(),
+                    ),
+                    &t,
+                ),
+                setting_row(
+                    "Sprache",
+                    None,
+                    None,
+                    Some(
+                        select(
+                            "dict-lang",
+                            select_trigger("dict-lang-t", None, lang_label.into(), rems(14.), cx),
+                            vec![SelectOption::new("de", "Deutsch"), SelectOption::new("en", "Englisch"), SelectOption::new("auto", "Automatisch erkennen")],
+                            language,
+                            |ws, v, cx| ws.set_setting("/dictation/language", json!(v), cx),
+                            cx,
+                        )
+                        .into_any_element(),
+                    ),
+                    &t,
+                ),
             ],
             &t,
         )
@@ -260,7 +294,10 @@ impl Workspace {
                     "Nach dem Diktieren automatisch ausformulieren",
                     Some("Startet „Ausformulieren“ direkt, sobald der Text da ist. In der Schnellerfassung wird dann sofort gespeichert.".into()),
                     None,
-                    Some(switch("auto-formulate", s.dictation_auto_formulate(), cx).into_any_element()),
+                    Some({
+                        let on = s.dictation_auto_formulate();
+                        switch("auto-formulate", on, cx).on_click(cx.listener(move |ws, _, _, cx| ws.set_setting("/dictation/autoFormulate", json!(!on), cx))).into_any_element()
+                    }),
                     &t,
                 ),
             ];
@@ -475,7 +512,20 @@ impl Workspace {
                         "Anbieter",
                         Some("Formuliert Notizen aus, schlägt Schritte vor und fasst Themen zusammen.".into()),
                         None,
-                        Some(select_trigger("set-provider", Some(provider_icon_for(&active, s)), label_of(&active), rems(12.), cx).into_any_element()),
+                        Some({
+                            let opts = ["claude", "codex", "local"]
+                                .into_iter()
+                                .map(|id| {
+                                    let st = s.clone();
+                                    SelectOption::new(id, label_of(id)).icon(move || provider_icon_for(id, &st))
+                                })
+                                .collect();
+                            select("set-provider", select_trigger("set-provider-t", Some(provider_icon_for(&active, s)), label_of(&active), rems(12.), cx), opts, &active, |ws, v, cx| {
+                                ws.set_setting("/activeProvider", json!(v), cx);
+                                ws.set_setting("/fallbackModel", json!(""), cx);
+                            }, cx)
+                            .into_any_element()
+                        }),
                         &t,
                     ),
                     setting_row(
@@ -486,23 +536,80 @@ impl Workspace {
                             "„Automatisch“ nimmt ein schnelles Modell fürs Ausformulieren und ein stärkeres fürs Zusammenfassen.".into()
                         }),
                         None,
-                        Some(select_trigger("set-model", None, model_label, rems(12.), cx).into_any_element()),
+                        Some({
+                            let (opts, current): (Vec<SelectOption>, String) = match active.as_str() {
+                                "local" => (
+                                    std::iter::once(SelectOption::new("", "Automatisch (erstes Modell)"))
+                                        .chain(self.local_caps.iter().map(|c| SelectOption::new(c.id.clone(), c.id.clone())))
+                                        .collect(),
+                                    s.local_model().to_string(),
+                                ),
+                                "codex" => (
+                                    vec![
+                                        SelectOption::new("auto", "Automatisch (empfohlen)"),
+                                        SelectOption::new("gpt-5.4-mini", "GPT-5.4 mini (schnell)"),
+                                        SelectOption::new("gpt-5.5", "GPT-5.5 (gründlich)"),
+                                    ],
+                                    { let p = s.provider("codex"); if p.model_quick.is_empty() && p.model_default.is_empty() { "auto".into() } else { p.model_default } },
+                                ),
+                                _ => (
+                                    vec![
+                                        SelectOption::new("auto", "Automatisch (empfohlen)"),
+                                        SelectOption::new("haiku", "Haiku (schnell)"),
+                                        SelectOption::new("sonnet", "Sonnet (ausgewogen)"),
+                                        SelectOption::new("opus", "Opus (gründlich)"),
+                                    ],
+                                    { let p = s.provider("claude"); if p.model_quick == "haiku" && p.model_default == "sonnet" { "auto".into() } else { p.model_default } },
+                                ),
+                            };
+                            let prov = active.clone();
+                            select("set-model", select_trigger("set-model-t", None, model_label, rems(12.), cx), opts, &current, move |ws, v, cx| match prov.as_str() {
+                                "local" => ws.set_setting("/providers/local/model", json!(v), cx),
+                                "claude" => {
+                                    let (q, d) = if v == "auto" { ("haiku", "sonnet") } else { (v, v) };
+                                    ws.set_setting("/providers/claude/modelQuick", json!(q), cx);
+                                    ws.set_setting("/providers/claude/modelDefault", json!(d), cx);
+                                }
+                                _ => {
+                                    let (q, d) = if v == "auto" { ("", "") } else { (v, v) };
+                                    ws.set_setting("/providers/codex/modelQuick", json!(q), cx);
+                                    ws.set_setting("/providers/codex/modelDefault", json!(d), cx);
+                                }
+                            }, cx)
+                            .into_any_element()
+                        }),
                         &t,
                     ),
                     setting_row(
                         "Ausweichen auf",
                         Some(format!("Ist {} nicht erreichbar oder schlägt fehl, antwortet dieser Anbieter.", label_of(&active))),
                         None,
-                        Some(
-                            select_trigger(
+                        Some({
+                            let mut opts = vec![SelectOption::new("none", "Nicht ausweichen")];
+                            for id in ["claude", "codex", "local"].into_iter().filter(|id| *id != active) {
+                                let st = s.clone();
+                                let disabled = if s.provider(id).enabled { "" } else { " (deaktiviert)" };
+                                opts.push(SelectOption::new(id, format!("{}{disabled}", label_of(id))).icon(move || provider_icon_for(id, &st)));
+                            }
+                            select(
                                 "set-fallback",
-                                fallback.as_deref().map(|f| provider_icon_for(f, s)),
-                                fallback.as_deref().map(label_of).unwrap_or_else(|| "Nicht ausweichen".into()),
-                                rems(12.),
+                                select_trigger(
+                                    "set-fallback-t",
+                                    fallback.as_deref().map(|f| provider_icon_for(f, s)),
+                                    fallback.as_deref().map(label_of).unwrap_or_else(|| "Nicht ausweichen".into()),
+                                    rems(12.),
+                                    cx,
+                                ),
+                                opts,
+                                fallback.as_deref().unwrap_or("none"),
+                                |ws, v, cx| {
+                                    ws.set_setting("/fallbackProvider", if v == "none" { serde_json::Value::Null } else { json!(v) }, cx);
+                                    ws.set_setting("/fallbackModel", json!(""), cx);
+                                },
                                 cx,
                             )
-                            .into_any_element(),
-                        ),
+                            .into_any_element()
+                        }),
                         &t,
                     ),
                 ];
@@ -553,7 +660,7 @@ impl Workspace {
                                 "Markdown-Kopie",
                                 Some("Schreibt bei jeder Änderung eine .md-Datei pro Hauptthema in den Datenordner.".into()),
                                 None,
-                                Some(switch("md-mirror", mirror, cx).into_any_element()),
+                                Some(switch("md-mirror", mirror, cx).on_click(cx.listener(move |ws, _, _, cx| ws.set_setting("/markdownMirror", json!(!mirror), cx))).into_any_element()),
                                 &t,
                             ),
                         ],
@@ -583,10 +690,29 @@ impl Workspace {
                             "Update-Kanal",
                             Some("Beta enthält Vorabversionen.".into()),
                             None,
-                            Some(select_trigger("update-channel", None, if s.update_channel() == "beta" { "Beta".into() } else { "Stabil".into() }, rems(10.), cx).into_any_element()),
+                            Some(
+                                select(
+                                    "update-channel",
+                                    select_trigger("update-channel-t", None, if s.update_channel() == "beta" { "Beta".into() } else { "Stabil".into() }, rems(10.), cx),
+                                    vec![SelectOption::new("latest", "Stabil"), SelectOption::new("beta", "Beta")],
+                                    s.update_channel(),
+                                    |ws, v, cx| ws.set_setting("/updateChannel", json!(v), cx),
+                                    cx,
+                                )
+                                .into_any_element(),
+                            ),
                             &t,
                         ),
-                        setting_row("Automatisch prüfen", Some("Beim Start und alle 4 Stunden.".into()), None, Some(switch("auto-updates", s.auto_check_updates(), cx).into_any_element()), &t),
+                        {
+                            let on = s.auto_check_updates();
+                            setting_row(
+                                "Automatisch prüfen",
+                                Some("Beim Start und alle 4 Stunden.".into()),
+                                None,
+                                Some(switch("auto-updates", on, cx).on_click(cx.listener(move |ws, _, _, cx| ws.set_setting("/autoCheckUpdates", json!(!on), cx))).into_any_element()),
+                                &t,
+                            )
+                        },
                     ],
                     &t,
                 )
@@ -629,14 +755,33 @@ impl Workspace {
                                 "Benachrichtigungen",
                                 Some("Windows-Benachrichtigung zur Erinnerungszeit, mit „Erledigt“ und „Später“. Funktioniert, solange Mindpalace läuft – verpasste Erinnerungen kommen beim nächsten Start oder nach dem Aufwachen.".into()),
                                 None,
-                                Some(switch("notif-enabled", s.notifications_enabled(), cx).into_any_element()),
+                                Some({
+                                    let on = s.notifications_enabled();
+                                    switch("notif-enabled", on, cx).on_click(cx.listener(move |ws, _, _, cx| ws.set_setting("/notifications/enabled", json!(!on), cx))).into_any_element()
+                                }),
                                 &t,
                             ),
                             setting_row(
                                 "Standard-Erinnerung",
                                 Some("Neue Aufgaben mit Fälligkeitsdatum bekommen automatisch eine Erinnerung. Pro Eintrag änderbar.".into()),
                                 None,
-                                Some(select_trigger("default-reminder", None, time_label, rems(14.), cx).into_any_element()),
+                                Some({
+                                    let mut times: Vec<String> = ["07:00", "08:00", "09:00", "10:00", "12:00", "14:00", "17:00"].map(String::from).to_vec();
+                                    if !time.is_empty() && !times.iter().any(|x| x == time) {
+                                        times.push(time.to_string());
+                                        times.sort();
+                                    }
+                                    let opts = std::iter::once(SelectOption::new("", "Aus"))
+                                        .chain(times.into_iter().map(|x| {
+                                            let l = format!("{} Uhr am Fälligkeitstag", x.trim_start_matches('0'));
+                                            SelectOption::new(x, l)
+                                        }))
+                                        .collect();
+                                    select("default-reminder", select_trigger("default-reminder-t", None, time_label, rems(14.), cx), opts, time, |ws, v, cx| {
+                                        ws.set_setting("/notifications/defaultReminderTime", json!(v), cx)
+                                    }, cx)
+                                    .into_any_element()
+                                }),
                                 &t,
                             ),
                             setting_row(

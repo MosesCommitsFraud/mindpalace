@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone)]
 pub struct Settings {
     raw: Value,
+    file: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,14 +27,19 @@ pub struct ProviderSettings {
     pub effort_default: String,
 }
 
-/// %APPDATA%\Mindpalace – same folder as the Electron app.
+/// %APPDATA%\Mindpalace – same folder as the Electron app. `MINDPALACE_USER_DATA` points it elsewhere (tests,
+/// screenshots against a copy of the data).
 pub fn user_data_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("MINDPALACE_USER_DATA") {
+        return PathBuf::from(d);
+    }
     dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("Mindpalace")
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            file: None,
             raw: json!({
                 "dataDir": null,
                 "theme": "system",
@@ -53,13 +59,39 @@ impl Settings {
     }
 
     pub fn load_from(file: &Path) -> Self {
-        let mut s = Self::default();
+        let mut s = Self { file: Some(file.to_path_buf()), ..Self::default() };
         if let Ok(text) = std::fs::read_to_string(file)
             && let Ok(v) = serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}'))
         {
             merge(&mut s.raw, v);
         }
         s
+    }
+
+    /// Sets a value by JSON pointer ("/providers/local/model"), creating objects on the way.
+    pub fn set(&mut self, ptr: &str, value: Value) {
+        let mut cur = &mut self.raw;
+        let parts: Vec<&str> = ptr.trim_start_matches('/').split('/').collect();
+        for (i, part) in parts.iter().enumerate() {
+            if !cur.is_object() {
+                *cur = json!({});
+            }
+            let obj = cur.as_object_mut().expect("object");
+            if i == parts.len() - 1 {
+                obj.insert((*part).to_string(), value);
+                return;
+            }
+            cur = obj.entry((*part).to_string()).or_insert_with(|| json!({}));
+        }
+    }
+
+    /// Writes settings.json (atomically, pretty, like the Electron app).
+    pub fn save(&self) -> anyhow::Result<()> {
+        let file = self.file.clone().unwrap_or_else(|| user_data_dir().join("settings.json"));
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        crate::storage::write_atomic(&file, serde_json::to_string_pretty(&self.raw)?.as_bytes())
     }
 
     fn str(&self, ptr: &str) -> &str {
@@ -216,6 +248,11 @@ mod tests {
         assert_eq!(s.theme(), ThemeMode::Dark);
         assert_eq!(s.provider("claude").model_quick, "opus");
         assert_eq!(s.provider("claude").model_default, "sonnet");
+        let mut s2 = s.clone();
+        s2.set("/providers/local/model", serde_json::json!("qwen"));
+        s2.save().unwrap();
+        assert_eq!(Settings::load_from(&f).local_model(), "qwen");
+        assert_eq!(Settings::load_from(&f).theme(), ThemeMode::Dark);
         std::fs::remove_dir_all(dir).ok();
     }
 }
