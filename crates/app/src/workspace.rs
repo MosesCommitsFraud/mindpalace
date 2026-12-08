@@ -95,6 +95,10 @@ pub struct Workspace {
     /// Composer selects (Capture.tsx topicChoice / kindChoice); None = automatic.
     pub topic_choice: Option<String>,
     pub kind_choice: Option<mindpalace_core::model::EntryKind>,
+    /// The open command palette, its field and the highlighted row.
+    pub palette: Option<crate::palette::Palette>,
+    pub palette_input: Entity<InputState>,
+    pub palette_index: usize,
     _subs: Vec<Subscription>,
 }
 
@@ -139,6 +143,15 @@ impl Workspace {
                 if input.read(cx).value().trim().is_empty() || matches!(this.inline, Some(crate::topics::Inline::Rename { .. })) {
                     this.cancel_inline(cx);
                 }
+            }
+            _ => {}
+        });
+        let palette_input = cx.new(|cx| InputState::new(window, cx));
+        let palette_sub = cx.subscribe_in(&palette_input, window, |this, _, ev: &InputEvent, window, cx| match ev {
+            InputEvent::PressEnter { .. } => this.palette_enter(window, cx),
+            InputEvent::Change => {
+                this.palette_index = 0;
+                cx.notify();
             }
             _ => {}
         });
@@ -195,7 +208,10 @@ impl Workspace {
             picker_cursor: Default::default(),
             topic_choice: None,
             kind_choice: None,
-            _subs: vec![sub, search_sub, inline_sub],
+            palette: None,
+            palette_input,
+            palette_index: 0,
+            _subs: vec![sub, search_sub, inline_sub, palette_sub],
         };
         // Capture.tsx autoFocus: the composer has the keyboard at startup
         this.composer.update(cx, |s, cx| s.focus(window, cx));
@@ -588,7 +604,13 @@ impl Render for Workspace {
                 let k = &ev.keystroke;
                 let m = &k.modifiers;
                 let in_text = this.text_focused(window, cx);
-                if m.control && !m.shift && k.key == "b" {
+                if this.palette.is_some() && k.key == "escape" {
+                    this.close_palette(window, cx);
+                } else if this.palette.is_some() && (k.key == "down" || k.key == "up") {
+                    this.palette_move(if k.key == "down" { 1 } else { -1 }, cx);
+                } else if m.control && k.key == "k" {
+                    this.open_palette(crate::palette::Palette::Jump, window, cx);
+                } else if m.control && !m.shift && k.key == "b" {
                     this.toggle_sidebar(cx);
                 } else if m.control && k.key == "f" {
                     this.focus_search(window, cx);
@@ -649,6 +671,7 @@ impl Render for Workspace {
                         ),
                 )
             })
+            .children(self.render_palette(cx))
             .children(self.render_toast(cx))
             .when(self.settings_open, |d| {
                 // Caption buttons stay on top of modals (Electron renders WindowControls last, above everything).

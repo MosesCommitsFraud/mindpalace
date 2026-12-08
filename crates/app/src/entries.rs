@@ -738,12 +738,15 @@ impl Workspace {
             items.push(MenuEntry::Separator);
         }
         if is_task && !e.done {
-            items.push(MenuEntry::item("corner-down-right", "Unteraufgabe", |_, _| {}));
+            let eid = e.id.clone();
+            items.push(MenuEntry::item_win("corner-down-right", "Unteraufgabe", move |ws, w, cx| ws.open_palette(crate::palette::Palette::AddSubtask(eid.clone()), w, cx)));
         }
         let eid = e.id.clone();
         items.push(MenuEntry::item_win("pencil", "Bearbeiten", move |ws, w, cx| ws.start_edit(&eid, w, cx)));
-        items.push(MenuEntry::item("arrow-right-left", "Thema ändern …", |_, _| {}));
-        items.push(MenuEntry::item("link-2", "Verknüpfen …", |_, _| {}));
+        let eid = e.id.clone();
+        items.push(MenuEntry::item_win("arrow-right-left", "Thema ändern …", move |ws, w, cx| ws.open_palette(crate::palette::Palette::MoveEntry(eid.clone()), w, cx)));
+        let eid = e.id.clone();
+        items.push(MenuEntry::item_win("link-2", "Verknüpfen …", move |ws, w, cx| ws.open_palette(crate::palette::Palette::LinkEntry(eid.clone()), w, cx)));
         items.push(MenuEntry::Separator);
         if !is_task || e.done {
             let id = id.clone();
@@ -797,7 +800,11 @@ impl Workspace {
             actions = actions.child(act(format!("assign-{}", e.id), "user-round-plus", cx));
         }
         if md && is_task && !e.done {
-            actions = actions.child(act(format!("addsub-{}", e.id), "corner-down-right", cx));
+            let eid = e.id.clone();
+            actions = actions.child(act(format!("addsub-{}", e.id), "corner-down-right", cx).on_click(cx.listener(move |ws, _, w, cx| {
+                cx.stop_propagation();
+                ws.open_palette(crate::palette::Palette::AddSubtask(eid.clone()), w, cx);
+            })));
         }
         if md && !is_task {
             let (id, pinned) = (e.id.clone(), e.pinned);

@@ -202,6 +202,62 @@ pub fn unarchive_topic(d: &mut MindpalaceData, id: &str) {
     }
 }
 
+/// actions.ts nextOrder: before the first entry of the folder (moved entries come first).
+pub fn next_order(d: &MindpalaceData, topic_id: Option<&str>) -> f64 {
+    d.entries.iter().filter(|e| e.topic_id.as_deref() == topic_id).map(|e| e.order).reduce(f64::min).map(|m| m - 1.).unwrap_or(0.)
+}
+
+pub fn move_entry(d: &mut MindpalaceData, id: &str, topic_id: Option<&str>) {
+    let order = next_order(d, topic_id);
+    if let Some(e) = d.entries.iter_mut().find(|e| e.id == id) {
+        e.topic_id = topic_id.map(str::to_string);
+        e.order = order;
+        e.updated_at = now_ms();
+    }
+    unarchive_path(d, topic_id);
+}
+
+/// Links two entries (symmetric).
+pub fn link_entries(d: &mut MindpalaceData, a: &str, b: &str) {
+    if a == b {
+        return;
+    }
+    for (x, y) in [(a, b), (b, a)] {
+        if let Some(e) = d.entries.iter_mut().find(|e| e.id == x)
+            && !e.links.iter().any(|l| l == y)
+        {
+            e.links.push(y.to_string());
+        }
+    }
+}
+
+pub fn unlink_entries(d: &mut MindpalaceData, a: &str, b: &str) {
+    for (x, y) in [(a, b), (b, a)] {
+        if let Some(e) = d.entries.iter_mut().find(|e| e.id == x) {
+            e.links.retain(|l| l != y);
+        }
+    }
+}
+
+pub fn add_subtask(d: &mut MindpalaceData, id: &str, text: &str) {
+    if let Some(e) = d.entries.iter_mut().find(|e| e.id == id) {
+        e.subtasks.push(crate::model::Subtask { id: uid(), text: text.trim().to_string(), done: false });
+        e.updated_at = now_ms();
+    }
+}
+
+pub fn update_subtask(d: &mut MindpalaceData, id: &str, sub: &str, text: &str) {
+    if let Some(s) = d.entries.iter_mut().find(|e| e.id == id).and_then(|e| e.subtasks.iter_mut().find(|s| s.id == sub)) {
+        s.text = text.trim().to_string();
+    }
+}
+
+pub fn delete_subtask(d: &mut MindpalaceData, id: &str, sub: &str) {
+    if let Some(e) = d.entries.iter_mut().find(|e| e.id == id) {
+        e.subtasks.retain(|s| s.id != sub);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,6 +297,18 @@ mod tests {
         restore_trash(&mut d, &tb);
         assert!(d.trash.is_empty());
         assert_eq!(d.topic(&b).unwrap().parent_id.as_deref(), Some(a.as_str()));
+    }
+
+    #[test]
+    fn links_are_symmetric_and_idempotent() {
+        let mut d = data();
+        d.entries.push(Entry { id: "e2".into(), ..Default::default() });
+        link_entries(&mut d, "e1", "e2");
+        link_entries(&mut d, "e2", "e1");
+        assert_eq!(d.entries[0].links, vec!["e2"]);
+        assert_eq!(d.entries[1].links, vec!["e1"]);
+        unlink_entries(&mut d, "e1", "e2");
+        assert!(d.entries[0].links.is_empty() && d.entries[1].links.is_empty());
     }
 
     #[test]

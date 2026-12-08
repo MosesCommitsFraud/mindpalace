@@ -10,6 +10,7 @@ mod editor;
 mod entries;
 mod history;
 mod main_view;
+mod palette;
 mod people;
 mod providers_page;
 mod settings_view;
