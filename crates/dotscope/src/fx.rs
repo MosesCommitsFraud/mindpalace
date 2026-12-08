@@ -4,13 +4,20 @@
 
 use std::f32::consts::TAU;
 
-/// The strip effects. `Twinkle` is the default for long bars.
+/// The strip effects. `Braid` is the default for long bars.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Fx {
     /// No motion: the lit part rests at an even glow.
     Static,
-    /// A few single dots at a time slowly brighten (growing, with Hex's halo) and fade again, at random.
+    /// Hex's braided traces scaled to a bar: two slow sine traces wind through the rows of lit dots, each dot
+    /// brightening and growing where a trace passes and dimming between them, with a phosphor afterglow.
     #[default]
+    Braid,
+    /// Two slow waves of different length drift against each other; their beat makes a calm moiré of light.
+    Moire,
+    /// Every few seconds a soft pulse rolls back from the fill edge into the lit part and fades out.
+    Ripple,
+    /// A few single dots at a time slowly brighten (growing, with Hex's halo) and fade again, at random.
     Twinkle,
     /// Soft, slow patches of light drift through the lit part, like a field breathing.
     Breathe,
@@ -26,6 +33,9 @@ impl Fx {
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s.trim().to_ascii_lowercase().as_str() {
             "static" | "none" => Fx::Static,
+            "braid" => Fx::Braid,
+            "moire" => Fx::Moire,
+            "ripple" => Fx::Ripple,
             "twinkle" => Fx::Twinkle,
             "breathe" => Fx::Breathe,
             "flicker" => Fx::Flicker,
@@ -78,6 +88,39 @@ pub fn strip(fx: Fx, columns: usize, rows: usize, lit_cols: f32, time: f32, dots
             // spark: extra light 0..1 on this dot; dim: brightness taken away 0..1
             let (spark, dim) = match fx {
                 Fx::Static => (0.0, 0.0),
+                Fx::Braid => {
+                    // the rows' positions 0..1; two traces travel slowly in opposite phase and wind round each other
+                    let y = if rows > 1 { j as f32 / (rows - 1) as f32 } else { 0.5 };
+                    let amp = 0.55 + 0.2 * (time * 0.21 + x * 0.013).sin();
+                    let tr = |ph: f32| 0.5 + amp * 0.5 * (x * 0.085 - time * 0.42 + ph).sin();
+                    // the afterglow: where the trace was a moment ago still glows faintly
+                    let near = |ph: f32, lag: f32| {
+                        let d = (y - 0.5 - amp * 0.5 * (x * 0.085 - (time - lag) * 0.42 + ph).sin()) / 0.42;
+                        (-d * d).exp()
+                    };
+                    let a = (-((y - tr(0.0)) / 0.38).powi(2)).exp();
+                    let b = (-((y - tr(std::f32::consts::PI)) / 0.38).powi(2)).exp();
+                    let glow = 0.25 * near(0.0, 0.6).max(near(std::f32::consts::PI, 0.6));
+                    let on = a.max(b).max(glow);
+                    // lit where a trace passes, a little dimmer between them: motion without single sparks
+                    (0.55 * on, 0.22 * (1.0 - on))
+                }
+                Fx::Moire => {
+                    let w1 = (x * 0.19 - time * 0.33 + j as f32 * 0.9).sin();
+                    let w2 = (x * 0.155 + time * 0.27).sin();
+                    let beat = 0.5 + 0.5 * w1 * w2;
+                    (0.5 * beat * beat, 0.25 * (1.0 - beat))
+                }
+                Fx::Ripple => {
+                    let period = 4.5;
+                    let phase = time.rem_euclid(period);
+                    let depth = lit_cols - x; // columns behind the fill edge
+                    let front = phase * 26.0;
+                    let d = (depth - front) / 3.2;
+                    let fade = (-depth / 60.0).exp() * (1.0 - phase / period);
+                    let wobble = 0.85 + 0.15 * hash(iu, ju, 11);
+                    ((-d * d).exp() * fade * wobble * 0.8, 0.0)
+                }
                 Fx::Twinkle => {
                     // each dot has its own slow cycle; in a few cycles it twinkles once
                     let period = 3.2 + 3.5 * hash(iu, ju, 1);

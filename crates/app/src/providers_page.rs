@@ -1,5 +1,6 @@
 //! Settings › Provider (providers/ProvidersSettingsPage.tsx, ProviderInstanceCard.tsx, LocalProviderCard.tsx).
 
+use crate::select::{SelectOption, select};
 use crate::settings_view::{select_trigger, setting_row, switch};
 use crate::theme::ActiveTokens as _;
 use crate::ui::*;
@@ -35,6 +36,53 @@ fn summary(p: Option<&ProviderStatus>, enabled: bool) -> (String, bool) {
 
 fn version_label(v: Option<&str>) -> Option<String> {
     v.map(|v| if v.starts_with(|c: char| c.is_ascii_digit()) { format!("v{v}") } else { v.to_string() })
+}
+
+/// Effort levels per provider (ProviderInstanceCard.tsx effortOptions).
+fn effort_options(id: &str) -> Vec<(&'static str, &'static str)> {
+    let mut v = vec![("", "CLI-Standard"), ("low", "Niedrig"), ("medium", "Mittel"), ("high", "Hoch"), ("xhigh", "Sehr hoch")];
+    if id == "claude" {
+        v.push(("max", "Maximal"));
+    }
+    v
+}
+
+/// Models per provider (modelPreferences.ts PROVIDER_MODELS).
+fn model_options(id: &str) -> Vec<(&'static str, &'static str)> {
+    match id {
+        "claude" => vec![("", "CLI-Standard"), ("haiku", "Claude Haiku"), ("sonnet", "Claude Sonnet"), ("opus", "Claude Opus")],
+        _ => vec![("", "CLI-Standard"), ("gpt-5.5", "GPT-5.5"), ("gpt-5.4-mini", "GPT-5.4 mini")],
+    }
+}
+
+/// An e-mail shown masked (RedactedSensitiveText.tsx): a row of dim Hex-style dots over the hidden text; hovering
+/// the chip reveals it.
+fn redacted(id: &str, value: &str, t: &crate::theme::Tokens) -> Stateful<Div> {
+    let group = SharedString::from(format!("redact-{id}"));
+    let n = value.chars().count().clamp(6, 28);
+    let fg = t.foreground;
+    div()
+        .id(SharedString::from(format!("redact-{id}")))
+        .group(group.clone())
+        .relative()
+        .flex()
+        .items_center()
+        .px_1p5()
+        .rounded(px(4.))
+        .bg(a(t.foreground, if t.dark { 0.06 } else { 0.05 }))
+        .cursor_pointer()
+        .child(div().truncate().text_color(transparent_black()).group_hover(group.clone(), move |s| s.text_color(fg)).child(value.to_string()))
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .gap(px(3.))
+                .px_2()
+                .group_hover(group, |s| s.opacity(0.))
+                .children((0..n).map(|i| div().size(px(3.)).rounded_full().bg(a(t.foreground, if i % 4 == 0 { 0.35 } else { 0.2 })))),
+        )
 }
 
 /// A text field look (value or placeholder): compact, hairline, Linear-style.
@@ -121,7 +169,14 @@ impl Workspace {
                                     .child(headline),
                             ),
                     )
-                    .child(switch(SharedString::from(format!("prov-on-{id}")), enabled, cx))
+                    .child({
+                        let key = format!("/providers/{id}/enabled");
+                        switch(SharedString::from(format!("prov-on-{id}")), enabled, cx).on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.set_setting(&key, serde_json::json!(!enabled), cx);
+                            this.refresh_provider_status(cx);
+                        }))
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.provider_selected = Some(target.clone());
                         cx.notify();
@@ -197,14 +252,14 @@ impl Workspace {
             "Status",
             Some(headline),
             None,
-            Some(
-                if id == "local" {
-                    button("prov-test", BtnVariant::Outline, BtnSize::Default, cx).h_7().child(lucide("plug-zap").size_4()).child("Verbindung testen")
-                } else {
-                    button("prov-login", BtnVariant::Outline, BtnSize::Default, cx).h_7().child(lucide("log-in").size_4()).child("Anmelden")
-                }
-                .into_any_element(),
-            ),
+            // Claude / Codex sign in from the "Konto" row below
+            (id == "local").then(|| {
+                button("prov-test", BtnVariant::Outline, BtnSize::Sm, cx)
+                    .child(lucide("plug-zap").size_4())
+                    .child("Verbindung testen")
+                    .on_click(cx.listener(|this, _, _, cx| this.refresh_provider_status(cx)))
+                    .into_any_element()
+            }),
             &t,
         ));
         if id == "local" {
@@ -310,17 +365,127 @@ impl Workspace {
                                 .child(div().opacity(0.64).child(switch(SharedString::from(format!("m-{}", c.id)), true, cx)))
                         })),
                 );
-        } else if let Some(p) = st {
+        } else {
+            let ps = s.provider(id);
+            let source = st.as_ref().and_then(|p| p.source.as_ref()).map(|src| format!("{src:?}"));
+            if let Some(p) = st.as_ref() {
+                if p.update_available {
+                    col = col.child(setting_row(
+                        "Update",
+                        Some(format!(
+                            "Version {} ist verfügbar (installiert: {}).",
+                            p.latest_version.clone().unwrap_or_default(),
+                            p.version.clone().unwrap_or_else(|| "?".into())
+                        )),
+                        None,
+                        Some(button("prov-update", BtnVariant::Outline, BtnSize::Sm, cx).child(lucide("circle-arrow-up").size_4()).child("Aktualisieren").into_any_element()),
+                        &t,
+                    ));
+                }
+                let signed_in = matches!(p.auth.status, mindpalace_core::provider_status::AuthStatus::Authenticated);
+                let account = p.auth.account.clone().filter(|a| !a.trim().is_empty());
+                let desc: AnyElement = if signed_in {
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1p5()
+                        .child("Angemeldet")
+                        .when_some(account, |d, acc| d.child("als").child(redacted(id, &acc, &t)))
+                        .when_some(p.auth.plan.clone(), |d, plan| d.child(div().text_color(t.muted_foreground).child(format!("· {plan}"))))
+                        .into_any_element()
+                } else if !p.installed {
+                    div().child(format!("Installiere {label}, um dich anzumelden.")).into_any_element()
+                } else {
+                    div().child("Melde dich auf diesem Rechner an.").into_any_element()
+                };
+                col = col.child(
+                    div()
+                        .min_h_12()
+                        .px_4()
+                        .py_2p5()
+                        .flex()
+                        .items_center()
+                        .gap_6()
+                        .child(div().flex_1().min_w_0().flex().flex_col().gap_0p5().child(div().t_sm().medium().child("Konto")).child(div().t_xs().text_color(t.muted_foreground).child(desc)))
+                        .child(button("prov-acc", BtnVariant::Outline, BtnSize::Sm, cx).child(if signed_in { "Konto wechseln" } else { "Anmelden" })),
+                );
+                col = col.child(setting_row(
+                    "Programm",
+                    Some(p.binary_path.clone().unwrap_or_else(|| p.message.clone().unwrap_or_else(|| "Nicht installiert".into()))),
+                    source.map(|src| div().child(format!("Quelle: {src}")).into_any_element()),
+                    None,
+                    &t,
+                ));
+            }
+            col = col
+                .child(heading("Laufzeit"))
+                .child(setting_row(
+                    "Programmpfad",
+                    Some(format!("Pfad zur {label}-Programmdatei. Leer lassen für automatische Erkennung.")),
+                    None,
+                    Some(input_box("prov-bin", &ps.binary_path, id, cx).into_any_element()),
+                    &t,
+                ));
+            if id == "codex" {
+                col = col.child(setting_row(
+                    "CODEX_HOME-Pfad",
+                    Some("Eigenes Codex-Verzeichnis für Konfiguration und Anmeldung.".into()),
+                    None,
+                    Some(input_box("prov-home", s.codex_home(), "~/.codex", cx).into_any_element()),
+                    &t,
+                ));
+            }
+            let models = model_options(id);
+            let model_label = models.iter().find(|(v, _)| *v == ps.model_default).map(|(_, l)| l.to_string()).unwrap_or_else(|| ps.model_default.clone());
+            let pid = id.to_string();
             col = col.child(setting_row(
-                "Programm",
-                Some(p.binary_path.clone().unwrap_or_else(|| p.message.clone().unwrap_or_default())),
+                "Modell",
+                Some("Für Ausformulieren, Fragen und Zusammenfassen.".into()),
                 None,
-                None,
+                Some(
+                    select(
+                        "prov-model",
+                        select_trigger("prov-model-t", None, model_label, rems(14.), cx),
+                        rems(14.),
+                        models.into_iter().map(|(v, l)| SelectOption::new(v, l)).collect(),
+                        &ps.model_default,
+                        move |ws, v, cx| ws.set_setting(&format!("/providers/{pid}/modelDefault"), serde_json::json!(v), cx),
+                        cx,
+                    )
+                    .into_any_element(),
+                ),
                 &t,
             ));
-            if let Some(acc) = p.auth.account.clone() {
-                col = col.child(setting_row("Konto", Some(acc), None, None, &t));
-            }
+            let efforts = effort_options(id);
+            let effort_label = efforts.iter().find(|(v, _)| *v == ps.effort_default).map(|(_, l)| l.to_string()).unwrap_or_else(|| ps.effort_default.clone());
+            let pid = id.to_string();
+            col = col.child(setting_row(
+                "Denkaufwand",
+                Some(format!(
+                    "{} Mehr Aufwand dauert länger und verbraucht mehr Kontingent.",
+                    if id == "claude" { "Wird als --effort übergeben." } else { "Wird als model_reasoning_effort übergeben." }
+                )),
+                None,
+                Some(
+                    select(
+                        "prov-effort",
+                        select_trigger("prov-effort-t", Some(lucide("brain")), effort_label, rems(14.), cx),
+                        rems(14.),
+                        efforts.into_iter().map(|(v, l)| SelectOption::new(v, l)).collect(),
+                        &ps.effort_default,
+                        move |ws, v, cx| {
+                            // short tasks stay a step lighter than the default effort (Electron)
+                            let quick = if matches!(v, "high" | "xhigh" | "max") { "medium" } else { v };
+                            ws.set_setting(&format!("/providers/{pid}/effortDefault"), serde_json::json!(v), cx);
+                            ws.set_setting(&format!("/providers/{pid}/effortQuick"), serde_json::json!(quick), cx);
+                        },
+                        cx,
+                    )
+                    .into_any_element(),
+                ),
+                &t,
+            ));
         }
         col
     }

@@ -88,7 +88,7 @@ pub fn segmented(
     id: &'static str,
     options: &[(&'static str, &'static str)],
     current: &str,
-    on_pick: impl Fn(&mut Workspace, &str, &mut Context<Workspace>) + 'static,
+    on_pick: impl Fn(&mut Workspace, &str, &mut Window, &mut Context<Workspace>) + 'static,
     cx: &mut Context<Workspace>,
 ) -> Div {
     let t = cx.tokens().clone();
@@ -126,8 +126,8 @@ pub fn segmented(
                     }
                 })
                 .child(label.to_string())
-                .on_click(cx.listener(move |ws, _, _, cx| {
-                    f(ws, &v, cx);
+                .on_click(cx.listener(move |ws, _, window, cx| {
+                    f(ws, &v, window, cx);
                     cx.notify();
                 }))
         }))
