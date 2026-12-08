@@ -794,7 +794,7 @@ impl Workspace {
                                 "Test-Benachrichtigung",
                                 Some("Zeigt eine Beispiel-Benachrichtigung. Erscheint nichts, prüfe „Benachrichtigungen“ und „Nicht stören“ in den Windows-Einstellungen.".into()),
                                 None,
-                                Some(button("notif-test", BtnVariant::Outline, BtnSize::Default, cx).h_7().child("Testen").into_any_element()),
+                                Some(button("notif-test", BtnVariant::Outline, BtnSize::Default, cx).h_7().child("Testen").on_click(cx.listener(|ws, _, _, cx| ws.test_notification(cx))).into_any_element()),
                                 &t,
                             ),
                         ],

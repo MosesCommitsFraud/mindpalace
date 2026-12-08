@@ -111,6 +111,8 @@ pub struct Workspace {
     pub mention_kind: crate::mention::MentionKind,
     pub mention_index: usize,
     pub mention_dismissed: Option<usize>,
+    /// Reminder scheduler state (reminders_ui.rs).
+    pub reminders: crate::reminders_ui::ReminderState,
     _subs: Vec<Subscription>,
 }
 
@@ -234,8 +236,11 @@ impl Workspace {
             mention_kind: Default::default(),
             mention_index: 0,
             mention_dismissed: None,
+            reminders: Default::default(),
             _subs: vec![sub, search_sub, inline_sub, palette_sub],
         };
+        this.start_reminders(window, cx);
+        crate::quick_capture::register_main(window, cx);
         // Capture.tsx autoFocus: the composer has the keyboard at startup
         this.composer.update(cx, |s, cx| s.focus(window, cx));
         this.refresh_provider_status(cx);
