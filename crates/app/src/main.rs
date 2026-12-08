@@ -6,6 +6,7 @@ mod assets;
 mod chat;
 mod datepicker;
 mod dotscope;
+mod dnd;
 mod editor;
 mod entries;
 mod history;

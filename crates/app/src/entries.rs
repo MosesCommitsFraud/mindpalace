@@ -532,6 +532,8 @@ impl Workspace {
             );
 
         let mut section = div().flex().flex_col().gap_1p5().child(heading);
+        // the whole section takes dropped entries (into the picked subfolder, if any)
+        let drop_into = focus_id.clone();
         if f.open {
             // one chip row per level
             for (i, parent) in std::iter::once(topic.id.clone()).chain(chain.iter().cloned()).enumerate() {
@@ -674,7 +676,8 @@ impl Workspace {
                     }),
             );
         }
-        section
+        let section = section.id(SharedString::from(format!("section-{}", topic.id))).rounded_lg().border_1().border_color(transparent_black());
+        self.drop_target(section, Some(drop_into), false, cx)
     }
 
     fn folder_chip(
@@ -763,6 +766,12 @@ impl Workspace {
     }
 
     fn entry_row(&self, e: &Entry, group_topic: Option<&str>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let editing = self.edit.as_ref().is_some_and(|ed| ed.id == e.id);
+        let row = self.entry_row_inner(e, group_topic, cx);
+        if editing { row } else { crate::dnd::drag_entry(row, &e.id, &e.title, e.is_task()) }
+    }
+
+    fn entry_row_inner(&self, e: &Entry, group_topic: Option<&str>, cx: &mut Context<Self>) -> Stateful<Div> {
         if self.edit.as_ref().is_some_and(|ed| ed.id == e.id) {
             return div().id(SharedString::from(format!("edit-{}", e.id))).child(self.render_editor(cx));
         }

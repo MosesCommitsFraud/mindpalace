@@ -83,7 +83,15 @@ impl Workspace {
         let logo = self.logo.clone();
 
         let roots: Vec<Topic> = self.data.child_topics(None).into_iter().cloned().collect();
-        let mut tree: Vec<AnyElement> = vec![self.nav_row("nav-all", "layers", "Alle Einträge", Selection::All, total, cx).into_any_element()];
+        // dropping a topic on "Alle Einträge" moves it to the top level
+        let all_row = self.nav_row("nav-all", "layers", "Alle Einträge", Selection::All, total, cx);
+        let all_row = all_row
+            .drag_over::<crate::dnd::DraggedTopic>({
+                let (bg, ring) = (a(t.foreground, 0.06), a(t.foreground, 0.35));
+                move |s, _, _, _| s.bg(bg).border_color(ring)
+            })
+            .on_drop(cx.listener(|ws, d: &crate::dnd::DraggedTopic, _, cx| ws.move_topic(&d.id, None, cx)));
+        let mut tree: Vec<AnyElement> = vec![all_row.into_any_element()];
         if self.inline == Some(crate::topics::Inline::NewTopic { parent: None }) {
             tree.push(self.inline_row(0, cx));
         }
@@ -260,7 +268,10 @@ impl Workspace {
                             .border_color(a(t.sidebar_border, 0.7))
                             .pt_3()
                             .child(self.nav_row("nav-people", "circle-user-round", "Bearbeiter", Selection::People, 0, cx))
-                            .child(self.nav_row("nav-unsorted", "inbox", "Unsortiert", Selection::Unsorted, unsorted, cx))
+                            .child({
+                                let r = self.nav_row("nav-unsorted", "inbox", "Unsortiert", Selection::Unsorted, unsorted, cx);
+                                self.drop_target(r, None, false, cx)
+                            })
                             .child(self.nav_row("nav-archive", "archive", "Archiv", Selection::Archive(None), archived, cx))
                             .child(self.nav_row("nav-trash", "trash", "Papierkorb", Selection::Trash, trash, cx)),
                     ),
@@ -291,6 +302,8 @@ impl Workspace {
             .on_hover(self.hover_listener(hover_key, cx))
             .pl(row_inset() + px(depth as f32 * LEVEL))
             .on_click(cx.listener(move |this, _, _, cx| this.select(Selection::Topic(id.clone()), cx)));
+        r = crate::dnd::drag_topic(r, &topic.id, &topic.name);
+        r = self.drop_target(r, Some(topic.id.clone()), true, cx);
         if !selected {
             r = if depth == 0 { r.medium().text_color(a(t.sidebar_foreground, 0.9)) } else { r.text_color(a(t.sidebar_foreground, 0.8)) };
         }
