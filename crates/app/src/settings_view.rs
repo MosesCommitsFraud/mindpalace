@@ -29,6 +29,12 @@ const NAV: [(SettingsTab, &str, &str); 7] = [
     (SettingsTab::Updates, "Über & Updates", "info"),
 ];
 
+/// Tabs whose name contains the query (Electron's nav filter).
+pub fn nav_matches(query: &str) -> Vec<SettingsTab> {
+    let q = query.trim().to_lowercase();
+    NAV.iter().filter(|n| q.is_empty() || n.1.to_lowercase().contains(&q)).map(|n| n.0).collect()
+}
+
 /// Settings section (Hex / OpenCode): a muted label above a raised card of hairline-divided rows.
 pub fn section(title: &str, rows: Vec<AnyElement>, t: &crate::theme::Tokens) -> Div {
     section_with(title, None, None, rows, t)
@@ -40,6 +46,18 @@ pub fn section_with(title: &str, description: Option<&str>, action: Option<AnyEl
     for (i, r) in rows.into_iter().enumerate() {
         card = card.child(div().when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.8))).child(r));
     }
+    // the target of a settings search lights up and fades back to a hairline
+    let card = match crate::settings_search::note_section(title) {
+        Some(n) => {
+            let (fg, base) = (t.foreground, t.border);
+            card.with_animation(SharedString::from(format!("section-glow-{title}-{n}")), Animation::new(std::time::Duration::from_millis(1600)).with_easing(ease_in_out), move |el, d| {
+                let k = 1. - d;
+                el.border_color(over(a(fg, 0.55 * k), base)).shadow(vec![BoxShadow { color: a(fg, 0.18 * k), offset: point(px(0.), px(0.)), blur_radius: px(14.), spread_radius: px(0.), inset: false }])
+            })
+            .into_any_element()
+        }
+        None => card.into_any_element(),
+    };
     div()
         .flex()
         .flex_col()
@@ -546,10 +564,8 @@ impl Workspace {
                                     .flex_col()
                                     .gap_2()
                                     .p_2()
-                                    .when(!self.narrow, |d| d.child(
-                                        div().flex().h_8().items_center().px(r(0.625)).t_xs().medium().text_color(t.sidebar_muted_foreground).child("Einstellungen"),
-                                    ))
-                                    .child(div().flex().flex_col().gap_0p5().children(NAV.iter().map(|(id, label, icon)| {
+                                    .when(!self.narrow, |d| d.child(self.settings_search_field(cx)))
+                                    .child(div().flex().flex_col().gap_0p5().children(NAV.iter().filter(|n| self.narrow || nav_matches(&self.settings_search.query).contains(&n.0)).map(|(id, label, icon)| {
                                         let active = *id == tab;
                                         let target = *id;
                                         div()
@@ -571,9 +587,11 @@ impl Workspace {
                                             .when(!self.narrow, |d| d.child(div().truncate().child(*label)))
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.settings_tab = target;
+                                                this.settings_search.scroll.set_offset(point(px(0.), px(0.)));
                                                 cx.notify();
                                             }))
-                                    }))),
+                                    })))
+                                    .when(!self.narrow, |d| d.children(self.settings_search_results(cx))),
                             ),
                     )
                     .child(
@@ -616,26 +634,32 @@ impl Workspace {
                                     ),
                             )
                             .when(tab == SettingsTab::Usage, |d| d.child(self.usage_page(cx)))
-                            .when(tab != SettingsTab::Usage, |d| d.child(
-                                div().id("settings-scroll").flex_1().min_h_0().overflow_y_scroll().child(
-                                    div()
-                                        .mx_auto()
-                                        .flex()
-                                        .flex_col()
-                                        .w_full()
-                                        .max_w(rems(48.))
-                                        .gap_7()
-                                        .px_8()
-                                        .pt_6()
-                                        .pb_12()
-                                        .children(self.settings_page(tab, cx))
-                                        .with_animation(
-                                            SharedString::from(format!("settings-tab-{tab:?}")),
+                            .when(tab != SettingsTab::Usage, |d| d.child({
+                                // the sections are the scroll container's own children, so a search can scroll one to the top
+                                self.settings_search.begin_page();
+                                let page = self.settings_page(tab, cx);
+                                self.settings_search.end_page();
+                                div()
+                                    .id("settings-scroll")
+                                    .flex_1()
+                                    .min_h_0()
+                                    .overflow_y_scroll()
+                                    .track_scroll(&self.settings_search.scroll)
+                                    .flex()
+                                    .flex_col()
+                                    .items_center()
+                                    .gap_7()
+                                    .px_8()
+                                    .pt_6()
+                                    .pb_12()
+                                    .children(page.into_iter().enumerate().map(|(i, el)| {
+                                        div().w_full().max_w(rems(48.)).flex_shrink_0().child(el).with_animation(
+                                            SharedString::from(format!("settings-tab-{tab:?}-{i}")),
                                             Animation::new(std::time::Duration::from_millis(180)).with_easing(ease_out_quint()),
                                             |el, d| el.opacity(d).mt(px(6. * (1. - d))),
-                                        ),
-                                ),
-                            )),
+                                        )
+                                    }))
+                            })),
                     ),
             )
     }

@@ -67,6 +67,8 @@ pub struct Workspace {
     pub provider_fields: crate::providers_page::ProviderFields,
     pub settings_open: bool,
     pub settings_tab: crate::settings_view::SettingsTab,
+    /// The search field of the settings navigation (settings_search.rs).
+    pub settings_search: crate::settings_search::SettingsSearch,
     /// Provider status (claude, codex, local) from the background check; empty while checking.
     pub provider_status: Vec<mindpalace_core::provider_status::ProviderStatus>,
     pub provider_checking: bool,
@@ -74,6 +76,8 @@ pub struct Workspace {
     pub local_caps: Vec<mindpalace_core::local_caps::LocalModelCaps>,
     pub usage: Vec<mindpalace_core::usage_limits::ProviderUsage>,
     pub usage_loading: bool,
+    /// Settings › Nutzung, cost and token history (usage_history_view.rs).
+    pub usage_history: crate::usage_history_view::UsageHistory,
     pub save_scheduled: bool,
     pub save_error: Option<String>,
     pub undo_stack: Vec<(String, MindpalaceData)>,
@@ -213,12 +217,14 @@ impl Workspace {
             chat_ui,
             settings_open: false,
             settings_tab: crate::settings_view::SettingsTab::General,
+            settings_search: crate::settings_search::SettingsSearch::new(window, cx),
             provider_status: vec![],
             provider_checking: false,
             provider_selected: None,
             local_caps: vec![],
             usage: vec![],
             usage_loading: false,
+            usage_history: Default::default(),
             save_scheduled: false,
             save_error: None,
             undo_stack: vec![],
@@ -266,6 +272,7 @@ impl Workspace {
         this.apply_debug_import(cx);
         this.refresh_usage(cx);
         this.apply_debug_view();
+        this.debug_settings_search(window, cx);
         this
     }
 

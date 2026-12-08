@@ -56,6 +56,20 @@ pub struct UiPrefs {
     pub ui_size: u32,
     /// Settings › Nutzung: providers left out of the page (usagePagePreferences hiddenProviders).
     pub usage_hidden: Vec<String>,
+    /// Settings › Nutzung: "limits", "cost" or "tokens" (usagePagePreferences metric).
+    #[serde(default = "default_usage_metric")]
+    pub usage_metric: String,
+    /// Settings › Nutzung: 1, 7, 30 or 90 days (usagePagePreferences windowDays).
+    #[serde(default = "default_usage_days")]
+    pub usage_days: u32,
+}
+
+fn default_usage_metric() -> String {
+    "limits".into()
+}
+
+fn default_usage_days() -> u32 {
+    30
 }
 
 
@@ -106,7 +120,7 @@ pub fn base_compare(sort: &str, a: &Entry, b: &Entry) -> std::cmp::Ordering {
 
 impl Default for UiPrefs {
     fn default() -> Self {
-        Self { tree_open: BTreeSet::new(), archive_open: false, sidebar_width: DEFAULT_SIDEBAR, folder_pick: BTreeMap::new(), group_open: BTreeSet::new(), done_open: false, sidebar_collapsed: false, task_sort: default_task_sort(), thought_sort: default_thought_sort(), stale_days: default_stale_days(), hidden_models: BTreeMap::new(), ui_size: default_ui_size(), usage_hidden: vec![] }
+        Self { tree_open: BTreeSet::new(), archive_open: false, sidebar_width: DEFAULT_SIDEBAR, folder_pick: BTreeMap::new(), group_open: BTreeSet::new(), done_open: false, sidebar_collapsed: false, task_sort: default_task_sort(), thought_sort: default_thought_sort(), stale_days: default_stale_days(), hidden_models: BTreeMap::new(), ui_size: default_ui_size(), usage_hidden: vec![], usage_metric: default_usage_metric(), usage_days: default_usage_days() }
     }
 }
 

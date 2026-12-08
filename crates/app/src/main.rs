@@ -28,6 +28,7 @@ mod palette;
 mod people;
 mod person_editor;
 mod providers_page;
+mod settings_search;
 mod settings_view;
 mod select;
 mod sidebar;
@@ -37,6 +38,7 @@ mod theme;
 mod topics;
 mod ui;
 mod updater_ui;
+mod usage_history_view;
 mod usage_page;
 mod workspace;
 

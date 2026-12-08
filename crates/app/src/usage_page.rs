@@ -1,4 +1,5 @@
-//! Settings › Nutzung, "Limits" view (usage/UsagePage.tsx header + UsageLimits.tsx pooled cards).
+//! Settings › Nutzung: header (usage/UsagePage.tsx) and the "Limits" view (UsageLimits.tsx pooled cards).
+//! The cost/token history lives in usage_history_view.rs.
 
 use crate::theme::ActiveTokens as _;
 use crate::ui::*;
@@ -27,12 +28,17 @@ impl Workspace {
         .detach();
     }
 
-    /// The whole page body: its own header row and a wide page container.
+    /// The whole page body: its own header row (provider filter, period, metric, refresh) and a wide
+    /// page container with the limits or the token/cost history.
     pub fn usage_page(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
-        let now = mindpalace_core::time::now_ms();
+        let metric = self.ui.usage_metric.clone();
+        let limits = metric != "cost" && metric != "tokens";
+        if !limits && self.usage_history.report.is_none() && !self.usage_history.loading {
+            let ws = cx.entity();
+            cx.defer(move |cx| ws.update(cx, |ws, cx| ws.refresh_usage_history(cx)));
+        }
         let hidden: Vec<&str> = self.ui.usage_hidden.iter().map(String::as_str).collect();
-        let visible = ul::visible_usage(&self.usage, &hidden);
         let shown: Vec<&str> = ul::PROVIDER_ORDER.iter().copied().filter(|p| !hidden.contains(p)).collect();
         let filter_label = match shown.as_slice() {
             s if s.len() == ul::PROVIDER_ORDER.len() => "Alle Anbieter".to_string(),
@@ -43,6 +49,7 @@ impl Workspace {
         let mut filter = vec![crate::select::MenuEntry::item("layers", "Alle Anbieter", |ws, cx| {
             let all = ws.ui.usage_hidden.is_empty();
             ws.update_ui(|u| u.usage_hidden = if all { ul::PROVIDER_ORDER.iter().map(|s| s.to_string()).collect() } else { vec![] }, cx);
+            ws.refresh_usage_history(cx);
         })
         .no_icon()
         .checked(hidden.is_empty()), crate::select::MenuEntry::Separator];
@@ -51,14 +58,120 @@ impl Workspace {
             filter.push(
                 crate::select::MenuEntry::item("layers", if p == "claude" { "Claude Code" } else { "Codex" }, move |ws, cx| {
                     ws.update_ui(|u| if on { u.usage_hidden.push(p.to_string()) } else { u.usage_hidden.retain(|x| x != p) }, cx);
+                    ws.refresh_usage_history(cx);
                 })
                 .no_icon()
                 .checked(on),
             );
         }
+        let hover = t.accent;
+        let busy = if limits { self.usage_loading } else { self.usage_history.loading };
+        let days = self.ui.usage_days.to_string();
+        let window_label = (!limits).then(|| self.usage_history.report.as_ref().map(|r| r.window.label())).flatten();
+        let body = if limits { self.usage_limits_body(cx).into_any_element() } else { self.usage_history_body(cx).into_any_element() };
+        div()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .min_w_0()
+            .flex_1()
+            .child(
+                div()
+                    .flex()
+                    .min_h_12()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_3()
+                    .border_b_1()
+                    .border_color(t.border)
+                    .pl_5()
+                    .pr_2()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap_2p5()
+                            .t_sm()
+                            .child(crate::select::menu(
+                                "usage-filter",
+                                div()
+                                    .id("usage-filter-t")
+                                    .flex()
+                                    .h_7()
+                                    .items_center()
+                                    .gap_1()
+                                    .px_1p5()
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .medium()
+                                    .hover(move |s| s.bg(hover))
+                                    .child(filter_label)
+                                    .child(lucide("chevron-down").size_3p5().text_color(t.muted_foreground)),
+                                filter,
+                                rems(12.),
+                                cx,
+                            )),
+                    )
+                    .when_some(window_label.filter(|_| !self.narrow), |d, l| d.child(div().min_w_0().truncate().mono().t_px(11., 14.).text_color(t.faint).child(l)))
+                    .child(
+                        div()
+                            .ml_auto()
+                            .flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap_2()
+                            .when(!limits, |d| {
+                                d.child(crate::select::segmented(
+                                    "usage-days",
+                                    &[("1", "24 Std."), ("7", "7 Tage"), ("30", "30 Tage"), ("90", "90 Tage")],
+                                    &days,
+                                    |ws, v, _, cx| {
+                                        let n: u32 = v.parse().unwrap_or(30);
+                                        if n != ws.ui.usage_days {
+                                            ws.update_ui(|u| u.usage_days = n, cx);
+                                            ws.refresh_usage_history(cx);
+                                        }
+                                    },
+                                    cx,
+                                ))
+                            })
+                            .child(crate::select::segmented(
+                                "usage-metric",
+                                &[("cost", "Kosten"), ("tokens", "Tokens"), ("limits", "Limits")],
+                                if limits { "limits" } else { metric.as_str() },
+                                |ws, v, _, cx| {
+                                    ws.update_ui(|u| u.usage_metric = v.to_string(), cx);
+                                    if v == "limits" {
+                                        ws.refresh_usage(cx);
+                                    }
+                                },
+                                cx,
+                            ))
+                            .child(
+                                button("usage-refresh", BtnVariant::GhostMuted, BtnSize::IconSm, cx)
+                                    .child(if busy { dot_loader("usage-busy", 3., &t).into_any_element() } else { lucide("refresh-cw").size_4().into_any_element() })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if limits {
+                                            this.refresh_usage(cx)
+                                        } else {
+                                            this.refresh_usage_history(cx)
+                                        }
+                                    })),
+                            ),
+                    ),
+            )
+            .child(div().id("usage-scroll").flex_1().min_h_0().overflow_y_scroll().child(body))
+    }
+
+    /// The Limits view: one pooled card per provider and the notices below.
+    fn usage_limits_body(&self, cx: &mut Context<Self>) -> Div {
+        let t = cx.tokens().clone();
+        let now = mindpalace_core::time::now_ms();
+        let hidden: Vec<&str> = self.ui.usage_hidden.iter().map(String::as_str).collect();
+        let visible = ul::visible_usage(&self.usage, &hidden);
         let pools: Vec<&ProviderUsage> = ul::pools(&visible).into_iter().map(|i| visible[i]).collect();
         let notices = ul::limit_notices(&visible);
-        let hover = t.accent;
         let mut content = div().mx_auto().flex().flex_col().w_full().max_w(rems(64.)).gap_8().px_6().pt_6().pb_12();
         if self.usage.is_empty() {
             content = content.child(div().t_sm().text_color(t.muted_foreground).child(if self.usage_loading { "Lade Limits …" } else { ul::EMPTY_TEXT }));
@@ -84,65 +197,7 @@ impl Workspace {
                     .child(div().flex().flex_col().gap_1().t_sm().medium().children(notices)),
             );
         }
-        div()
-            .flex()
-            .flex_col()
-            .min_h_0()
-            .min_w_0()
-            .flex_1()
-            .child(
-                div()
-                    .flex()
-                    .min_h_12()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap_1()
-                    .border_b_1()
-                    .border_color(t.border)
-                    .pl_5()
-                    .pr_2()
-                    .child(
-                        div()
-                            .flex()
-                            .min_w_0()
-                            .items_center()
-                            .gap_2p5()
-                            .t_sm()
-                            .child(crate::select::menu(
-                                "usage-filter",
-                                div()
-                                    .id("usage-filter-t")
-                                    .flex()
-                                    .h_7()
-                                    .items_center()
-                                    .gap_1()
-                                    .px_1p5()
-                                    .rounded_md()
-                                    .cursor_pointer()
-                                    .medium()
-                                    .hover(move |s| s.bg(hover))
-                                    .child(filter_label)
-                                    .child(lucide("chevron-down").size_3p5().text_color(t.muted_foreground)),
-                                filter,
-                                rems(12.),
-                                cx,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .ml_auto()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(div().px_2().t_sm().text_color(t.muted_foreground).child("Limits"))
-                            .child(
-                                button("usage-refresh", BtnVariant::GhostMuted, BtnSize::IconSm, cx)
-                                    .child(lucide("refresh-cw").size_4())
-                                    .on_click(cx.listener(|this, _, _, cx| this.refresh_usage(cx))),
-                            ),
-                    ),
-            )
-            .child(div().id("usage-scroll").flex_1().min_h_0().overflow_y_scroll().child(content))
+        content
     }
 
     fn usage_pool(&self, u: &ProviderUsage, now: i64, cx: &mut Context<Self>) -> impl IntoElement + use<> {
