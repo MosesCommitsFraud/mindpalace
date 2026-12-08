@@ -40,11 +40,50 @@ pub struct UiPrefs {
     pub done_open: bool,
     /// Sidebar folded away (Strg+B / the panel button), wide windows only.
     pub sidebar_collapsed: bool,
+    /// model.ts TaskSort / ThoughtSort: "due" | "newest" | "oldest" | "edited" | "alpha" | "custom".
+    #[serde(default = "default_task_sort")]
+    pub task_sort: String,
+    #[serde(default = "default_thought_sort")]
+    pub thought_sort: String,
+}
+
+fn default_task_sort() -> String {
+    "due".into()
+}
+fn default_thought_sort() -> String {
+    "newest".into()
+}
+
+pub const THOUGHT_SORTS: [(&str, &str); 5] = [("newest", "Neueste zuerst"), ("oldest", "Älteste zuerst"), ("edited", "Zuletzt bearbeitet"), ("alpha", "A–Z"), ("custom", "Eigene Reihenfolge")];
+
+pub fn sort_label(key: &str) -> &'static str {
+    if key == "due" {
+        return "Fälligkeit";
+    }
+    THOUGHT_SORTS.iter().find(|(k, _)| *k == key).map(|(_, l)| *l).unwrap_or("Fälligkeit")
+}
+
+/// model.ts baseCompare.
+pub fn base_compare(sort: &str, a: &Entry, b: &Entry) -> std::cmp::Ordering {
+    use std::cmp::Ordering::*;
+    match sort {
+        "newest" => b.created_at.cmp(&a.created_at),
+        "oldest" => a.created_at.cmp(&b.created_at),
+        "edited" => b.updated_at.cmp(&a.updated_at),
+        "alpha" => mindpalace_core::markdown::de_key(&a.title).cmp(&mindpalace_core::markdown::de_key(&b.title)),
+        "custom" => a.order.partial_cmp(&b.order).unwrap_or(Equal).then(b.created_at.cmp(&a.created_at)),
+        _ => match (&a.due, &b.due) {
+            (Some(x), Some(y)) => x.cmp(y).then(b.created_at.cmp(&a.created_at)),
+            (Some(_), None) => Less,
+            (None, Some(_)) => Greater,
+            (None, None) => b.created_at.cmp(&a.created_at),
+        },
+    }
 }
 
 impl Default for UiPrefs {
     fn default() -> Self {
-        Self { tree_open: BTreeSet::new(), archive_open: false, sidebar_width: DEFAULT_SIDEBAR, folder_pick: BTreeMap::new(), group_open: BTreeSet::new(), done_open: false, sidebar_collapsed: false }
+        Self { tree_open: BTreeSet::new(), archive_open: false, sidebar_width: DEFAULT_SIDEBAR, folder_pick: BTreeMap::new(), group_open: BTreeSet::new(), done_open: false, sidebar_collapsed: false, task_sort: default_task_sort(), thought_sort: default_thought_sort() }
     }
 }
 

@@ -92,6 +92,9 @@ pub struct Workspace {
     pub edit: Option<crate::editor::EditDraft>,
     /// Month shown by each open date picker (year, month0).
     pub picker_cursor: std::collections::HashMap<String, (i32, u32)>,
+    /// Composer selects (Capture.tsx topicChoice / kindChoice); None = automatic.
+    pub topic_choice: Option<String>,
+    pub kind_choice: Option<mindpalace_core::model::EntryKind>,
     _subs: Vec<Subscription>,
 }
 
@@ -190,6 +193,8 @@ impl Workspace {
             inline_input,
             edit: None,
             picker_cursor: Default::default(),
+            topic_choice: None,
+            kind_choice: None,
             _subs: vec![sub, search_sub, inline_sub],
         };
         // Capture.tsx autoFocus: the composer has the keyboard at startup
@@ -371,7 +376,8 @@ impl Workspace {
         }
         // Enter already inserted a newline; keep what was typed
         self.composer.update(cx, |s, cx| s.set_value(note.clone(), window, cx));
-        let context_topic = self.selected_topic().map(str::to_owned);
+        let context_topic = self.topic_choice.clone().or_else(|| self.selected_topic().map(str::to_owned));
+        let (forced_kind, forced_topic) = (self.kind_choice, self.topic_choice.clone());
         let prompt = ai::build_formulate_prompt(&note, &self.data, context_topic.as_deref());
         let settings = self.settings.clone();
         self.formulating = Formulating::Running;
@@ -385,7 +391,7 @@ impl Workspace {
                     Ok(ok) => match serde_json::from_value::<Formulated>(ok.data) {
                         Ok(result) => {
                             let resolved = mindpalace_core::capture::resolve_formulated(result.entries, &this.data);
-                            let drafts = mindpalace_core::capture::to_drafts(resolved, &note, &this.data, None, None, context_topic.as_deref());
+                            let drafts = mindpalace_core::capture::to_drafts(resolved, &note, &this.data, forced_kind, forced_topic.as_deref(), context_topic.as_deref());
                             Formulating::Done { drafts, note: note.clone(), provider: ok.provider, model: ok.model, secs }
                         }
                         Err(e) => Formulating::Failed(format!("Antwort unlesbar: {e}")),

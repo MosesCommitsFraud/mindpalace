@@ -147,6 +147,13 @@ impl MenuEntry {
     pub fn item_win(icon: &'static str, label: impl Into<String>, action: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static) -> Self {
         MenuEntry::Item { icon: Some(icon), label: label.into(), detail: None, destructive: false, checked: false, action: Some(Rc::new(action)) }
     }
+    /// A text-only row.
+    pub fn no_icon(mut self) -> Self {
+        if let MenuEntry::Item { icon, .. } = &mut self {
+            *icon = None;
+        }
+        self
+    }
     /// Shows a check mark at the end of the row.
     pub fn checked(mut self, on: bool) -> Self {
         if let MenuEntry::Item { checked, .. } = &mut self {

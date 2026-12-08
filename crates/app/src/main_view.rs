@@ -303,8 +303,54 @@ impl Workspace {
                                         .items_center()
                                         .justify_end()
                                         .gap_0p5()
-                                        .child(select("topic-choice", "folder", "Thema automatisch", cx))
-                                        .child(select("kind-choice", "shapes", "Art automatisch", cx)),
+                                        .child({
+                                            let mut topics: Vec<(String, String)> = self.data.topics.iter().filter(|t| !t.archived).map(|t| (t.id.clone(), self.data.topic_path(&t.id))).collect();
+                                            topics.sort_by_key(|(_, p)| mindpalace_core::markdown::de_key(p));
+                                            let label = self.topic_choice.as_deref().map(|id| self.data.topic_path(id)).unwrap_or_else(|| "Thema automatisch".into());
+                                            let mut opts = vec![crate::select::SelectOption::new("auto", "Thema automatisch").icon(|| lucide("sparkles"))];
+                                            opts.extend(topics.into_iter().map(|(id, p)| crate::select::SelectOption::new(id, p).icon(|| lucide("folder"))));
+                                            crate::select::select(
+                                                "topic-choice-p",
+                                                select("topic-choice", "folder", &label, cx),
+                                                rems(18.),
+                                                opts,
+                                                self.topic_choice.as_deref().unwrap_or("auto"),
+                                                |ws, v, _| ws.topic_choice = (v != "auto").then(|| v.to_string()),
+                                                cx,
+                                            )
+                                        })
+                                        .child({
+                                            use mindpalace_core::model::EntryKind;
+                                            let (icon, label) = match self.kind_choice {
+                                                Some(EntryKind::Aufgabe) => ("square-check", "Aufgabe"),
+                                                Some(EntryKind::Gedanke) => ("lightbulb", "Gedanke"),
+                                                None => ("shapes", "Art automatisch"),
+                                            };
+                                            let cur = match self.kind_choice {
+                                                Some(EntryKind::Aufgabe) => "aufgabe",
+                                                Some(EntryKind::Gedanke) => "gedanke",
+                                                None => "auto",
+                                            };
+                                            crate::select::select(
+                                                "kind-choice-p",
+                                                select("kind-choice", icon, label, cx),
+                                                rems(12.),
+                                                vec![
+                                                    crate::select::SelectOption::new("auto", "Art automatisch").icon(|| lucide("shapes")),
+                                                    crate::select::SelectOption::new("aufgabe", "Aufgabe").icon(|| lucide("square-check")),
+                                                    crate::select::SelectOption::new("gedanke", "Gedanke").icon(|| lucide("lightbulb")),
+                                                ],
+                                                cur,
+                                                |ws, v, _| {
+                                                    ws.kind_choice = match v {
+                                                        "aufgabe" => Some(EntryKind::Aufgabe),
+                                                        "gedanke" => Some(EntryKind::Gedanke),
+                                                        _ => None,
+                                                    }
+                                                },
+                                                cx,
+                                            )
+                                        }),
                                 )
                                 .child(
                                     button("mic", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("mic").size_4()),

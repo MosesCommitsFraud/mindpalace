@@ -79,20 +79,13 @@ fn progress_count(key: String, done: usize, total: usize, line_w: Rems, t: &Toke
         .child(div().flex().child(done.to_string()).child(div().text_color(t.muted_foreground).child(format!("/{total}"))))
 }
 
-fn sort_tasks(mut v: Vec<&Entry>) -> Vec<&Entry> {
-    v.sort_by(|a, b| {
-        b.priority.cmp(&a.priority).then_with(|| match (&a.due, &b.due) {
-            (Some(x), Some(y)) => x.cmp(y).then(b.created_at.cmp(&a.created_at)),
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (None, None) => b.created_at.cmp(&a.created_at),
-        })
-    });
+fn sort_tasks<'a>(mut v: Vec<&'a Entry>, sort: &str) -> Vec<&'a Entry> {
+    v.sort_by(|a, b| b.priority.cmp(&a.priority).then_with(|| crate::state::base_compare(sort, a, b)));
     v
 }
 
-fn sort_thoughts(mut v: Vec<&Entry>) -> Vec<&Entry> {
-    v.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.created_at.cmp(&a.created_at)));
+fn sort_thoughts<'a>(mut v: Vec<&'a Entry>, sort: &str) -> Vec<&'a Entry> {
+    v.sort_by(|a, b| b.pinned.cmp(&a.pinned).then_with(|| crate::state::base_compare(sort, a, b)));
     v
 }
 
@@ -275,7 +268,40 @@ impl Workspace {
                             .min_w_0()
                             .items_center()
                             .gap_1()
-                            .child(button("sort", BtnVariant::GhostMuted, BtnSize::Xs, cx).child(lucide("arrow-up-down").size_3p5()).when(sort_label, |b| b.child("Fälligkeit")))
+                            .child({
+                                let thoughts_only = self.filter == Filter::Thoughts;
+                                let label = crate::state::sort_label(if thoughts_only { &self.ui.thought_sort } else { &self.ui.task_sort });
+                                let mut items = vec![];
+                                if !matches!(self.filter, Filter::Thoughts | Filter::Done) {
+                                    items.push(crate::select::MenuEntry::Label("Aufgaben".into()));
+                                    for (k, l) in std::iter::once(("due", "Fälligkeit")).chain(crate::state::THOUGHT_SORTS) {
+                                        let on = self.ui.task_sort == k;
+                                        items.push(crate::select::MenuEntry::item("dot", l, move |ws, cx| {
+                                            ws.ui.task_sort = k.to_string();
+                                            ws.ui.save();
+                                            cx.notify();
+                                        }).checked(on).no_icon());
+                                    }
+                                }
+                                if matches!(self.filter, Filter::All | Filter::Thoughts) {
+                                    items.push(crate::select::MenuEntry::Label("Gedanken".into()));
+                                    for (k, l) in crate::state::THOUGHT_SORTS {
+                                        let on = self.ui.thought_sort == k;
+                                        items.push(crate::select::MenuEntry::item("dot", l, move |ws, cx| {
+                                            ws.ui.thought_sort = k.to_string();
+                                            ws.ui.save();
+                                            cx.notify();
+                                        }).checked(on).no_icon());
+                                    }
+                                }
+                                crate::select::menu(
+                                    "sort-menu",
+                                    button("sort", BtnVariant::GhostMuted, BtnSize::Xs, cx).child(lucide("arrow-up-down").size_3p5()).when(sort_label, |b| b.child(label)),
+                                    items,
+                                    rems(13.),
+                                    cx,
+                                )
+                            })
                             .child(
                                 div()
                                     .flex()
@@ -678,8 +704,8 @@ impl Workspace {
     /// EntrySection: urgent tasks, other tasks, thoughts, done tasks; rows divided by hairlines.
     fn entry_section(&self, entries: &[&Entry], group_topic: Option<&str>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
-        let tasks = sort_tasks(entries.iter().copied().filter(|e| e.is_task() && !e.done).collect());
-        let thoughts = sort_thoughts(entries.iter().copied().filter(|e| !e.is_task()).collect());
+        let tasks = sort_tasks(entries.iter().copied().filter(|e| e.is_task() && !e.done).collect(), &self.ui.task_sort);
+        let thoughts = sort_thoughts(entries.iter().copied().filter(|e| !e.is_task()).collect(), &self.ui.thought_sort);
         let done: Vec<&Entry> = entries.iter().copied().filter(|e| e.is_task() && e.done).collect();
         let ordered: Vec<&Entry> =
             tasks.iter().copied().filter(|e| e.urgent).chain(tasks.iter().copied().filter(|e| !e.urgent)).chain(thoughts).chain(done).collect();
