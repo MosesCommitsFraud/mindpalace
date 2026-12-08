@@ -114,7 +114,6 @@ impl Workspace {
                             .t_sm()
                             // WorkspaceBreadcrumb: "Nutzung / <filter>"
                             // the page's title line, with the provider filter beside it
-                            .child(crate::dotscope::icon_matrix("chart-column", "usage", &t))
                             .child(div().t_lg().semibold().text_color(t.foreground).child(tracked("Nutzung", px(-0.3))))
                             .child(crate::select::menu(
                                 "usage-filter",

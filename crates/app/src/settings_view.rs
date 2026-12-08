@@ -702,8 +702,7 @@ impl Workspace {
                                 set_row_width(f.content_w, self.rem_px);
                                 let mut page = self.settings_page(tab, cx);
                                 self.settings_search.end_page();
-                                let icon = NAV.iter().find(|n| n.0 == tab).map(|n| n.2).unwrap_or("settings-2");
-                                page.insert(0, div().pr(px(80.)).child(page_title(crate::dotscope::icon_matrix(icon, format!("settings-{tab:?}"), &t), label, None, &t)).into_any_element());
+                                page.insert(0, div().pr(px(80.)).flex().min_h(px(28.)).items_center().text_color(t.foreground).child(page_heading(label)).into_any_element());
                                 div()
                                     .id("settings-scroll")
                                     .flex_1()
