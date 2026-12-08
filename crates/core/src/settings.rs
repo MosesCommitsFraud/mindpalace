@@ -104,6 +104,21 @@ impl Settings {
         self.str("/fallbackModel")
     }
 
+    /// DevBench theme id ("default", "grove", ...).
+    pub fn theme_id(&self) -> &str {
+        let t = self.str("/themeId");
+        if t.is_empty() { "default" } else { t }
+    }
+
+    /// Per-appearance theme overrides (light, dark).
+    pub fn theme_halves(&self) -> (Option<String>, Option<String>) {
+        let g = |k: &str| {
+            let v = self.str(&format!("/themeHalves/{k}"));
+            (!v.is_empty()).then(|| v.to_string())
+        };
+        (g("light"), g("dark"))
+    }
+
     pub fn auto_check_updates(&self) -> bool {
         self.raw.pointer("/autoCheckUpdates").and_then(Value::as_bool).unwrap_or(true)
     }

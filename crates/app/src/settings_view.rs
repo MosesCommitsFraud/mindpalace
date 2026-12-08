@@ -401,6 +401,7 @@ impl Workspace {
                     .into_any_element(),
                 ]
             }
+            SettingsTab::Appearance => self.appearance_page(cx),
             SettingsTab::Updates => {
                 let s = &self.settings;
                 vec![section(

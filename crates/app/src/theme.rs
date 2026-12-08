@@ -277,3 +277,33 @@ mod tests {
         assert_eq!(rgb8(c), [255, 255, 255]);
     }
 }
+
+/// Parses the CSS colors used in theme data: `oklch(L C H)` (L as 0..1 or percent), `#rgb`, `#rrggbb`.
+pub fn css(s: &str) -> Option<C> {
+    let s = s.trim();
+    if let Some(h) = s.strip_prefix('#') {
+        let v = u32::from_str_radix(h, 16).ok()?;
+        return Some(match h.len() {
+            3 => hex(((v >> 8) & 0xf) * 0x110000 + ((v >> 4) & 0xf) * 0x1100 + (v & 0xf) * 0x11),
+            6 => hex(v),
+            8 => C { a: (v & 0xff) as f32 / 255., ..hex(v >> 8) },
+            _ => return None,
+        });
+    }
+    let inner = s.strip_prefix("oklch(")?.strip_suffix(')')?;
+    let mut parts = inner.split_whitespace();
+    let l = parts.next()?;
+    let l = match l.strip_suffix('%') {
+        Some(p) => p.parse::<f32>().ok()?,
+        None => l.parse::<f32>().ok()? * 100.,
+    };
+    let c = parts.next()?.parse::<f32>().ok()?;
+    let h = parts.next().map(|h| h.trim_end_matches("deg")).and_then(|h| h.parse::<f32>().ok()).unwrap_or(0.);
+    Some(oklch(l, c, h))
+}
+
+impl C {
+    pub fn to_hex(self) -> String {
+        format!("#{:02x}{:02x}{:02x}", (self.r * 255.).round() as u8, (self.g * 255.).round() as u8, (self.b * 255.).round() as u8)
+    }
+}
