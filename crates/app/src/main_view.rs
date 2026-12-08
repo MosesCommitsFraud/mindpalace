@@ -364,9 +364,7 @@ impl Workspace {
                                             )
                                         }),
                                 )
-                                .child(
-                                    button("mic", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("mic").size_4()),
-                                )
+                                .child(self.mic_button(crate::dictation::Owner::Composer, "mic", cx))
                                 .child({
                                     let enabled = !empty && !busy;
                                     let (bg, fg) = if enabled { (t.primary, t.primary_foreground) } else { (a(t.foreground, 0.08), a(t.muted_foreground, 0.8)) };

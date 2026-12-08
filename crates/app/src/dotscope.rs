@@ -323,6 +323,83 @@ pub fn bubble(zoom: f32) -> impl IntoElement {
     .h(px(PLATE_ROOM.1 * zoom))
 }
 
+/// What a live bubble shows: written by dictation (mic level, stage), read by the bubble every frame.
+pub struct LiveScope {
+    /// f32 bits: microphone loudness in dBFS
+    loudness: std::sync::atomic::AtomicU32,
+    /// 0 recording, 1 processing, 2 done, 3 failed
+    stage: std::sync::atomic::AtomicU8,
+    /// bumped per recording: a new recording restarts the plate (it grows in again)
+    generation: std::sync::atomic::AtomicU32,
+}
+
+impl Default for LiveScope {
+    fn default() -> Self {
+        Self { loudness: std::sync::atomic::AtomicU32::new((-120f32).to_bits()), stage: Default::default(), generation: Default::default() }
+    }
+}
+
+impl LiveScope {
+    pub fn set_loudness(&self, db: f32) {
+        self.loudness.store(db.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    }
+    pub fn set_stage(&self, stage: Stage) {
+        let v = match stage {
+            Stage::Recording => 0,
+            Stage::Processing => 1,
+            Stage::Done => 2,
+            Stage::Failed => 3,
+        };
+        self.stage.store(v, std::sync::atomic::Ordering::Relaxed);
+    }
+    /// A new recording: the plate starts over.
+    pub fn restart(&self) {
+        self.generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.set_stage(Stage::Recording);
+        self.set_loudness(-120.0);
+    }
+    fn read(&self) -> (Stage, f32, u32) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let stage = match self.stage.load(Relaxed) {
+            1 => Stage::Processing,
+            2 => Stage::Done,
+            3 => Stage::Failed,
+            _ => Stage::Recording,
+        };
+        (stage, f32::from_bits(self.loudness.load(Relaxed)), self.generation.load(Relaxed))
+    }
+}
+
+thread_local! {
+    static LIVE: RefCell<Option<(u32, FieldState)>> = const { RefCell::new(None) };
+}
+
+/// Hex's recording plate driven by the real microphone (`live`): Recording follows the voice, Processing is the
+/// Flow look while transcribing, Done/Failed collapse it. Animates every frame while painted.
+pub fn live_bubble(zoom: f32, live: Arc<LiveScope>) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, cx| {
+            let tuning = Tuning::default();
+            let k = (tuning.spacing * zoom * window.scale_factor()).round().max(3.0) / tuning.spacing;
+            let time = now();
+            let (stage, loudness, generation) = live.read();
+            LIVE.with(|b| {
+                let mut b = b.borrow_mut();
+                if b.as_ref().is_none_or(|(g, _)| *g != generation) {
+                    *b = Some((generation, FieldState::new(tuning, time)));
+                }
+                let (_, st) = b.as_mut().expect("set above");
+                let look = Look::hud(st.scope.pose().cool);
+                paint_field(st, stage, loudness, &tuning, look, k, false, bounds, window, cx);
+            });
+            window.request_animation_frame();
+        },
+    )
+    .w(px(PLATE_ROOM.0 * zoom))
+    .h(px(PLATE_ROOM.1 * zoom))
+}
+
 // ---------------------------------------------------------------- glyphs
 
 /// Which picture an empty state shows.

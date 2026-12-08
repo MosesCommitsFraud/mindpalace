@@ -8,6 +8,7 @@ mod chat;
 mod cli_ui;
 mod import_dialog;
 mod datepicker;
+mod dictation;
 mod dotscope;
 mod dnd;
 mod editor;

@@ -98,6 +98,11 @@ impl Settings {
         self.raw.pointer(ptr).and_then(Value::as_str).unwrap_or("")
     }
 
+    /// A string setting by JSON pointer ("" when missing).
+    pub fn str_value(&self, ptr: &str) -> &str {
+        self.str(ptr)
+    }
+
     pub fn data_dir(&self) -> Option<PathBuf> {
         let d = self.str("/dataDir");
         (!d.is_empty()).then(|| PathBuf::from(d))
@@ -164,8 +169,22 @@ impl Settings {
         let m = self.str("/dictation/localModel");
         if m.is_empty() { "parakeet_v3" } else { m }
     }
+    /// helpers.ts default "Ctrl+Space" when unset; "" = no key (mic button only).
     pub fn dictation_hold_key(&self) -> &str {
-        self.str("/dictation/holdKey")
+        match self.raw.pointer("/dictation/holdKey").and_then(Value::as_str) {
+            Some(k) => k,
+            None => "Ctrl+Space",
+        }
+    }
+    pub fn dictation_server_url(&self) -> &str {
+        self.str("/dictation/serverUrl")
+    }
+    pub fn dictation_server_model(&self) -> &str {
+        let m = self.str("/dictation/serverModel");
+        if m.is_empty() { "cohere-transcribe" } else { m }
+    }
+    pub fn dictation_server_api_key(&self) -> &str {
+        self.str("/dictation/serverApiKey")
     }
     pub fn dictation_auto_formulate(&self) -> bool {
         self.raw.pointer("/dictation/autoFormulate").and_then(Value::as_bool).unwrap_or(false)
