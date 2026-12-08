@@ -39,9 +39,25 @@ pub fn assignee_pill(code: &str, data: &MindpalaceData, t: &Tokens) -> Div {
         .child(code.to_string())
 }
 
-/// Person tag colours: monochrome (a neutral chip; codes stay readable without colour coding).
-fn assignee_tint(_code: &str, _data: &MindpalaceData, t: &Tokens) -> (Hsla, Hsla) {
-    (a(t.foreground, if t.dark { 0.1 } else { 0.07 }), a(t.foreground, 0.85))
+/// Person tag colours: a stable hue per code (user, 2026-12-08), kept quiet: a faint tinted chip with the code in a
+/// readable shade of the same hue.
+pub fn assignee_tint(code: &str, _data: &MindpalaceData, t: &Tokens) -> (Hsla, Hsla) {
+    let hue = person_hue(code);
+    if t.dark {
+        (crate::theme::oklch(36., 0.07, hue).into(), crate::theme::oklch(86., 0.09, hue).into())
+    } else {
+        (crate::theme::oklch(94., 0.035, hue).into(), crate::theme::oklch(42., 0.11, hue).into())
+    }
+}
+
+/// Hue of a person code: FNV over the code, spread over 12 well separated hues.
+pub fn person_hue(code: &str) -> f32 {
+    let mut h: u32 = 0x811c_9dc5;
+    for b in code.to_uppercase().bytes() {
+        h = (h ^ b as u32).wrapping_mul(0x0100_0193);
+    }
+    const HUES: [f32; 12] = [25., 55., 85., 135., 160., 190., 215., 245., 270., 295., 320., 350.];
+    HUES[(h % 12) as usize]
 }
 
 /// ProgressCount: slim line (or green check) plus "3/8".
@@ -759,7 +775,7 @@ impl Workspace {
         let busy = self.hints.busy.contains_key(&e.id);
         if is_task && !e.done && self.ai_on() && !busy {
             let eid = e.id.clone();
-            items.push(MenuEntry::item("sparkles", "Unteraufgaben vorschlagen", move |ws, cx| ws.suggest_steps(&eid, cx)));
+            items.push(MenuEntry::item("list-plus", "Unteraufgaben vorschlagen", move |ws, cx| ws.suggest_steps(&eid, cx)));
         }
         if !is_task && self.ai_on() && !busy && (e.body.chars().count() > 60 || !e.bullets.is_empty()) {
             let eid = e.id.clone();

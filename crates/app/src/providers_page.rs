@@ -459,7 +459,7 @@ impl Workspace {
                             .items_center()
                             .gap_2()
                             .pt_1()
-                            .child(provider_icon_for("local", s).size(px(18.)).text_color(t.foreground))
+                            .child(provider_icon_for("local", s).size(px(18.)))
                             .child(format!("Automatisch erkannt: {n}"))
                             .into_any_element()
                     }),

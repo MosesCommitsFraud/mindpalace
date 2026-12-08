@@ -97,15 +97,35 @@ pub fn r(x: f32) -> Pixels {
     px(x * crate::REM)
 }
 
-/// ProviderIcon.tsx: Claude's mark (orange), OpenAI's mark (text colour), the local model's brand icon (text colour)
-/// or DevBench's server icon.
+/// Provider marks, always in their brand colour (user, 2026-12-08: coloured and the same everywhere): Claude's
+/// orange, OpenAI's green for Codex, the local model's brand colour (LobeHub key) or a calm violet server.
 pub fn provider_icon(settings: &mindpalace_core::settings::Settings) -> Icon {
     provider_icon_for(settings.active_provider(), settings)
 }
 
+/// Brand colour of a LobeHub model icon key.
+pub fn model_brand_color(key: &str) -> Hsla {
+    let hex = match key {
+        k if k.starts_with("qwen") => 0x615ced,
+        k if k.starts_with("deepseek") => 0x4d6bfe,
+        k if k.starts_with("mistral") || k.starts_with("codestral") => 0xfa520f,
+        k if k.starts_with("gemma") || k.starts_with("gemini") || k.starts_with("google") => 0x4285f4,
+        k if k.starts_with("meta") || k.starts_with("llama") => 0x0668e1,
+        k if k.starts_with("openai") || k.starts_with("gpt") => 0x10a37f,
+        k if k.starts_with("claude") || k.starts_with("anthropic") => 0xd97757,
+        k if k.starts_with("nvidia") || k.starts_with("nemotron") => 0x76b900,
+        k if k.starts_with("microsoft") || k.starts_with("phi") => 0x00a4ef,
+        k if k.starts_with("zhipu") || k.starts_with("chatglm") || k.starts_with("glm") => 0x3859ff,
+        k if k.starts_with("minimax") => 0xf23f5d,
+        k if k.starts_with("ibm") || k.starts_with("granite") => 0x0f62fe,
+        _ => 0x7c6cf0,
+    };
+    rgb(hex).into()
+}
+
 pub fn provider_icon_for(provider: &str, settings: &mindpalace_core::settings::Settings) -> Icon {
     match provider {
-        "codex" => Icon::empty().path("brand/openai.svg"),
+        "codex" => Icon::empty().path("brand/openai.svg").text_color(rgb(0x10a37f)),
         "local" => {
             let key = mindpalace_core::model_icons::pick_icon_key(
                 crate::assets::model_icon_keys(),
@@ -115,8 +135,8 @@ pub fn provider_icon_for(provider: &str, settings: &mindpalace_core::settings::S
                 Some(settings.local_base_url()),
             );
             match key {
-                Some(k) => Icon::empty().path(SharedString::from(format!("model-icons/{k}.svg"))),
-                None => lucide("server"),
+                Some(k) => Icon::empty().path(SharedString::from(format!("model-icons/{k}.svg"))).text_color(model_brand_color(&k)),
+                None => lucide("server").text_color(model_brand_color("")),
             }
         }
         _ => Icon::empty().path("brand/claude.svg").text_color(rgb(0xd97757)),

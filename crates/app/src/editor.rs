@@ -207,6 +207,7 @@ impl Workspace {
             },
             cx,
         );
+        let ws_data = &self.data;
         let chips = {
             let mut codes = self.data.assignees.clone();
             if !ed.assignee.is_empty() && !codes.contains(&ed.assignee) {
@@ -224,12 +225,22 @@ impl Workspace {
                         .h_6()
                         .items_center()
                         .px_2()
-                        .rounded_md()
+                        .rounded(px(5.))
                         .cursor_pointer()
-                        .t_xs()
-                        .medium()
+                        .mono()
+                        .t_px(11.5, 14.)
                         .border_1()
-                        .map(|d| if on { d.bg(t.primary).text_color(t.primary_foreground).border_color(t.primary) } else { d.border_color(t.border).text_color(t.muted_foreground).hover(move |s| s.bg(hover)) })
+                        .map(|d| {
+                            if !on {
+                                d.border_color(t.border).text_color(t.muted_foreground).hover(move |s| s.bg(hover))
+                            } else if code.is_empty() {
+                                d.bg(t.primary).text_color(t.primary_foreground).border_color(t.primary)
+                            } else {
+                                // the person's own colour
+                                let (bg, fg) = crate::entries::assignee_tint(&code, &ws_data, &t);
+                                d.bg(bg).text_color(fg).border_color(a(fg, 0.5))
+                            }
+                        })
                         .child(if code.is_empty() { "Ohne".to_string() } else { code.clone() })
                         .on_click(cx.listener(move |ws, _, _, cx| {
                             if let Some(ed) = ws.edit.as_mut() {

@@ -210,7 +210,7 @@ impl Workspace {
                     actions().child(
                         button("long-structure", BtnVariant::Outline, BtnSize::Xs, cx)
                             .when(bulk.is_some(), |b| b.opacity(0.6).child(spinner("long-spin", rems(0.75), &t)))
-                            .when(bulk.is_none(), |b| b.child(lucide("sparkles").size_3p5()))
+                            .when(bulk.is_none(), |b| b.child(lucide("list-checks").size_3p5()))
                             .child("Strukturieren")
                             .on_click(cx.listener(move |ws, _, _, cx| ws.structure_all(longs.clone(), cx))),
                     ),

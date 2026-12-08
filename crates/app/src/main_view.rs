@@ -330,7 +330,7 @@ impl Workspace {
                                             let mut topics: Vec<(String, String)> = self.data.topics.iter().filter(|t| !t.archived).map(|t| (t.id.clone(), self.data.topic_path(&t.id))).collect();
                                             topics.sort_by_key(|(_, p)| mindpalace_core::markdown::de_key(p));
                                             let label = self.topic_choice.as_deref().map(|id| self.data.topic_path(id)).unwrap_or_else(|| "Thema automatisch".into());
-                                            let mut opts = vec![crate::select::SelectOption::new("auto", "Thema automatisch").icon(|| lucide("sparkles"))];
+                                            let mut opts = vec![crate::select::SelectOption::new("auto", "Thema automatisch").icon(|| lucide("folder-search"))];
                                             opts.extend(topics.into_iter().map(|(id, p)| crate::select::SelectOption::new(id, p).icon(|| lucide("folder"))));
                                             crate::select::select(
                                                 "topic-choice-p",

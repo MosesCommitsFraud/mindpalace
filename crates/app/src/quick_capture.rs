@@ -261,7 +261,7 @@ impl Render for QuickCapture {
                                     .text_color(a(t.muted_foreground, 0.8))
                                     .child(kbd("Enter"))
                                     .child("speichern")
-                                    .child(lucide("sparkles").size_3())
+                                    .child(lucide("folder-search").size_3())
                                     .child(div().ml_1p5().child(kbd("Esc")))
                                     .child("schließen"),
                             )
@@ -299,7 +299,7 @@ impl Render for QuickCapture {
                                     .t_sm()
                                     .when(on, |d| d.bg(t.secondary))
                                     .hover(move |s| s.bg(hover))
-                                    .child(lucide(if id.is_empty() { "sparkles" } else { "folder" }).size_4().text_color(t.muted_foreground))
+                                    .child(lucide(if id.is_empty() { "folder-search" } else { "folder" }).size_4().text_color(t.muted_foreground))
                                     .child(div().truncate().child(path))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.topic = (!id.is_empty()).then(|| id.clone());

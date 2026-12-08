@@ -273,7 +273,7 @@ pub fn select(
                 .text_color(t.foreground)
                 .when(selected, |d| d.medium().bg(a(t.foreground, 0.08)))
                 .hover(move |s| s.bg(hover))
-                .when_some(o.icon.clone(), |d, f| d.child(f().size_4().flex_shrink_0().text_color(a(t.muted_foreground, 0.8))))
+                .when_some(o.icon.clone(), |d, f| d.child(div().flex().flex_shrink_0().text_color(a(t.muted_foreground, 0.8)).child(f().size_4())))
                 .child(div().min_w_0().flex_1().truncate().child(o.label.clone()))
                 .when(selected, |d| d.child(lucide("check").size_3p5().flex_shrink_0()))
                 .on_click(cx.listener(move |state, _, window, cx| {
