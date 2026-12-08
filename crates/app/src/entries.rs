@@ -722,20 +722,33 @@ impl Workspace {
             MenuEntry::item("copy", "Kopieren", move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()))).detail("für Teams"),
             MenuEntry::Separator,
         ];
+        // Priorität and Erinnerung open as submenus (Electron), so the menu fits small windows
         if is_task && !e.done {
             let label = ["Keine Priorität", "Niedrig", "Mittel", "Hoch", "Dringend"][e.priority.min(4) as usize];
-            items.push(MenuEntry::Label("Priorität".into()));
+            let mut prio = vec![];
             for (p, name) in [(4u8, "Dringend"), (3, "Hoch"), (2, "Mittel"), (1, "Niedrig"), (0, "Keine Priorität")] {
                 let id = id.clone();
-                let mut it = MenuEntry::item("chevron-right", name, move |ws, cx| ws.set_priority(&id, p, cx));
-                if let MenuEntry::Item { icon, .. } = &mut it {
-                    *icon = None;
-                }
-                items.push(if name == label { it.detail("✓") } else { it });
+                prio.push(MenuEntry::item("chevron-right", name, move |ws, cx| ws.set_priority(&id, p, cx)).no_icon().checked(name == label));
             }
+            items.push(MenuEntry::sub("signal", "Priorität", prio).detail(label));
+        }
+        let mut remind = self.reminder_menu(e);
+        if !remind.is_empty() {
+            remind.retain(|m| !matches!(m, MenuEntry::Label(_)));
+            if matches!(remind.last(), Some(MenuEntry::Separator)) {
+                remind.pop();
+            }
+            let now = mindpalace_core::time::now_ms();
+            let current = e.remind_at.filter(|r| *r > now).map(|r| mindpalace_core::reminders::format_reminder(r, now));
+            let sub = MenuEntry::sub("bell", "Erinnerung", remind);
+            items.push(match current {
+                Some(c) => sub.detail(c),
+                None => sub,
+            });
+        }
+        if !matches!(items.last(), Some(MenuEntry::Separator)) {
             items.push(MenuEntry::Separator);
         }
-        items.extend(self.reminder_menu(e));
         if is_task && !e.done {
             let eid = e.id.clone();
             items.push(MenuEntry::item_win("corner-down-right", "Unteraufgabe", move |ws, w, cx| ws.open_palette(crate::palette::Palette::AddSubtask(eid.clone()), w, cx)));
@@ -763,6 +776,35 @@ impl Workspace {
         let tid = id.clone();
         items.push(MenuEntry::item("trash", "In den Papierkorb", move |ws, cx| ws.trash_entry(&tid, cx)).destructive());
         menu_keyed(SharedString::from(format!("menu-{}", e.id)), Some(format!("entry:{}", e.id)), trigger, items, rems(14.), cx)
+    }
+
+    /// AssigneeTag (EntryRow.tsx): the code with its person's name as tooltip; a click opens the person on
+    /// the Bearbeiter page.
+    fn assignee_tag(&self, entry_id: &str, code: &str, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = cx.tokens().clone();
+        let name = self.data.assignee_info.get(code).map(|i| i.name.clone()).filter(|n| !n.is_empty());
+        let label = match name {
+            Some(n) => format!("{n} ({code}) – auf der Bearbeiter-Seite öffnen"),
+            None => format!("{code} – auf der Bearbeiter-Seite öffnen"),
+        };
+        let lit = a(t.foreground, if t.dark { 0.18 } else { 0.12 });
+        let c = code.to_string();
+        div()
+            .id(SharedString::from(format!("assignee-{entry_id}")))
+            .flex()
+            .h_5()
+            .flex_shrink_0()
+            .items_center()
+            .rounded(px(4.))
+            .cursor_pointer()
+            .hover(move |s| s.bg(lit))
+            .tip(label)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.open_person(&c, cx);
+            }))
+            .child(assignee_pill(code, &self.data, &t))
     }
 
     pub fn entry_row_public(&self, e: &Entry, group_topic: Option<&str>, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -960,7 +1002,7 @@ impl Workspace {
                                                 .child(time::format_due(&due)),
                                         )
                                     })
-                                    .when_some(e.assignee.clone().filter(|_| is_task), |d, code| d.child(assignee_pill(&code, &self.data, &t))),
+                                    .when_some(e.assignee.clone().filter(|_| is_task), |d, code| d.child(self.assignee_tag(&e.id, &code, cx))),
                             ),
                     )
                     .when(!expanded && (!e.body.is_empty() || !e.bullets.is_empty()), |d| {

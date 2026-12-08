@@ -42,6 +42,8 @@ pub struct Workspace {
     pub hovered: Option<String>,
     /// Key of the row whose menu is open (keeps its hover actions visible).
     pub menu_open: Option<String>,
+    /// The submenu shown in the open menu (index of its row), select.rs.
+    pub menu_sub: Option<usize>,
     /// Person cards on the Bearbeiter page that were folded / unfolded by the user (this session).
     pub people_toggled: std::collections::HashSet<String>,
     /// Width of the main area (window minus sidebar), for the Electron app's container-query breakpoints.
@@ -213,6 +215,7 @@ impl Workspace {
             expanded: Default::default(),
             hovered: None,
             menu_open: None,
+            menu_sub: None,
             people_toggled: Default::default(),
             main_width: 919.,
             narrow: false,

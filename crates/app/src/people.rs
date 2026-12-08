@@ -14,6 +14,14 @@ use serde_json::Value;
 const TRASH_DAYS: i64 = 30;
 
 impl Workspace {
+    /// openPerson (view.ts): the Bearbeiter page with this person's card open.
+    pub fn open_person(&mut self, code: &str, cx: &mut Context<Self>) {
+        self.people_toggled.remove(code);
+        self.sidebar_open = false;
+        self.select(crate::state::Selection::People, cx);
+        cx.notify();
+    }
+
     /// People in the list: managed codes, then codes only used on tasks (exportTasks.ts peopleCodes).
     fn people_codes(&self, d: &Derived) -> Vec<String> {
         let mut extra: Vec<String> = self

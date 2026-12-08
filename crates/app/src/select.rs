@@ -230,6 +230,8 @@ pub enum MenuEntry {
     Item { icon: Option<&'static str>, label: String, detail: Option<String>, destructive: bool, checked: bool, action: Option<Rc<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>> },
     Separator,
     Label(String),
+    /// A row that opens its own list in place of the menu (Electron's submenus; keeps long menus short).
+    Sub { icon: Option<&'static str>, label: String, detail: Option<String>, entries: Rc<Vec<MenuEntry>> },
 }
 
 impl MenuEntry {
@@ -239,6 +241,10 @@ impl MenuEntry {
     /// An item whose action needs the window (focusing a field).
     pub fn item_win(icon: &'static str, label: impl Into<String>, action: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static) -> Self {
         MenuEntry::Item { icon: Some(icon), label: label.into(), detail: None, destructive: false, checked: false, action: Some(Rc::new(action)) }
+    }
+    /// A submenu row: picking it shows `entries`, with a row back to the menu.
+    pub fn sub(icon: &'static str, label: impl Into<String>, entries: Vec<MenuEntry>) -> Self {
+        MenuEntry::Sub { icon: Some(icon), label: label.into(), detail: None, entries: Rc::new(entries) }
     }
     /// A text-only row.
     pub fn no_icon(mut self) -> Self {
@@ -255,7 +261,7 @@ impl MenuEntry {
         self
     }
     pub fn detail(mut self, d: impl Into<String>) -> Self {
-        if let MenuEntry::Item { detail, .. } = &mut self {
+        if let MenuEntry::Item { detail, .. } | MenuEntry::Sub { detail, .. } = &mut self {
             *detail = Some(d.into());
         }
         self
@@ -287,6 +293,7 @@ pub fn menu_keyed(id: impl Into<ElementId>, key: Option<String>, trigger: impl I
             ws_open
                 .update(cx, |ws, cx| {
                     ws.menu_open = if open { key } else { None };
+                    ws.menu_sub = None;
                     cx.notify();
                 })
                 .ok();
@@ -294,20 +301,91 @@ pub fn menu_keyed(id: impl Into<ElementId>, key: Option<String>, trigger: impl I
         .trigger(Trigger::new(trigger)).p_0().border_0().bg(transparent_black()).shadow(vec![]).content(move |_state, _window, cx| {
         let t = tokens.clone();
         let hover = t.accent;
+        // an opened submenu replaces the rows, with a row back on top
+        let sub = ws.upgrade().and_then(|w| w.read(cx).menu_sub).and_then(|i| match entries.get(i) {
+            Some(MenuEntry::Sub { label, entries, .. }) => Some((label.clone(), entries.clone())),
+            _ => None,
+        });
+        let rows: Vec<AnyElement> = match &sub {
+            Some((label, list)) => {
+                let ws_back = ws.clone();
+                let back = div()
+                    .id("menu-back")
+                    .flex()
+                    .min_h(px(30.))
+                    .cursor_pointer()
+                    .items_center()
+                    .gap_2()
+                    .rounded_control()
+                    .px_2()
+                    .t_sm()
+                    .text_color(t.muted_foreground)
+                    .hover(move |s| s.bg(hover))
+                    .child(lucide("chevron-left").size_4().flex_shrink_0())
+                    .child(label.clone())
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        ws_back.update(cx, |ws, cx| {
+                            ws.menu_sub = None;
+                            cx.notify();
+                        })
+                        .ok();
+                        cx.notify();
+                    }))
+                    .into_any_element();
+                std::iter::once(back).chain(std::iter::once(div().mx_1().my_1().h_px().bg(t.border).into_any_element())).chain(menu_rows(list, "menu-sub-item", &ws, &t, cx)).collect()
+            }
+            None => menu_rows(&entries, "menu-item", &ws, &t, cx),
+        };
         dropdown_surface(&t).id("menu-scroll").min_w(min_w).max_h(rems(28.)).overflow_y_scroll().with_animation(
             "menu-pop",
             Animation::new(std::time::Duration::from_millis(120)).with_easing(ease_out_quint()),
             |el, d| el.opacity(d),
-        ).children(entries.iter().enumerate().map(|(i, e)| match e {
+        ).children(rows)
+    })
+}
+
+/// The rows of a menu or submenu.
+fn menu_rows(entries: &[MenuEntry], id: &'static str, ws: &WeakEntity<Workspace>, t: &crate::theme::Tokens, cx: &mut Context<gpui_kit::component::popover::PopoverState>) -> Vec<AnyElement> {
+    let hover = t.accent;
+    entries.iter().enumerate().map(|(i, e)| match e {
             MenuEntry::Separator => div().mx_1().my_1().h_px().bg(t.border).into_any_element(),
-            MenuEntry::Label(l) => div().px_2().pt_2().pb_1().child(caps(l, &t)).into_any_element(),
+            MenuEntry::Label(l) => div().px_2().pt_2().pb_1().child(caps(l, t)).into_any_element(),
+            MenuEntry::Sub { icon, label, detail, .. } => {
+                let ws = ws.clone();
+                div()
+                    .id((id, i))
+                    .flex()
+                    .min_h(px(30.))
+                    .cursor_pointer()
+                    .items_center()
+                    .gap_2()
+                    .rounded_control()
+                    .px_2()
+                    .py_1()
+                    .t_sm()
+                    .text_color(t.foreground)
+                    .hover(move |s| s.bg(hover))
+                    .when_some(*icon, |d, i| d.child(lucide(i).size_4().flex_shrink_0().text_color(a(t.muted_foreground, 0.8))))
+                    .child(div().min_w_0().flex_1().child(label.clone()))
+                    .when_some(detail.clone(), |d, x| d.child(div().ml_auto().pl_3().mono().t_px(11., 14.).text_color(t.faint).child(x)))
+                    .child(lucide("chevron-right").size_3p5().flex_shrink_0().text_color(t.muted_foreground))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        ws.update(cx, |ws, cx| {
+                            ws.menu_sub = Some(i);
+                            cx.notify();
+                        })
+                        .ok();
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            }
             MenuEntry::Item { icon, label, detail, destructive, checked, action } => {
                 let fg = if *destructive { t.destructive_foreground } else { t.foreground };
                 let icon_fg = if *destructive { t.destructive_foreground } else { a(t.muted_foreground, 0.8) };
                 let ws = ws.clone();
                 let action = action.clone();
                 div()
-                    .id(("menu-item", i))
+                    .id((id, i))
                     .flex()
                     .min_h(px(30.))
                     .cursor_pointer()
@@ -331,6 +409,5 @@ pub fn menu_keyed(id: impl Into<ElementId>, key: Option<String>, trigger: impl I
                     }))
                     .into_any_element()
             }
-        }))
-    })
+        }).collect()
 }
