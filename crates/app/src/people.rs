@@ -263,7 +263,6 @@ impl Workspace {
                     if tid.is_empty() { "Unsortiert".to_string() } else { self.data.topic_path(&tid) },
                 )
             };
-            let hover_red = t.destructive_foreground;
             div()
                 .flex()
                 .items_center()
@@ -294,8 +293,7 @@ impl Workspace {
                         .on_click(cx.listener(move |this, _, _, cx| this.restore_trash(&tid, cx)))
                 })
                 .child(
-                    button(("purge", i), BtnVariant::GhostMuted, BtnSize::Xs, cx)
-                        .hover(move |s| s.text_color(hover_red))
+                    button(("purge", i), BtnVariant::GhostDanger, BtnSize::Xs, cx)
                         .child(lucide("trash").size_3p5())
                         .child("Endgültig löschen")
                         .on_click({

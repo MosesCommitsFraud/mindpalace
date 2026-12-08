@@ -166,6 +166,8 @@ pub struct Draft {
     pub subtasks: Vec<String>,
     pub assignee: String,
     pub recurrence: Option<Recurrence>,
+    /// 0-4 as picked in the proposal form; 0 falls back to `urgent` (4) for drafts nobody edited.
+    pub priority: u8,
 }
 
 /// Capture.tsx toDrafts: kind/topic forced by the composer selects, context topic as fallback, assignee from an
@@ -204,6 +206,7 @@ pub fn to_drafts(entries: Vec<FormulatedEntry>, note: &str, data: &MindpalaceDat
                 subtasks: if task { x.subtasks } else { vec![] },
                 assignee,
                 recurrence: if task { parse_recurrence(&x.recurrence) } else { None },
+                priority: 0,
             }
         })
         .collect()
@@ -245,7 +248,7 @@ pub fn add_drafts(d: &mut MindpalaceData, drafts: &[Draft], original: &str, defa
             d.assignees.push(a.clone());
         }
         let now = time::now_ms();
-        let priority = if task && x.urgent { 4 } else { 0 };
+        let priority = if !task { 0 } else if x.priority > 0 { x.priority.min(4) } else if x.urgent { 4 } else { 0 };
         let due = (task && !x.due.is_empty()).then(|| x.due.clone());
         let order = d.entries.iter().filter(|e| e.topic_id == topic_id).map(|e| e.order).fold(f64::INFINITY, f64::min);
         let id = uid();

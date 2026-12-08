@@ -403,8 +403,14 @@ impl Workspace {
 
         let mut col = div().flex().flex_col().gap_4();
         if has_rows {
-            if !direct.is_empty() {
-                col = col.child(group(&t).child(self.entry_section(&direct, root_id.as_deref(), cx)));
+            match root_id.as_deref() {
+                // a topic page: its own entries take drops into the topic itself
+                Some(root) => {
+                    let body = (!direct.is_empty()).then(|| group(&t).child(self.entry_section(&direct, Some(root), cx)).into_any_element());
+                    col = col.children(self.direct_drop(root, body, cx));
+                }
+                None if !direct.is_empty() => col = col.child(group(&t).child(self.entry_section(&direct, None, cx))),
+                None => {}
             }
             for f in &infos {
                 col = col.child(self.folder_section(f, &open, &list, d, filter_active, cx));
@@ -526,7 +532,15 @@ impl Workspace {
                     .when(f.task_count == 0 && f.thoughts == 0, |d| d.child("leer")),
             );
 
-        let mut section = div().flex().flex_col().gap_1p5().child(heading);
+        // while an entry is dragged the section shows its (enlarged) drop area as a dot matrix behind the content
+        let drop_group = SharedString::from(format!("drop-{}", topic.id));
+        let mut section = div()
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .relative()
+            .when(crate::dnd::entry_drag_active(cx), |d| d.child(crate::dnd::drop_field(drop_group.clone(), &t)))
+            .child(heading);
         // the whole section takes dropped entries (into the picked subfolder, if any)
         let drop_into = focus_id.clone();
         if f.open {
@@ -675,7 +689,11 @@ impl Workspace {
                     }),
             );
         }
-        let section = section.id(SharedString::from(format!("section-{}", topic.id))).rounded_lg().border_1().border_color(transparent_black());
+        // while dragging, every section grows by a tall "IN „X“ ABLEGEN" slot: big targets even for folded folders
+        let drop_name = self.data.topic(&drop_into).map(|x| x.name.clone()).unwrap_or_default();
+        let section = section.when(crate::dnd::entry_drag_active(cx), |d| d.child(crate::dnd::drop_slot(drop_group.clone(), &drop_name, &t)));
+        // padding with a matching negative margin: a big target around heading and card without moving the layout
+        let section = section.id(SharedString::from(format!("section-{}", topic.id))).group(drop_group).p(px(8.)).m(px(-8.)).rounded(px(14.));
         self.drop_target(section, Some(drop_into), false, cx)
     }
 

@@ -235,6 +235,7 @@ impl Workspace {
                     .child(div().min_w_0().flex_1().child(caps("Fragen", &t)))
                     .child(
                         button("new-chat", BtnVariant::GhostMuted, BtnSize::IconSm, cx)
+                            .occlude()
                             .child(lucide("square-pen").size_4())
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.current_chat = None;
@@ -370,6 +371,8 @@ impl Workspace {
                         .border_1()
                         .border_color(t.ring)
                         .px_2()
+                        .id("chat-rename-field")
+                        .occlude()
                         .child(Input::new(input).appearance(false).px_0().t_sm()),
                 ),
                 None => d.child(div().min_w_0().truncate().medium().text_color(t.foreground).child(chat.map(|c| c.title.clone()).unwrap_or_else(|| "Neuer Chat".into()))),
@@ -381,12 +384,12 @@ impl Workspace {
                         .flex_shrink_0()
                         .items_center()
                         .gap_0p5()
-                        .child(button("chat-rename", BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("pencil").size_3p5()).on_click(cx.listener(|this, _, window, cx| this.start_rename(window, cx))))
-                        .child(button("chat-delete", BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("trash").size_3p5()).on_click(cx.listener(move |this, _, _, cx| this.delete_chat(&id, cx)))),
+                        .child(button("chat-rename", BtnVariant::GhostMuted, BtnSize::IconXs, cx).occlude().child(lucide("pencil").size_3p5()).on_click(cx.listener(|this, _, window, cx| this.start_rename(window, cx))))
+                        .child(button("chat-delete", BtnVariant::GhostMuted, BtnSize::IconXs, cx).occlude().child(lucide("trash").size_3p5()).on_click(cx.listener(move |this, _, _, cx| this.delete_chat(&id, cx)))),
                 )
             })
             .child(div().flex_1().h_full())
-            .child(crate::workspace::window_controls(false, &t))
+            .child(crate::workspace::window_controls(self.maximized, &t))
     }
 
     fn empty_chat(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {

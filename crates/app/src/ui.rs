@@ -380,6 +380,8 @@ fn over_a(to: Hsla, from: Hsla, k: f32) -> Hsla {
 #[derive(Clone, Copy, PartialEq)]
 pub enum BtnVariant {
     GhostMuted,
+    /// GhostMuted that turns red on hover ("Endgültig löschen"); a second `.hover()` on a button panics
+    GhostDanger,
     Ghost,
     Outline,
     Primary,
@@ -434,6 +436,10 @@ pub fn button(id: impl Into<ElementId>, variant: BtnVariant, size: BtnSize, cx: 
     let (hover_bg, hover_fg) = (t.accent, t.foreground);
     match variant {
         BtnVariant::GhostMuted => b.border_color(transparent_black()).text_color(t.muted_foreground).hover(move |s| s.bg(hover_bg).text_color(hover_fg)),
+        BtnVariant::GhostDanger => {
+            let red = t.destructive;
+            b.border_color(transparent_black()).text_color(t.muted_foreground).hover(move |s| s.bg(hover_bg).text_color(red))
+        }
         BtnVariant::Ghost => b.border_color(transparent_black()).text_color(t.foreground).hover(move |s| s.bg(hover_bg)),
         BtnVariant::Outline => {
             // hairline border on the raised surface, no shadow (Linear / OpenCode)

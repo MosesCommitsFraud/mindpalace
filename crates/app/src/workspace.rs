@@ -20,7 +20,8 @@ pub enum Formulating {
     Idle,
     Running,
     /// Proposals waiting for "Speichern" (Capture.tsx drafts).
-    Done { drafts: Vec<mindpalace_core::capture::Draft>, note: String, provider: String, model: Option<String>, secs: f32 },
+    /// `drafts` arrive from a background task and become editable `forms` on the next render (draft_form.rs).
+    Done { drafts: Vec<mindpalace_core::capture::Draft>, forms: Vec<crate::draft_form::DraftForm>, note: String, provider: String, model: Option<String>, secs: f32 },
     Failed(String),
 }
 
@@ -127,6 +128,10 @@ pub struct Workspace {
     pub import: Option<crate::import_dialog::ImportState>,
     /// entry.source for the proposals of an imported message ("outlook", "mail", "teams", "text", "web").
     pub import_source: Option<String>,
+    /// "Speichern" was pressed with an empty title in the proposal form: mark the empty ones.
+    pub drafts_invalid: bool,
+    /// Window::is_maximized as of the last render: the middle caption button shows "restore" then.
+    pub maximized: bool,
     /// @-drawer state: tab, highlighted row, "@" position the user closed it at.
     pub mention_kind: crate::mention::MentionKind,
     pub mention_index: usize,
@@ -274,6 +279,8 @@ impl Workspace {
             cli_install: Default::default(),
             import: None,
             import_source: None,
+            drafts_invalid: false,
+            maximized: false,
             mention_kind: Default::default(),
             mention_index: 0,
             mention_dismissed: None,
@@ -484,7 +491,7 @@ impl Workspace {
                         Ok(result) => {
                             let resolved = mindpalace_core::capture::resolve_formulated(result.entries, &this.data);
                             let drafts = mindpalace_core::capture::to_drafts(resolved, &note, &this.data, forced_kind, forced_topic.as_deref(), context_topic.as_deref());
-                            Formulating::Done { drafts, note: note.clone(), provider: ok.provider, model: ok.model, secs }
+                            Formulating::Done { drafts, forms: vec![], note: note.clone(), provider: ok.provider, model: ok.model, secs }
                         }
                         Err(e) => Formulating::Failed(format!("Antwort unlesbar: {e}")),
                     },
@@ -497,9 +504,21 @@ impl Workspace {
         .detach();
     }
 
-    /// Saves the proposals as entries and clears the composer.
+    /// Saves the (edited) proposals as entries and clears the composer.
     pub fn accept_drafts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Formulating::Done { drafts, note, .. } = std::mem::replace(&mut self.formulating, Formulating::Idle) else { return };
+        let Formulating::Done { forms, .. } = &self.formulating else { return };
+        if forms.iter().any(|f| !f.title_ok(cx)) {
+            self.drafts_invalid = true;
+            cx.notify();
+            return;
+        }
+        let drafts: Vec<_> = forms.iter().map(|f| f.to_draft(cx)).collect();
+        let Formulating::Done { note, .. } = std::mem::replace(&mut self.formulating, Formulating::Idle) else { return };
+        self.drafts_invalid = false;
+        if drafts.is_empty() {
+            cx.notify();
+            return;
+        }
         let time = self.settings.default_reminder_time().to_string();
         let label = if drafts.len() == 1 { format!("„{}“ angelegt", drafts[0].title) } else { format!("{} Einträge angelegt", drafts.len()) };
         let source = self.import_source.take();
@@ -514,6 +533,7 @@ impl Workspace {
 
     pub fn discard_drafts(&mut self, cx: &mut Context<Self>) {
         self.import_source = None;
+        self.drafts_invalid = false;
         self.formulating = Formulating::Idle;
         cx.notify();
     }
@@ -551,7 +571,8 @@ impl Workspace {
     /// NavControls.tsx: fold the sidebar, back / forward.
     pub fn nav_controls(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let nav_btn = |id: &'static str, icon: &str, enabled: bool, cx: &App| {
-            button(id, BtnVariant::GhostMuted, BtnSize::IconSm, cx).when(!enabled, |b| b.opacity(0.64)).child(lucide(icon).size_4())
+            // occlude: inside the title bar's drag area (see window_controls)
+            button(id, BtnVariant::GhostMuted, BtnSize::IconSm, cx).occlude().when(!enabled, |b| b.opacity(0.64)).child(lucide(icon).size_4())
         };
         div()
             .flex()
@@ -587,6 +608,7 @@ impl Workspace {
             .child(
                 div()
                     .id("crumb-home")
+                    .occlude()
                     .flex_shrink_0()
                     .text_color(t.muted_foreground)
                     .when_some(up, |d, sel| d.cursor_pointer().hover(|s| s.text_color(t.foreground)).on_click(cx.listener(move |this, _, _, cx| this.select(sel.clone(), cx))))
@@ -603,6 +625,7 @@ impl Workspace {
                     .child(
                         div()
                             .id(("crumb", i))
+                            .occlude()
                             .truncate()
                             .when(last, |d| d.medium().text_color(t.foreground))
                             .when(!last, |d| {
@@ -615,15 +638,15 @@ impl Workspace {
                     )
             }))
             .child(div().flex_1().h_full())
-            .child(window_controls(window_is_maximized(cx), &t))
+            .child(window_controls(self.maximized, &t))
     }
 }
 
-fn window_is_maximized(_cx: &App) -> bool {
-    false
-}
-
 /// Caption buttons like DevBench's windowChrome.ts: 46px wide, Segoe Fluent Icons 10px, red close.
+///
+/// GPUI answers WM_NCHITTEST with the FIRST window-control hitbox under the mouse, and the title bar's
+/// `Drag` hitbox comes before its children: every clickable element inside a drag bar must `.occlude()`,
+/// otherwise Windows treats the press as a caption drag (hover still works, the click never arrives).
 pub fn window_controls(maximized: bool, t: &crate::theme::Tokens) -> impl IntoElement {
     let fg = a(t.foreground, 0.85);
     let btn = |id: &'static str, glyph: char, area: WindowControlArea, close: bool| {
@@ -632,6 +655,7 @@ pub fn window_controls(maximized: bool, t: &crate::theme::Tokens) -> impl IntoEl
             .flex()
             .h_full()
             .w(px(46.))
+            .occlude()
             .items_center()
             .justify_center()
             .font_family("Segoe Fluent Icons")
@@ -658,6 +682,8 @@ pub fn window_controls(maximized: bool, t: &crate::theme::Tokens) -> impl IntoEl
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_draft_forms(window, cx);
+        self.maximized = window.is_maximized();
         let t = cx.tokens().clone();
         let vw = f32::from(window.viewport_size().width);
         self.viewport = (vw, f32::from(window.viewport_size().height));
@@ -739,7 +765,7 @@ impl Render for Workspace {
                 }
                 cx.stop_propagation();
             }))
-            .when(self.needs_onboarding(), |d| d.child(self.render_onboarding(cx)).child(div().absolute().top_0().right_0().h(px(40.)).child(window_controls(false, &t))))
+            .when(self.needs_onboarding(), |d| d.child(self.render_onboarding(cx)).child(div().absolute().top_0().right_0().h(px(40.)).child(window_controls(self.maximized, &t))))
             .when(!self.narrow && !self.needs_onboarding(), |d| {
                 // folding the docked sidebar (Ctrl+B, the toggle) slides it in or out over 200ms: a clip whose width
                 // runs between 0 and the sidebar's, the sidebar itself keeps its width
@@ -805,7 +831,7 @@ impl Render for Workspace {
             .children(self.render_toast(cx))
             .when(self.settings_open, |d| {
                 // Caption buttons stay on top of modals (Electron renders WindowControls last, above everything).
-                d.child(self.render_settings(cx)).child(div().absolute().top_0().right_0().h(px(40.)).child(window_controls(false, &t)))
+                d.child(self.render_settings(cx)).child(div().absolute().top_0().right_0().h(px(40.)).child(window_controls(self.maximized, &t)))
             })
     }
 }

@@ -489,3 +489,73 @@ fn glyph_at(kind: EmptyGlyph, reveal: f32, t: &Tokens) -> impl IntoElement {
     .w(px(cols as f32 * PITCH_PT + PITCH_PT))
     .h(px(rows as f32 * PITCH_PT + PITCH_PT))
 }
+
+thread_local! {
+    static DOT_FIELDS: RefCell<HashMap<(usize, usize, [u32; 4], u32, u32, u32), Arc<RenderImage>>> = RefCell::new(HashMap::new());
+}
+
+/// A resting grid of round dots filling the element (drop areas while dragging): `dot_pt` dot size, `pitch_pt`
+/// spacing, `halo` > 0 adds a soft glow of that strength around every dot. Rendered once per size and look into
+/// a cached image, so a big field is one sprite instead of thousands of quads.
+pub fn dot_field(color: Hsla, dot_pt: f32, pitch_pt: f32, halo: f32) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let s = window.scale_factor();
+            let w = (f32::from(bounds.size.width) * s).round().max(1.0) as usize;
+            let h = (f32::from(bounds.size.height) * s).round().max(1.0) as usize;
+            let c = Rgba::from(color);
+            let key = (w, h, [c.r.to_bits(), c.g.to_bits(), c.b.to_bits(), c.a.to_bits()], (dot_pt * s * 100.) as u32, (pitch_pt * s * 100.) as u32, (halo * 1000.) as u32);
+            let img = DOT_FIELDS.with(|m| {
+                let mut m = m.borrow_mut();
+                if let Some(img) = m.get(&key) {
+                    return Some(img.clone());
+                }
+                if m.len() > 32 {
+                    m.clear();
+                }
+                let img = bgra_image(w, h, dot_field_bytes(w, h, c, dot_pt * s, (pitch_pt * s).max(3.0), halo))?;
+                m.insert(key, img.clone());
+                Some(img)
+            });
+            if let Some(img) = img {
+                paint(window, bounds.origin, w, h, img);
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+fn dot_field_bytes(w: usize, h: usize, c: Rgba, d: f32, pitch: f32, halo: f32) -> Vec<u8> {
+    let mut alpha = vec![0f32; w * h];
+    let cols = ((w as f32 - pitch) / pitch).floor().max(0.0) as usize + 1;
+    let rows = ((h as f32 - pitch) / pitch).floor().max(0.0) as usize + 1;
+    let ox = (w as f32 - (cols - 1) as f32 * pitch) / 2.0;
+    let oy = (h as f32 - (rows - 1) as f32 * pitch) / 2.0;
+    let r = d / 2.0;
+    let hr = if halo > 0.0 { d * 1.6 } else { r + 1.0 };
+    for j in 0..rows {
+        for i in 0..cols {
+            let (cx, cy) = (ox + i as f32 * pitch, oy + j as f32 * pitch);
+            let (x0, x1) = (((cx - hr).floor().max(0.0)) as usize, ((cx + hr).ceil() as usize).min(w - 1));
+            let (y0, y1) = (((cy - hr).floor().max(0.0)) as usize, ((cy + hr).ceil() as usize).min(h - 1));
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    let dist = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+                    let core = (r + 0.5 - dist).clamp(0.0, 1.0);
+                    let glow = if halo > 0.0 { halo * (-(dist / (d * 0.9)).powi(2)).exp() } else { 0.0 };
+                    let v = core + glow * (1.0 - core);
+                    let a = &mut alpha[y * w + x];
+                    *a = a.max(v);
+                }
+            }
+        }
+    }
+    let (b, g, rr) = ((c.b * 255.0 + 0.5) as u8, (c.g * 255.0 + 0.5) as u8, (c.r * 255.0 + 0.5) as u8);
+    let mut out = Vec::with_capacity(w * h * 4);
+    for a in alpha {
+        out.extend_from_slice(&[b, g, rr, (a * c.a * 255.0 + 0.5) as u8]);
+    }
+    out
+}

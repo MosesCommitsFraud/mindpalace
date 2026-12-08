@@ -11,6 +11,7 @@ mod datepicker;
 mod dictation;
 mod dotscope;
 mod dnd;
+mod draft_form;
 mod editor;
 mod entries;
 mod hints_ui;

@@ -51,6 +51,52 @@ fn parse_assignee_tag(title: &str) -> (String, Option<String>) {
 }
 
 impl Workspace {
+    /// AssigneeChips: "Ohne" plus every person as a clickable pill, the picked one in the person's colour.
+    pub fn assignee_chips(&self, prefix: String, current: &str, on_pick: impl Fn(&mut Workspace, String) + Clone + 'static, cx: &mut Context<Self>) -> Div {
+        let t = cx.tokens().clone();
+        let mut codes = self.data.assignees.clone();
+        if !current.is_empty() && !codes.contains(&current.to_string()) {
+            codes.push(current.to_string());
+        }
+        let mut row = div().flex().flex_wrap().items_center().gap_1();
+        for (i, code) in std::iter::once(String::new()).chain(codes).enumerate() {
+            let on = current == code;
+            let hover = t.accent;
+            let c = code.clone();
+            let pick = on_pick.clone();
+            row = row.child(
+                div()
+                    .id(SharedString::from(format!("{prefix}-{i}")))
+                    .flex()
+                    .h_6()
+                    .items_center()
+                    .px_2()
+                    .rounded(px(5.))
+                    .cursor_pointer()
+                    .mono()
+                    .t_px(12.5, 16.)
+                    .border_1()
+                    .map(|d| {
+                        if !on {
+                            d.border_color(t.border).text_color(t.muted_foreground).hover(move |s| s.bg(hover))
+                        } else if code.is_empty() {
+                            d.bg(t.primary).text_color(t.primary_foreground).border_color(t.primary)
+                        } else {
+                            // the person's own colour
+                            let (bg, fg) = crate::entries::assignee_tint(&code, &self.data, &t);
+                            d.bg(bg).text_color(fg).border_color(a(fg, 0.5))
+                        }
+                    })
+                    .child(if code.is_empty() { "Ohne".to_string() } else { code.clone() })
+                    .on_click(cx.listener(move |ws, _, _, cx| {
+                        pick(ws, c.clone());
+                        cx.notify();
+                    })),
+            );
+        }
+        row
+    }
+
     pub fn start_edit(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(e) = self.data.entries.iter().find(|e| e.id == id).cloned() else { return };
         let title = cx.new(|cx| InputState::new(window, cx).placeholder("Titel (Pflicht)"));
@@ -207,51 +253,11 @@ impl Workspace {
             },
             cx,
         );
-        let ws_data = &self.data;
-        let chips = {
-            let mut codes = self.data.assignees.clone();
-            if !ed.assignee.is_empty() && !codes.contains(&ed.assignee) {
-                codes.push(ed.assignee.clone());
+        let chips = self.assignee_chips("ed-as".into(), &ed.assignee, |ws, code| {
+            if let Some(ed) = ws.edit.as_mut() {
+                ed.assignee = code;
             }
-            let mut row = div().flex().flex_wrap().items_center().gap_1();
-            for (i, code) in std::iter::once(String::new()).chain(codes).enumerate() {
-                let on = ed.assignee == code;
-                let hover = t.accent;
-                let c = code.clone();
-                row = row.child(
-                    div()
-                        .id(("ed-as", i))
-                        .flex()
-                        .h_6()
-                        .items_center()
-                        .px_2()
-                        .rounded(px(5.))
-                        .cursor_pointer()
-                        .mono()
-                        .t_px(12.5, 16.)
-                        .border_1()
-                        .map(|d| {
-                            if !on {
-                                d.border_color(t.border).text_color(t.muted_foreground).hover(move |s| s.bg(hover))
-                            } else if code.is_empty() {
-                                d.bg(t.primary).text_color(t.primary_foreground).border_color(t.primary)
-                            } else {
-                                // the person's own colour
-                                let (bg, fg) = crate::entries::assignee_tint(&code, &ws_data, &t);
-                                d.bg(bg).text_color(fg).border_color(a(fg, 0.5))
-                            }
-                        })
-                        .child(if code.is_empty() { "Ohne".to_string() } else { code.clone() })
-                        .on_click(cx.listener(move |ws, _, _, cx| {
-                            if let Some(ed) = ws.edit.as_mut() {
-                                ed.assignee = c.clone();
-                            }
-                            cx.notify();
-                        })),
-                );
-            }
-            row
-        };
+        }, cx);
         let remind_picker = date_picker(
             "ed-remind",
             &ed.remind.clone(),
