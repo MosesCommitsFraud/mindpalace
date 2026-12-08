@@ -97,8 +97,17 @@ impl Workspace {
                     .min_w_0()
                     .items_center()
                     .gap_2()
-                    .t_xs()
+                    .mono()
+                    .t_px(11., 14.)
                     .text_color(if busy { t.muted_foreground } else { t.destructive_foreground })
+                    .when(busy, |d| {
+                        if p.phase == Phase::Downloading {
+                            // download: a short one-row dot meter
+                            d.child(div().w(rems(4.)).flex_shrink_0().child(crate::dotscope::strip(format!("cli-dl-{id}"), p.percent as f32 / 100., 1, 3.2, &t)))
+                        } else {
+                            d.child(crate::ui::dot_loader(SharedString::from(format!("cli-busy-{id}")), 2.5, &t))
+                        }
+                    })
                     .child(div().min_w_0().truncate().child(p.label()))
                     .when(!busy, |d| {
                         d.child(

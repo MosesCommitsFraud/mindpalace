@@ -137,12 +137,14 @@ pub fn segmented(
 
 /// Select trigger (Linear): compact field with the value and an up/down chevron; hairline, no shadow.
 pub fn trigger_field(id: impl Into<ElementId>, icon: Option<gpui_kit::component::Icon>, label: String, width: Rems, cx: &App) -> Stateful<Div> {
+    // db/select.tsx SelectTrigger size "sm": min-h-7, px-2.5 (minus the border), gap-2, rounded-lg, text-sm,
+    // icons size-4 and a chevron-down 3.5 in foreground/70 pulled to the edge (-me-1)
     let t = cx.tokens();
     let hover = if t.dark { a(t.foreground, 0.07) } else { t.accent };
     div()
         .id(id)
         .flex()
-        .h(px(30.))
+        .h_7()
         .w(width)
         .min_w(rems(8.))
         .flex_shrink_0()
@@ -150,9 +152,9 @@ pub fn trigger_field(id: impl Into<ElementId>, icon: Option<gpui_kit::component:
         .items_center()
         .justify_between()
         .gap_2()
-        .pl(px(10.))
-        .pr(px(7.))
-        .rounded_control()
+        .pl(r(0.625) - px(1.))
+        .pr(r(0.625) - px(1.) - r(0.25))
+        .rounded(rems(0.5))
         .border_1()
         .border_color(t.border)
         .bg(if t.dark { a(t.foreground, 0.035) } else { t.card })
@@ -165,10 +167,10 @@ pub fn trigger_field(id: impl Into<ElementId>, icon: Option<gpui_kit::component:
                 .min_w_0()
                 .items_center()
                 .gap_2()
-                .when_some(icon, |d, i| d.child(i.size(px(14.)).flex_shrink_0()))
+                .when_some(icon, |d, i| d.child(i.size_4().flex_shrink_0()))
                 .child(div().min_w_0().truncate().child(label)),
         )
-        .child(lucide("chevrons-up-down").size_3p5().flex_shrink_0().text_color(t.muted_foreground))
+        .child(lucide("chevron-down").size_3p5().flex_shrink_0().text_color(a(t.foreground, 0.7)))
 }
 
 /// A select: `trigger` opens a list of `options`; `on_pick` gets the chosen value.
@@ -198,17 +200,18 @@ pub fn select(
             div()
                 .id(("opt", i))
                 .flex()
-                .min_h(px(30.))
+                .min_h_7()
                 .cursor_pointer()
                 .items_center()
                 .gap_2()
-                .rounded_control()
+                .rounded(rems(0.25))
                 .px_2()
                 .py_1()
                 .t_sm()
-                .when(selected, |d| d.medium())
+                .text_color(t.foreground)
+                .when(selected, |d| d.medium().bg(a(t.foreground, 0.08)))
                 .hover(move |s| s.bg(hover))
-                .when_some(o.icon.clone(), |d, f| d.child(f().size_4().flex_shrink_0().text_color(t.muted_foreground)))
+                .when_some(o.icon.clone(), |d, f| d.child(f().size_4().flex_shrink_0().text_color(a(t.muted_foreground, 0.8))))
                 .child(div().min_w_0().flex_1().truncate().child(o.label.clone()))
                 .when(selected, |d| d.child(lucide("check").size_3p5().flex_shrink_0()))
                 .on_click(cx.listener(move |state, _, window, cx| {
@@ -387,11 +390,11 @@ fn menu_rows(entries: &[MenuEntry], id: &'static str, ws: &WeakEntity<Workspace>
                 div()
                     .id((id, i))
                     .flex()
-                    .min_h(px(30.))
+                    .min_h_7()
                     .cursor_pointer()
                     .items_center()
                     .gap_2()
-                    .rounded_control()
+                    .rounded(rems(0.25))
                     .px_2()
                     .py_1()
                     .t_sm()

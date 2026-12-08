@@ -19,6 +19,22 @@ pub enum SettingsTab {
     Updates,
 }
 
+/// Settings modal geometry in px (see `Workspace::settings_frame`).
+#[derive(Clone, Copy)]
+pub struct SettingsFrame {
+    pub pad_x: f32,
+    pub pad_top: f32,
+    pub pad_bottom: f32,
+    pub modal_w: f32,
+    pub modal_h: f32,
+    pub nav_w: f32,
+    pub page_px: f32,
+    /// Width of the page column (the `@container` of settings pages).
+    pub content_w: f32,
+    /// False below 640px: the modal fills the window without border or rounding.
+    pub framed: bool,
+}
+
 const NAV: [(SettingsTab, &str, &str); 7] = [
     (SettingsTab::General, "Allgemein", "settings-2"),
     (SettingsTab::Appearance, "Darstellung", "palette"),
@@ -507,11 +523,36 @@ impl Workspace {
         out
     }
 
+    /// AppModal / SettingsDialog sizing for the current window (CSS media queries use 16px rem: sm 640, lg 1024).
+    pub fn settings_frame(&self) -> SettingsFrame {
+        let (vw, vh) = self.viewport;
+        let rem = self.rem_px;
+        // max-sm: full window, no frame; sm: p-6 with the caption bar kept free; lg: p-10
+        let (pad_x, pad_top, pad_bottom) = if vw < 640. {
+            // max-sm: the modal fills the window below the caption buttons (--app-modal-top-inset)
+            (0., 40., 0.)
+        } else if vw < 1024. {
+            (1.5 * rem, (1.5 * rem).max(40.), 1.5 * rem)
+        } else {
+            (2.5 * rem, 2.5 * rem, 2.5 * rem)
+        };
+        let modal_w = (vw - 2. * pad_x).min(80. * rem);
+        let modal_h = (vh - pad_top - pad_bottom).min(60. * rem);
+        // nav w-60, max-[759px]:w-12
+        let nav_w = if vw < 760. { 3. * rem } else { 15. * rem };
+        // WorkspacePageContainer: max-w-4xl, px-5 sm:px-6
+        let page_px = if vw < 640. { 1.25 * rem } else { 1.5 * rem };
+        let content_w = (modal_w - nav_w - 2. - 2. * page_px).min(56. * rem - 2. * page_px).max(0.);
+        SettingsFrame { pad_x, pad_top, pad_bottom, modal_w, modal_h, nav_w, page_px, content_w, framed: vw >= 640. }
+    }
+
     pub fn render_settings(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
         let tab = self.settings_tab;
         let label = NAV.iter().find(|n| n.0 == tab).map(|n| n.1).unwrap_or("");
         let hover = t.sidebar_row_hover;
+        let f = self.settings_frame();
+        let radius = if f.framed { px(17.) } else { px(0.) };
         // The page behind is blurred in Electron; GPUI has no backdrop blur, so the dim layer is nearly opaque.
         let backdrop = over(a(rgb(0x000000).into(), if t.dark { 0.5 } else { 0.08 }), t.background);
         div()
@@ -521,7 +562,10 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .p(rems(2.5))
+            .pl(px(f.pad_x))
+            .pr(px(f.pad_x))
+            .pt(px(f.pad_top))
+            .pb(px(f.pad_bottom))
             .bg(a(backdrop, 0.94))
             .occlude()
             .on_click(cx.listener(|this, _, _, cx| {
@@ -533,13 +577,12 @@ impl Workspace {
                     .id("settings-modal")
                     .relative()
                     .flex()
-                    .size_full()
-                    .max_w(rems(72.))
-                    .max_h(rems(54.))
+                    .w(px(f.modal_w))
+                    .h(px(f.modal_h))
                     .min_h_0()
                     .overflow_hidden()
-                    .rounded(px(14.))
-                    .border_1()
+                    .rounded(radius)
+                    .map(|d| if f.framed { d.border_1() } else { d.border_t_1() })
                     .border_color(modal_border(&t))
                     .bg(t.background)
                     .text_color(t.foreground)
@@ -550,10 +593,12 @@ impl Workspace {
                             .flex()
                             .flex_col()
                             // max-[759px]:w-12 – icons only on narrow windows
-                            .w(if self.narrow { rems(3.) } else { rems(13.5) })
+                            .w(px(f.nav_w))
                             .flex_shrink_0()
-                            .rounded_tl(px(14.))
-                            .rounded_bl(px(14.))
+                            // the modal clips to a rectangle in GPUI: the nav panel rounds its own outer corners
+                            // (modal radius minus the 1px border)
+                            .rounded_tl(radius - px(1.))
+                            .rounded_bl(radius - px(1.))
                             .border_r_1()
                             .border_color(t.border)
                             .bg(t.sidebar)
@@ -648,19 +693,25 @@ impl Workspace {
                                     .flex()
                                     .flex_col()
                                     .items_center()
-                                    .gap_7()
-                                    .px_8()
+                                    .gap_8()
+                                    .px(px(f.page_px))
                                     .pt_6()
                                     .pb_12()
                                     .children(page.into_iter().enumerate().map(|(i, el)| {
-                                        div().w_full().max_w(rems(48.)).flex_shrink_0().child(el).with_animation(
+                                        div().w_full().max_w(rems(56.)).flex_shrink_0().child(el).with_animation(
                                             SharedString::from(format!("settings-tab-{tab:?}-{i}")),
                                             Animation::new(std::time::Duration::from_millis(180)).with_easing(ease_out_quint()),
                                             |el, d| el.opacity(d).mt(px(6. * (1. - d))),
                                         )
                                     }))
                             })),
-                    ),
+                    )
+                // AppModal: opacity + scale .985 → 1 over 150ms ease-out (GPUI has no transform on divs, so the
+                // modal grows from 98.5% of its size)
+                .with_animation("settings-open", Animation::new(std::time::Duration::from_millis(150)).with_easing(ease_out_quint()), move |el, d| {
+                    let k = 0.985 + 0.015 * d;
+                    el.opacity(d).w(px(f.modal_w * k)).h(px(f.modal_h * k))
+                }),
             )
     }
 
@@ -824,7 +875,7 @@ impl Workspace {
                             setting_row(
                                 "Datenordner",
                                 Some("Hier liegen deine Einträge, eine lesbare Markdown-Datei pro Thema und tägliche Sicherungen.".into()),
-                                Some(div().font_family(crate::ui::MONO).child(dir).into_any_element()),
+                                Some(div().mono().child(dir).into_any_element()),
                                 Some(
                                     div()
                                         .flex()
@@ -857,13 +908,11 @@ impl Workspace {
             SettingsTab::Providers => self.providers_page(cx),
             SettingsTab::Updates => {
                 let s = &self.settings;
-                vec![section(
-                    "Über",
+                vec![crate::updater_ui::about_plate(self.logo.clone(), cx), section(
+                    "Aktualisierung",
                     vec![
                         setting_row(
-                            div().flex().items_center().gap_2().child("Mindpalace").child(
-                                div().font_family(crate::ui::MONO).t_xs().font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(env!("CARGO_PKG_VERSION")),
-                            ),
+                            "Updates",
                             // updater wiring (updater_ui.rs): status line and the button for the current state
                             Some(crate::updater_ui::status_text(cx)),
                             None,

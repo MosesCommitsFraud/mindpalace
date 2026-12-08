@@ -192,9 +192,16 @@ impl Workspace {
             _ => "Claude Code".into(),
         };
         let selected_bg = over(a(t.foreground, if t.dark { 0.05 } else { 0.035 }), t.card);
-        let rows: Vec<AnyElement> = ["claude", "codex", "local"]
+        // @min-[48rem]/providers: list and details side by side in one card of fixed height
+        let f = self.settings_frame();
+        let rem = self.rem_px;
+        let two_col = f.content_w >= 48. * rem;
+        let ids = ["claude", "codex", "local"];
+        let last = ids.len() - 1;
+        let rows: Vec<AnyElement> = ids
             .into_iter()
-            .map(|id| {
+            .enumerate()
+            .map(|(i, id)| {
                 let st = self.provider_status.iter().find(|p| p.id == id);
                 let enabled = s.provider(id).enabled;
                 let (headline, bad) = summary(st, enabled);
@@ -210,9 +217,13 @@ impl Workspace {
                     .px_4()
                     .py_3()
                     .cursor_pointer()
+                    // GPUI clips children to the card's rectangle, not its rounded corners: the outer rows carry the
+                    // card's inner radius themselves so the selection fill and hover keep the rounded corners
+                    .when(i == 0, |d| if two_col { d.rounded_tl(px(9.)) } else { d.rounded_t(px(9.)) })
+                    .when(i == last && !two_col, |d| d.rounded_b(px(9.)))
                     .map(|d| if is_sel { d.bg(selected_bg) } else { d.hover(move |s| s.bg(hover)) })
                     // Linear: the chosen row gets a thin bar at its leading edge
-                    .when(is_sel, |d| d.child(div().absolute().left_0().top_2().bottom_2().w(px(2.)).rounded_r(px(2.)).bg(t.foreground)))
+                    .when(is_sel, |d| d.child(div().absolute().left_0().top_3().bottom_3().w(px(2.)).rounded_r(px(2.)).bg(t.foreground)))
                     .child(div().flex().size_5().items_center().justify_center().child(provider_icon_for(id, s).size(px(18.))))
                     .child(
                         div()
@@ -228,7 +239,7 @@ impl Workspace {
                                     .gap_2()
                                     .child(div().t_sm().medium().child(label_of(id)))
                                     .when_some(version_label(st.and_then(|p| if id == "local" { None } else { p.version.as_deref() })), |d, v| {
-                                        d.child(div().font_family(crate::ui::MONO).t_xs().text_color(t.muted_foreground).child(v))
+                                        d.child(div().mono().t_xs().text_color(t.muted_foreground).child(v))
                                     })
                                     .when(st.is_some_and(|p| p.update_available), |d| d.child(lucide("circle-arrow-up").size_4().text_color(t.muted_foreground))),
                             )
@@ -239,8 +250,8 @@ impl Workspace {
                                     .gap_2()
                                     .t_xs()
                                     .text_color(t.muted_foreground)
-                                    .map(|d| if bad { d.child(lucide("circle-alert").size_3p5().text_color(t.destructive_foreground)) } else { d.child(div().flex().size_3p5().items_center().justify_center().child(lit_dot(enabled, 5., &t))) })
-                                    .child(headline),
+                                    .map(|d| if bad { d.child(lucide("circle-alert").size_3p5().flex_shrink_0().text_color(t.destructive_foreground)) } else { d.child(div().flex().flex_shrink_0().size_3p5().items_center().justify_center().child(lit_dot(enabled, 5., &t))) })
+                                    .child(div().min_w_0().truncate().child(headline)),
                             ),
                     )
                     .child({
@@ -259,15 +270,47 @@ impl Workspace {
             })
             .collect();
 
-        let mut card = surface_card(&t);
+        let fade = |el: Div| {
+            el.with_animation(
+                SharedString::from(format!("prov-fade-{selected}")),
+                Animation::new(std::time::Duration::from_millis(160)).with_easing(ease_out_quint()),
+                |el, d| el.opacity(d),
+            )
+        };
+        let mut list = div().flex().flex_col();
         for (i, r) in rows.into_iter().enumerate() {
-            card = card.child(div().when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.8))).child(r));
+            list = list.child(div().when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.8))).child(r));
         }
-        let details = surface_card(&t).child(self.provider_details(&selected, cx)).with_animation(
-            SharedString::from(format!("prov-fade-{selected}")),
-            Animation::new(std::time::Duration::from_millis(160)).with_easing(ease_out_quint()),
-            |el, d| el.opacity(d),
-        );
+        let body: AnyElement = if two_col {
+            // h-[min(44rem,100dvh-11rem)] min-h-[32rem], grid-cols-[17rem_1fr]
+            let h = (44. * rem).min(self.viewport.1 - 11. * rem).max(32. * rem);
+            surface_card(&t)
+                .flex_row()
+                .h(px(h))
+                .child(
+                    div()
+                        .id("prov-list")
+                        .w(rems(17.))
+                        .h_full()
+                        .flex_shrink_0()
+                        .overflow_y_scroll()
+                        .border_r_1()
+                        .border_color(a(t.border, 0.8))
+                        .rounded_l(px(9.))
+                        .bg(a(t.muted, 0.1))
+                        .child(list),
+                )
+                .child(div().id("prov-detail").flex_1().min_w_0().h_full().overflow_y_scroll().child(fade(div().child(self.provider_details(&selected, cx)))))
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .child(surface_card(&t).child(list))
+                .child(div().h_4())
+                .child(fade(surface_card(&t).child(self.provider_details(&selected, cx))))
+                .into_any_element()
+        };
 
         vec![
             div()
@@ -289,9 +332,7 @@ impl Workspace {
                                 .on_click(cx.listener(|this, _, _, cx| this.refresh_provider_status(cx))),
                         ),
                 )
-                .child(card)
-                .child(div().h_4())
-                .child(details)
+                .child(body)
                 .into_any_element(),
         ]
     }
@@ -320,7 +361,7 @@ impl Workspace {
                 .child(provider_icon_for(id, s).size(px(18.)))
                 .child(div().flex_1().t_base().semibold().child(label.clone()))
                 .children(self.cli_install_control(id, cx))
-                .when_some(st.as_ref().and_then(|p| p.version.clone()), |d, v| d.child(div().font_family(crate::ui::MONO).t_xs().text_color(t.muted_foreground).child(v))),
+                .when_some(st.as_ref().and_then(|p| p.version.clone()), |d, v| d.child(div().mono().t_xs().text_color(t.muted_foreground).child(v))),
         );
         let (headline, _) = summary(st.as_ref(), s.provider(id).enabled);
         col = col.child(setting_row(
@@ -631,7 +672,7 @@ impl Workspace {
                             .items_center()
                             .gap_2()
                             .child(div().flex_shrink_0().t_xs().text_color(if hid { t.muted_foreground } else { a(t.foreground, 0.9) }).child(name.clone()))
-                            .when(name != slug, |d| d.child(div().min_w_0().truncate().font_family(crate::ui::MONO).text_size(rems(0.6875)).text_color(a(t.muted_foreground, 0.7)).child(slug.clone()))),
+                            .when(name != slug, |d| d.child(div().min_w_0().truncate().mono().text_size(rems(0.6875)).text_color(a(t.muted_foreground, 0.7)).child(slug.clone()))),
                     )
                     .child(div().flex_shrink_0().text_size(rems(0.6875)).text_color(a(t.muted_foreground, 0.7)).child(roles.join(" · ")))
                     .child(

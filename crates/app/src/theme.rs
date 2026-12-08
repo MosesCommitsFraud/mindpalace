@@ -139,6 +139,35 @@ pub struct Tokens {
 
 impl Global for Tokens {}
 
+/// Sets the tokens as the app's colours and mirrors them into gpui-component's theme, which the kit's inputs and
+/// text areas read (text, placeholder, caret, selection). Without this they keep the kit's light colours in dark.
+pub fn install(tokens: Tokens, cx: &mut App) {
+    {
+        let kit = gpui_kit::component::Theme::global_mut(cx);
+        kit.mode = if tokens.dark { gpui_kit::component::ThemeMode::Dark } else { gpui_kit::component::ThemeMode::Light };
+        kit.foreground = tokens.foreground;
+        kit.muted_foreground = tokens.placeholder;
+        kit.background = tokens.background;
+        kit.border = tokens.border;
+        kit.input = tokens.border;
+        kit.ring = tokens.ring;
+        kit.caret = tokens.foreground;
+        kit.selection = Hsla { a: if tokens.dark { 0.28 } else { 0.18 }, ..tokens.foreground };
+        kit.popover = tokens.popover;
+        kit.popover_foreground = tokens.foreground;
+        kit.accent = tokens.accent;
+        kit.accent_foreground = tokens.foreground;
+        kit.muted = tokens.muted;
+        kit.primary = tokens.primary;
+        kit.primary_foreground = tokens.primary_foreground;
+        kit.secondary = tokens.secondary;
+        kit.secondary_foreground = tokens.foreground;
+        kit.list_hover = tokens.accent;
+        kit.scrollbar_thumb = tokens.scrollbar_thumb;
+    }
+    cx.set_global(tokens);
+}
+
 impl Tokens {
     /// Light palette in Hex's language: warm paper canvas, white plates with hairlines, near-black ink.
     pub fn light() -> Self {

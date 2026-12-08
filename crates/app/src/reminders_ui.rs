@@ -192,10 +192,11 @@ impl Workspace {
                 .items_center()
                 .gap_1()
                 .px_1()
-                .rounded_sm()
+                .rounded(px(4.))
                 .cursor_pointer()
-                .t_xs()
-                .text_color(a(t.foreground, 0.7))
+                .mono()
+                .t_px(11., 14.)
+                .text_color(t.muted_foreground)
                 .hover(move |s| s.bg(hover))
                 .child(lucide("bell").size_3())
                 .child(short_when(r));
@@ -204,7 +205,7 @@ impl Workspace {
             out.push(menu_keyed(SharedString::from(format!("bellm-{}", e.id)), Some(format!("entry:{}", e.id)), trigger, items, rems(14.), cx).into_any_element());
         }
         if e.recurrence.is_some() && !e.done {
-            out.push(div().flex().h_5().flex_shrink_0().items_center().text_color(a(t.foreground, 0.6)).child(lucide("repeat").size_3()).into_any_element());
+            out.push(div().flex().h_5().flex_shrink_0().items_center().text_color(t.faint).child(lucide("repeat").size_3()).into_any_element());
         }
         out
     }

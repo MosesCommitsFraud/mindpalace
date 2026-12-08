@@ -160,6 +160,53 @@ pub fn install(cx: &mut App) {
 }
 
 /// The status line of Settings › Über & Updates.
+/// The Hex header of "Über & Updates": the mark, the tracked wordmark, the version in mono and the update state as a
+/// lit dot (up to date), a dim dot (idle / off), the dot loader (checking) or a dot meter (downloading).
+pub fn about_plate(logo: std::sync::Arc<Image>, cx: &App) -> gpui_kit::AnyElement {
+    use crate::theme::ActiveTokens as _;
+    use crate::ui::*;
+    use gpui_kit::prelude::FluentBuilder as _;
+    let t = cx.tokens().clone();
+    let st = state(cx);
+    let (dot_on, label): (bool, String) = match &st {
+        UpdateState::UpToDate { .. } => (true, "Aktuell".into()),
+        UpdateState::Available(u) => (true, format!("{} verfügbar", u.version)),
+        UpdateState::Ready { version, .. } => (true, format!("{version} bereit")),
+        UpdateState::Downloading { percent, .. } => (true, format!("Lädt {percent}%")),
+        UpdateState::Checking => (false, "Prüft …".into()),
+        UpdateState::Error(_) => (false, "Fehler".into()),
+        UpdateState::Disabled(_) => (false, "Updates aus".into()),
+        UpdateState::Idle => (false, "Nicht geprüft".into()),
+    };
+    let status = div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .mono()
+        .t_px(11., 14.)
+        .text_color(if dot_on { t.foreground } else { t.faint })
+        .map(|d| if matches!(st, UpdateState::Checking) { d.child(dot_loader("upd-check", 3., &t)) } else { d.child(lit_dot(dot_on, 6., &t)) })
+        .child(label.to_uppercase());
+    plate(&t)
+        .flex()
+        .flex_col()
+        .gap_4()
+        .p_5()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(img(logo).size(px(22.)).flex_shrink_0())
+                .child(div().flex().flex_col().gap_1().child(tracked("MINDPALACE", px(2.)).t_px(13., 16.).font_weight(FontWeight(640.))).child(div().mono().t_px(11., 14.).text_color(t.faint).child(format!("v{} · Windows", env!("CARGO_PKG_VERSION")))))
+                .child(div().ml_auto().child(status)),
+        )
+        .when_some(match &st { UpdateState::Downloading { percent, .. } => Some(*percent), _ => None }, |d, p| {
+            d.child(crate::dotscope::strip("upd-progress", p as f32 / 100., 2, 4.0, &t))
+        })
+        .into_any_element()
+}
+
 pub fn status_text(cx: &App) -> String {
     match state(cx) {
         UpdateState::Disabled(r) => r,

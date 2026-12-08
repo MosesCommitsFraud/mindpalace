@@ -461,6 +461,7 @@ impl Workspace {
             .px_1()
             .on_click(cx.listener(move |this, _, _, cx| {
                 let id = toggle_id.clone();
+                note_toggle(&format!("group:{id}"));
                 this.update_ui(|u| {
                     if !u.group_open.remove(&id) {
                         u.group_open.insert(id);
@@ -496,13 +497,11 @@ impl Workspace {
                     })),
             )
             .when(f.urgent, |d| d.child(priority_icon(4, 14., cx)))
-            .child(
-                lucide("chevron-down")
-                    .size_3p5()
-                    .flex_shrink_0()
-                    .text_color(a(t.muted_foreground, 0.7))
-                    .when(!f.open, |i| i.rotate(radians(-std::f32::consts::FRAC_PI_2))),
-            )
+            .child(turning_chevron(
+                lucide("chevron-down").size_3p5().flex_shrink_0().text_color(a(t.muted_foreground, 0.7)),
+                &format!("group:{}", topic.id),
+                f.open,
+            ))
             .child(
                 div()
                     .ml_auto()
@@ -529,6 +528,8 @@ impl Workspace {
         // the whole section takes dropped entries (into the picked subfolder, if any)
         let drop_into = focus_id.clone();
         if f.open {
+            // the opened body (chip rows and entries) fades in when the folder was just unfolded
+            let mut body = div().flex().flex_col().gap_1p5();
             // one chip row per level
             for (i, parent) in std::iter::once(topic.id.clone()).chain(chain.iter().cloned()).enumerate() {
                 let Some(pt) = self.data.topic(&parent) else { continue };
@@ -580,10 +581,10 @@ impl Workspace {
                         }, cx);
                     }));
                 }
-                section = section.child(row);
+                body = body.child(row);
             }
-            section = if focus_sub.is_empty() {
-                section.child(
+            body = if focus_sub.is_empty() {
+                body.child(
                     div()
                         .flex()
                         .h_11()
@@ -598,8 +599,9 @@ impl Workspace {
                         .child("Leer. Einträge hierher ziehen."),
                 )
             } else {
-                section.child(group(&t).child(self.entry_section(&focus_sub, Some(&focus_id), cx)))
+                body.child(group(&t).child(self.entry_section(&focus_sub, Some(&focus_id), cx)))
             };
+            section = section.child(reveal(body, &format!("group:{}", topic.id)));
         } else if !f.sub.is_empty() {
             let mut preview = f.sub.clone();
             preview.sort_by(|a, b| (b.urgent as u8).cmp(&(a.urgent as u8)).then(b.priority.cmp(&a.priority)));
@@ -625,6 +627,7 @@ impl Workspace {
                     .hover(move |s| s.bg(hover))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let id = toggle_id.clone();
+                        note_toggle(&format!("group:{id}"));
                         this.update_ui(|u| {
                             u.group_open.insert(id);
                         }, cx)
@@ -908,7 +911,7 @@ impl Workspace {
                 div()
                     .id(SharedString::from(format!("check-{}", e.id)))
                     .cursor_pointer()
-                    .child(checkbox(e.done, e.priority == 4, 1., cx))
+                    .child(checkbox_anim(e.done, e.priority == 4, 1., &format!("done:{}", e.id), cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.toggle_done(&id, cx);
@@ -954,6 +957,7 @@ impl Workspace {
                                     .map(|d| if e.done { d.line_through().text_color(t.muted_foreground) } else { d.medium().text_color(t.foreground) })
                                     .child(if e.title.is_empty() { "Ohne Titel".to_string() } else { e.title.clone() })
                                     .on_click(cx.listener(move |this, _, _, cx| {
+                                        note_toggle(&format!("entry:{id}"));
                                         if !this.expanded.remove(&id) {
                                             this.expanded.insert(id.clone());
                                         }
@@ -1022,7 +1026,7 @@ impl Workspace {
                         )
                     })
                     .when(expanded && (!e.body.is_empty() || !e.bullets.is_empty()), |d| {
-                        d.child(
+                        d.child(reveal_part(
                             div()
                                 .mt_1()
                                 .t_px(13., 13. * 1.625)
@@ -1031,11 +1035,13 @@ impl Workspace {
                                 .when(!e.bullets.is_empty(), |d| {
                                     d.child(div().mt_1().flex().flex_col().gap_0p5().children(e.bullets.iter().map(|b| bullet(b, &t))))
                                 }),
-                        )
+                            &format!("entry:{}", e.id),
+                            "body",
+                        ))
                     })
                     .when_some(self.link_row(e, !matches!(self.selection, Selection::Archive(_)), cx), |d, row| d.child(row.mt_1p5()))
                     .when(expanded && is_task && !e.subtasks.is_empty(), |d| {
-                        d.child(div().mt_2().flex().flex_col().gap_0p5().children(e.subtasks.iter().map(|s| {
+                        d.child(reveal_part(div().mt_2().flex().flex_col().gap_0p5().children(e.subtasks.iter().map(|s| {
                             let (eid, sid) = (e.id.clone(), s.id.clone());
                             div()
                                 .id(SharedString::from(format!("sub-{}", s.id)))
@@ -1046,7 +1052,7 @@ impl Workspace {
                                 .items_center()
                                 .gap_2()
                                 .t_px(13., 19.5)
-                                .child(checkbox(s.done, false, 0.875, cx))
+                                .child(checkbox_anim(s.done, false, 0.875, &format!("sub:{}", s.id), cx))
                                 .child(
                                     div()
                                         .min_w_0()
@@ -1054,7 +1060,7 @@ impl Workspace {
                                         .map(|d| if s.done { d.line_through().text_color(t.muted_foreground) } else { d.text_color(a(t.foreground, 0.85)) })
                                         .child(s.text.clone()),
                                 )
-                        })))
+                        })), &format!("entry:{}", e.id), "subtasks"))
                     }),
             )
             .when(hovered || busy.is_some(), |d| d.child(slide_in(actions, SharedString::from(format!("acts-{}", e.id)), r(if busy.is_some() { 14. } else { 8. }))))

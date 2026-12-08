@@ -69,10 +69,10 @@ pub const INDEX: &[Hit] = &[
     hit(Notifications, "Erinnerungen", "Test-Benachrichtigung", "testen"),
     hit(Notifications, "Später-Optionen", "Später-Optionen", "snooze schlummern"),
     hit(Notifications, "Geplant", "Geplante Erinnerungen", "liste"),
-    hit(Updates, "Über", "Version", "mindpalace über"),
-    hit(Updates, "Über", "Nach Updates suchen", "update aktualisieren herunterladen"),
-    hit(Updates, "Über", "Update-Kanal", "beta stabil"),
-    hit(Updates, "Über", "Automatisch prüfen", "update automatisch"),
+    hit(Updates, "", "Version", "mindpalace über"),
+    hit(Updates, "Aktualisierung", "Nach Updates suchen", "update aktualisieren herunterladen"),
+    hit(Updates, "Aktualisierung", "Update-Kanal", "beta stabil"),
+    hit(Updates, "Aktualisierung", "Automatisch prüfen", "update automatisch"),
 ];
 
 /// Rows matching every word of the query, titles that start with it first.
