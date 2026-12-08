@@ -189,6 +189,15 @@ impl Workspace {
             }
             _ => {}
         });
+        // The @-drawer reads its keys before any key binding: the text fields bind Tab (indent / focus next)
+        // and ↑/↓ themselves, so a root on_key_down never saw them.
+        let ws = cx.entity().downgrade();
+        let mention_keys = cx.intercept_keystrokes(move |ev, window, cx| {
+            let Some(ws) = ws.upgrade() else { return };
+            if ws.update(cx, |this, cx| this.mention_key(&ev.keystroke, window, cx)) {
+                cx.stop_propagation();
+            }
+        });
         let dark = cx.tokens().dark;
         let mut this = Self {
             settings,
@@ -261,7 +270,7 @@ impl Workspace {
             mention_dismissed: None,
             reminders: Default::default(),
             hints: Default::default(),
-            _subs: vec![sub, search_sub, inline_sub, palette_sub],
+            _subs: vec![sub, search_sub, inline_sub, palette_sub, mention_keys],
         };
         this.start_reminders(window, cx);
         crate::quick_capture::register_main(window, cx);
@@ -670,9 +679,8 @@ impl Render for Workspace {
                 let k = &ev.keystroke;
                 let m = &k.modifiers;
                 let in_text = this.text_focused(window, cx);
-                if this.mention_key(k, window, cx) {
-                    // the @-drawer used the key
-                } else if this.import.is_some() && k.key == "escape" {
+                // (the @-drawer's keys are taken earlier by the keystroke interceptor in new())
+                if this.import.is_some() && k.key == "escape" {
                     this.import = None;
                     cx.notify();
                 } else if m.control && m.shift && k.key == "v" {
