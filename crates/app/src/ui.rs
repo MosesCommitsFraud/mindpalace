@@ -513,8 +513,19 @@ pub fn page_title(icon: Icon, title: &str, meta: Option<String>, t: &Tokens) -> 
         .flex_col()
         .min_w_0()
         .gap(px(2.))
-        .child(div().flex().min_w_0().items_center().gap_2().child(icon.size(px(18.)).flex_shrink_0()).child(div().min_w_0().overflow_hidden().text_size(px(22.)).line_height(px(28.)).semibold().text_color(t.foreground).child(tracked(title, px(-0.45)))))
-        .when_some(meta, |d, m| d.child(div().pl(px(26.)).mono().t_px(11.5, 15.).text_color(t.faint).child(m.to_uppercase())))
+        .child(
+            div()
+                .flex()
+                .h(px(28.))
+                .min_w_0()
+                .items_center()
+                .gap_2()
+                .text_color(t.foreground)
+                // the icon in the title's own ink, nudged onto the x-height centre of the 22px title
+                .child(div().flex().flex_shrink_0().size(px(20.)).items_center().justify_center().mt(px(1.)).child(icon.size(px(19.)).text_color(t.foreground)))
+                .child(div().min_w_0().overflow_hidden().text_size(px(22.)).line_height(px(28.)).semibold().child(tracked(title, px(-0.45)))),
+        )
+        .when_some(meta, |d, m| d.child(div().pl(px(28.)).mono().t_px(11.5, 15.).text_color(t.faint).child(m.to_uppercase())))
 }
 
 /// A Hex plate: the raised surface for cards, the composer and popovers. Hairline border, 10px radius, a lit

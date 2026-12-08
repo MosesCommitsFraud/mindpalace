@@ -159,7 +159,19 @@ impl Workspace {
         // @container/toolbar: the bar is the page column plus -mx-1/px-1
         let bar_w = (self.page_width.get() + 8.5) / crate::REM;
         let (seg_labels, toggle_label, sort_label) = (bar_w >= 36., bar_w >= 42., bar_w >= 48.);
+        // mono counts beside the filter labels
+        let seg_count = |f: Filter| -> usize {
+            base.iter()
+                .filter(|e| match f {
+                    Filter::All => true,
+                    Filter::Thoughts => !e.is_task(),
+                    Filter::Open => e.is_task() && !e.done,
+                    Filter::Done => e.is_task() && e.done,
+                })
+                .count()
+        };
         let segment = |id: &'static str, label: &'static str, f: Filter, cx: &mut Context<Self>| {
+            let n = seg_count(f);
             let tk = cx.tokens().clone();
             let on = self.filter == f;
             // segmented toggle: pressed = background (dark: input/72), hover = background/55 (dark: input/32)
@@ -191,9 +203,19 @@ impl Workspace {
                         d.text_color(tk.muted_foreground).hover(move |s| s.bg(hover_bg).text_color(fg))
                     }
                 })
+                .gap_1p5()
+                // the active tab carries a lit Hex dot
+                .when(on, |d| {
+                    let dot = lit_dot(true, 4., &tk);
+                    d.child(dot.with_animation(
+                        SharedString::from(format!("seg-dot-{id}")),
+                        Animation::new(crate::ui::anim_ms(260)).with_easing(ease_out_quint()),
+                        |el, d| el.opacity(d).size(px(1. + 3. * d)),
+                    ))
+                })
                 .map(|d| {
                     if seg_labels {
-                        d.child(label)
+                        d.child(label).child(div().mono().t_px(11., 14.).text_color(if on { tk.muted_foreground } else { tk.faint }).child(n.to_string()))
                     } else {
                         let icon = match f {
                             Filter::All => "layers",
@@ -208,6 +230,11 @@ impl Workspace {
                     this.filter = f;
                     cx.notify();
                 }))
+                .with_animation(
+                    SharedString::from(format!("seg-{id}-{on}")),
+                    Animation::new(crate::ui::anim_ms(220)).with_easing(ease_out_quint()),
+                    move |el, d| if on { el.opacity(0.55 + 0.45 * d) } else { el },
+                )
         };
         let chip = |id: SharedString, code: Option<&str>, label: &str, n: Option<usize>, cx: &mut Context<Self>| {
             let tk = cx.tokens().clone();
@@ -488,7 +515,7 @@ impl Workspace {
                     }
                 }, cx)
             }))
-            .child(lucide(&topic_icon_name(topic.icon.as_deref(), f.open)).size_4().flex_shrink_0().text_color(t.faint))
+            .child(lucide(&topic_icon_name(topic.icon.as_deref(), f.open)).size_4().flex_shrink_0().text_color(t.foreground))
             .child(
                 div()
                     .id(SharedString::from(format!("folder-name-{}", topic.id)))

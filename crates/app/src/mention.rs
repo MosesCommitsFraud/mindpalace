@@ -287,13 +287,13 @@ impl Workspace {
     /// The drawer below the note composer.
     pub fn render_mention(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (field, start, query) = self.mention_token(window, cx).filter(|(f, ..)| *f == MentionField::Composer)?;
-        Some(slide(self.mention_drawer(field, start, &query, cx), false).into_any_element())
+        Some(slide(self.mention_drawer(field, start, &query, cx), false, start).into_any_element())
     }
 
     /// The drawer above the chat composer (it sits at the bottom of the window).
     pub fn render_chat_mention(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (field, start, query) = self.mention_token(window, cx).filter(|(f, ..)| *f == MentionField::Chat)?;
-        Some(div().absolute().left_0().right_0().bottom_full().child(slide(self.mention_drawer(field, start, &query, cx), true)).into_any_element())
+        Some(div().absolute().left_0().right_0().bottom_full().child(slide(self.mention_drawer(field, start, &query, cx), true, start)).into_any_element())
     }
 
     fn mention_drawer(&self, field: MentionField, start: usize, query: &str, cx: &mut Context<Self>) -> Div {
@@ -391,10 +391,13 @@ impl Workspace {
 }
 
 /// The drawer slides out from under (or, in the chat, above) its composer.
-fn slide(el: Div, up: bool) -> impl IntoElement {
-    el.with_animation(if up { "mention-up" } else { "mention-in" }, Animation::new(crate::ui::anim_ms(140)).with_easing(ease_out_quint()), move |el, d| {
-        if up { el.opacity(d).mb(px(8. * (1. - d) - 1.)) } else { el.opacity(d).mt(px(-8. * (1. - d))) }
-    })
+fn slide(el: Div, up: bool, start: usize) -> impl IntoElement {
+    // keyed by where the @ was typed, so every new drawer plays its entrance (also in the chat)
+    el.with_animation(
+        SharedString::from(format!("mention-{}-{start}", if up { "up" } else { "in" })),
+        Animation::new(crate::ui::anim_ms(220)).with_easing(ease_out_quint()),
+        move |el, d| el.opacity(d).relative().top(px(if up { 10. } else { -10. } * (1. - d))),
+    )
 }
 
 #[cfg(test)]

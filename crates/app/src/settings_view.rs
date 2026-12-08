@@ -652,7 +652,7 @@ impl Workspace {
                                             .border_color(transparent_black())
                                             .map(|d| if active { d.bg(t.card).border_color(t.border).shadow(plate_shadow(&t)).text_color(t.sidebar_foreground) } else { d.text_color(t.sidebar_muted_foreground).hover(move |s| s.bg(hover)) })
                                             .when(self.narrow, |d| d.justify_center().px_0())
-                                            .child(lucide(icon).size_4().flex_shrink_0().text_color(t.sidebar_icon))
+                                            .child(lucide(icon).size_4().flex_shrink_0())
                                             .when(!self.narrow, |d| d.child(div().truncate().child(*label)))
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.settings_tab = target;
