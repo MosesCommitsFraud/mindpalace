@@ -355,14 +355,13 @@ impl Workspace {
                     let installed = dm::is_installed(m);
                     let progress = self.dictation.downloads.get(&m.id).map(|(p, _)| p.clone());
                     let running = progress.as_ref().is_some_and(|p| matches!(p.state, ProgressState::Downloading | ProgressState::Verifying));
-                    let success_bg = over(a(t.success, if t.dark { 0.16 } else { 0.08 }), t.background);
                     let title = div()
                         .flex()
                         .flex_wrap()
                         .items_center()
                         .gap_1p5()
                         .child(m.name.clone())
-                        .when(is_active, |d| d.child(div().flex().h_5().items_center().rounded_sm().px_1().t_xs().medium().bg(success_bg).text_color(t.success_foreground).child("Aktiv")));
+                        .when(is_active, |d| d.child(div().flex().h_5().items_center().gap_1p5().px_1().child(crate::ui::lit_dot(true, 5., &t)).child(crate::ui::caps("Aktiv", &t).text_color(t.foreground))));
                     let mut desc = format!("{}{}", m.note.as_deref().map(|n| format!("{n} ")).unwrap_or_default(), m.facts());
                     let status: Option<AnyElement> = progress.as_ref().and_then(|p| match p.state {
                         ProgressState::Error => Some(div().t_xs().text_color(t.destructive_foreground).child(p.message.clone().unwrap_or_default()).into_any_element()),
