@@ -207,7 +207,7 @@ impl Workspace {
             .items_center()
             .gap_2p5()
             .child(page_title(
-                title_icon(lucide(&icon).text_color(icon_color), &t),
+                title_icon(dot_icon(&icon).text_color(icon_color), &t),
                 &title,
                 meta,
                 &t,

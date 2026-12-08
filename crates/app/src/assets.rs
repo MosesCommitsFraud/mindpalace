@@ -19,14 +19,18 @@ impl AssetSource for AppAssets {
         if let Some(f) = Embedded::get(path) {
             return Ok(Some(f.data));
         }
-        let raw = gpui_kit::assets::AllAssets.load(path)?;
-        // Lucide icons are redrawn as a dot matrix (Hex look); MINDPALACE_PLAIN_ICONS=1 keeps the outlines
-        if path.starts_with("icons/") && path.ends_with(".svg") && std::env::var_os("MINDPALACE_PLAIN_ICONS").is_none()
-            && let Some(svg) = raw.as_deref().and_then(dot_matrix_svg)
-        {
-            return Ok(Some(Cow::Owned(svg)));
+        // "dot-icons/<name>.svg": the Lucide icon redrawn as a dot matrix, made on first use (only the few large
+        // icons that ask for it, see `ui::dot_icon`); "icons/…" stays the crisp line icon for small sizes.
+        if let Some(name) = path.strip_prefix("dot-icons/") {
+            let raw = gpui_kit::assets::AllAssets.load(&format!("icons/{name}"))?;
+            if std::env::var_os("MINDPALACE_PLAIN_ICONS").is_none()
+                && let Some(svg) = raw.as_deref().and_then(dot_matrix_svg)
+            {
+                return Ok(Some(Cow::Owned(svg)));
+            }
+            return Ok(raw);
         }
-        Ok(raw)
+        gpui_kit::assets::AllAssets.load(path)
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {

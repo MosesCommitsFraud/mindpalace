@@ -527,6 +527,12 @@ pub fn modal_border(t: &Tokens) -> Hsla {
 
 /// A page title (Linear / Hex): a small inline icon, the title in the heading size and, beneath, one mono meta line
 /// with counts. No icon tile, no card.
+/// A Lucide icon drawn as a dot matrix, for large places only (page titles): at small sizes the dots get too fine,
+/// there `lucide` stays the line icon.
+pub fn dot_icon(name: &str) -> Icon {
+    Icon::empty().path(SharedString::from(format!("dot-icons/{name}.svg")))
+}
+
 /// A Lucide icon as a page title's leading mark, in the title's ink.
 pub fn title_icon(icon: Icon, t: &Tokens) -> AnyElement {
     div().flex().flex_shrink_0().size(px(20.)).items_center().justify_center().mt(px(1.)).child(icon.size(px(19.)).text_color(t.foreground)).into_any_element()
