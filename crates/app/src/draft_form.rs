@@ -254,7 +254,7 @@ impl Workspace {
             ("dr-prio", key),
             select_trigger(("dr-prio-t", key), Some(lucide("signal")), PRIORITY[f.priority.min(4) as usize].to_string(), rems(10.), cx),
             rems(10.),
-            (0..5).map(|p| SelectOption::new(p.to_string(), PRIORITY[p]).glyph(move |t| if p == 4 { crate::ui::dot_level(3, 3, 13., t.destructive, t).into_any_element() } else { crate::ui::dot_level(p, 3, 13., t.foreground, t).into_any_element() })).collect(),
+            (0..5).map(|p| SelectOption::new(p.to_string(), PRIORITY[p]).glyph(move |t| crate::ui::priority_glyph(p as u8, 13., t))).collect(),
             &f.priority.to_string(),
             move |ws, v, cx| {
                 if let Some(f) = ws.draft_mut(key) {

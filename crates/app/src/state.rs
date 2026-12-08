@@ -62,6 +62,9 @@ pub struct UiPrefs {
     /// Settings › Nutzung: 1, 7, 30 or 90 days (usagePagePreferences windowDays).
     #[serde(default = "default_usage_days")]
     pub usage_days: u32,
+    /// Settings › Darstellung › Punktmatrix-Stil: Hex's dot-matrix look (bars, loaders, title icons). Off: plain
+    /// Linear-like bars, spinners and line icons (crate::dotscope::enabled).
+    pub dot_style: bool,
 }
 
 fn default_usage_metric() -> String {
@@ -120,7 +123,7 @@ pub fn base_compare(sort: &str, a: &Entry, b: &Entry) -> std::cmp::Ordering {
 
 impl Default for UiPrefs {
     fn default() -> Self {
-        Self { tree_open: BTreeSet::new(), archive_open: false, sidebar_width: DEFAULT_SIDEBAR, folder_pick: BTreeMap::new(), group_open: BTreeSet::new(), done_open: false, sidebar_collapsed: false, task_sort: default_task_sort(), thought_sort: default_thought_sort(), stale_days: default_stale_days(), hidden_models: BTreeMap::new(), ui_size: default_ui_size(), usage_hidden: vec![], usage_metric: default_usage_metric(), usage_days: default_usage_days() }
+        Self { tree_open: BTreeSet::new(), archive_open: false, sidebar_width: DEFAULT_SIDEBAR, folder_pick: BTreeMap::new(), group_open: BTreeSet::new(), done_open: false, sidebar_collapsed: false, task_sort: default_task_sort(), thought_sort: default_thought_sort(), stale_days: default_stale_days(), hidden_models: BTreeMap::new(), ui_size: default_ui_size(), usage_hidden: vec![], usage_metric: default_usage_metric(), usage_days: default_usage_days(), dot_style: false }
     }
 }
 

@@ -71,6 +71,11 @@ pub fn caps(text: &str, t: &Tokens) -> Div {
 
 /// A lit dot (Hex's dot matrix, one cell): a small foreground dot with a soft halo. `on` = lit, otherwise a dim cell.
 pub fn lit_dot(on: bool, size: f32, t: &Tokens) -> Div {
+    if !crate::dotscope::enabled() {
+        // plain: a check when on, a faint dash when off
+        let s = (size * 2.).max(12.);
+        return div().flex().flex_shrink_0().child(if on { lucide("check").size(px(s)).text_color(t.foreground) } else { lucide("minus").size(px(s)).text_color(t.faint) });
+    }
     let d = div().flex_shrink_0().size(px(size)).rounded_full();
     if on {
         d.bg(t.foreground).shadow(vec![BoxShadow { color: a(t.foreground, if t.dark { 0.55 } else { 0.28 }), offset: point(px(0.), px(0.)), blur_radius: px(size * 1.6), spread_radius: px(0.), inset: false }])
@@ -80,7 +85,10 @@ pub fn lit_dot(on: bool, size: f32, t: &Tokens) -> Div {
 }
 
 /// Hex's small loader: three dots that light up one after another, a phosphor tail fading behind.
-pub fn dot_loader(id: impl Into<ElementId>, size: f32, t: &Tokens) -> impl IntoElement {
+pub fn dot_loader(id: impl Into<ElementId>, size: f32, t: &Tokens) -> AnyElement {
+    if !crate::dotscope::enabled() {
+        return crate::dotscope::spinner((size * 4.4).max(12.), t).into_any_element();
+    }
     let fg = t.foreground;
     let glow = a(t.foreground, if t.dark { 0.6 } else { 0.3 });
     div().flex().flex_shrink_0().items_center().gap(px(size * 0.7)).children((0..3).map(move |i| {
@@ -95,7 +103,7 @@ pub fn dot_loader(id: impl Into<ElementId>, size: f32, t: &Tokens) -> impl IntoE
                 el.opacity(l).shadow(vec![BoxShadow { color: a(glow, l * l), offset: point(px(0.), px(0.)), blur_radius: px(size * 1.8), spread_radius: px(0.), inset: false }])
             },
         )
-    })).id(id)
+    })).id(id).into_any_element()
 }
 
 /// Any Lucide icon by its kebab-case name ("folder-open"); size and color via Styled.
@@ -217,6 +225,16 @@ pub fn topic_icon_name(key: Option<&str>, open: bool) -> String {
 /// halo, the rest faint cells. Fits a `size` px square. Used for priority and thinking effort. Static quads.
 pub fn dot_level(level: usize, max: usize, size: f32, color: Hsla, t: &Tokens) -> Div {
     let max = max.max(1);
+    if !crate::dotscope::enabled() {
+        // plain: rising rounded bars, filled up to `level`
+        let bw = (size * 0.18).round().max(2.);
+        let gap = (size * 0.14).round().max(1.);
+        let faint = a(t.foreground, if t.dark { 0.2 } else { 0.16 });
+        return div().flex().flex_shrink_0().items_end().gap(px(gap)).h(px(size)).children((0..max).map(move |i| {
+            let h = (size * (i + 1) as f32 / max as f32).max(bw);
+            div().w(px(bw)).h(px(h)).rounded(px(bw / 2.)).bg(if i < level { color } else { faint })
+        }));
+    }
     let rows = 4usize;
     let gap = (size * 0.09).max(1.);
     let cell = ((size - (rows as f32 - 1.) * gap) / rows as f32).max(1.5);
@@ -240,7 +258,14 @@ pub fn dot_level(level: usize, max: usize, size: f32, color: Hsla, t: &Tokens) -
 
 /// Priority as a dot-column meter: three columns; Dringend lights all three in red. `size` in px (default 14).
 pub fn priority_icon(p: u8, size: f32, cx: &App) -> AnyElement {
-    let t = cx.tokens();
+    priority_glyph(p, size, cx.tokens())
+}
+
+/// Priority as a glyph: the dot meter, or with the dot style off Linear's bars (a red square for Dringend).
+pub fn priority_glyph(p: u8, size: f32, t: &Tokens) -> AnyElement {
+    if !crate::dotscope::enabled() {
+        return priority_bars(p, size, t);
+    }
     match p {
         4 => dot_level(3, 3, size, t.destructive, t).into_any_element(),
         p => dot_level(p as usize, 3, size, t.foreground, t).into_any_element(),
@@ -248,9 +273,7 @@ pub fn priority_icon(p: u8, size: f32, cx: &App) -> AnyElement {
 }
 
 /// PriorityIcon.tsx: Linear-style bars, red square for Dringend. `size` in px (default 14).
-#[allow(dead_code)]
-fn priority_bars(p: u8, size: f32, cx: &App) -> AnyElement {
-    let t = cx.tokens();
+fn priority_bars(p: u8, size: f32, t: &Tokens) -> AnyElement {
     let s = size / 14.;
     let rect = |x: f32, y: f32, w: f32, h: f32, r: f32, c: Hsla| div().absolute().left(px(x * s)).top(px(y * s)).w(px(w * s)).h(px(h * s)).rounded(px(r * s)).bg(c);
     let base = div().relative().flex_shrink_0().size(px(size));

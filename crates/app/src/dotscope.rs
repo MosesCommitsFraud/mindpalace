@@ -5,6 +5,10 @@
 //! - `glyph`: small static dot-matrix pictures for empty states;
 //! - `bubble`: the recording plate (later the dictation indicator).
 //!
+//! With the dot style off (Settings › Darstellung › Punktmatrix-Stil, the default) every one of these switches to
+//! its plain Linear-like counterpart right here: thin rounded bars, a line spinner, Lucide line icons, a 1px frame,
+//! a level-bar plate. Nothing is rasterized then.
+//!
 //! Every frame is shaded into a small BGRA image at device resolution and painted as an image sprite. Elements
 //! only animate while they are painted: each paint asks for the next frame, so anything scrolled away or closed
 //! costs nothing, and with reduce motion (or nothing to animate) the frame is static and reused.
@@ -20,7 +24,25 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+static DOTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the dot-matrix style is on (UiPrefs::dot_style; off by default).
+pub fn enabled() -> bool {
+    DOTS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Switches the style for every window; callers refresh the windows. `MINDPALACE_DEBUG_DOTS=1|0` overrides it.
+pub fn set_enabled(on: bool) {
+    let on = match std::env::var("MINDPALACE_DEBUG_DOTS").ok().as_deref() {
+        Some("1") => true,
+        Some("0") => false,
+        _ => on,
+    };
+    DOTS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 thread_local! {
+    static BARS: RefCell<HashMap<String, (f32, f32)>> = RefCell::new(HashMap::new());
     static EPOCH: Instant = Instant::now();
     static TICK_PENDING: Cell<bool> = const { Cell::new(false) };
     static STRIPS: RefCell<HashMap<String, StripState>> = RefCell::new(HashMap::new());
@@ -99,15 +121,108 @@ struct StripState {
 /// Progress `frac` as `rows` rows of dots, `pitch_pt` apart (rounded to whole device pixels). Bars of two or more
 /// rows (the long ones) twinkle calmly; one-row bars rest. A new value eases in. `key` keys the eased value, so it
 /// must be stable for the same bar.
-pub fn strip(key: impl Into<String>, frac: f32, rows: usize, pitch_pt: f32, t: &Tokens) -> impl IntoElement {
+pub fn strip(key: impl Into<String>, frac: f32, rows: usize, pitch_pt: f32, t: &Tokens) -> AnyElement {
+    if !enabled() {
+        let thick = if rows >= 2 { 4. } else { 3. };
+        return plain_bar(key.into(), frac, None, pitch_pt * (rows as f32 + 2.4), thick, t).into_any_element();
+    }
     let fx = if rows >= 2 { long_fx() } else { Fx::Static };
-    strip_fx(key.into(), frac, rows, pitch_pt, fx, None, t)
+    strip_fx(key.into(), frac, rows, pitch_pt, fx, None, t).into_any_element()
 }
 
 /// A static dot meter (settings: usage limits): `frac` lit, and an optional `marker` column (0..1) lit across all
 /// rows, e.g. where the pace says one should be.
-pub fn meter(key: impl Into<String>, frac: f32, marker: Option<f32>, t: &Tokens) -> impl IntoElement {
-    strip_fx(key.into(), frac, 3, 3.2, Fx::Static, marker, t)
+pub fn meter(key: impl Into<String>, frac: f32, marker: Option<f32>, t: &Tokens) -> AnyElement {
+    if !enabled() {
+        return plain_bar(key.into(), frac, marker, 3.2 * 5.4, 4., t).into_any_element();
+    }
+    strip_fx(key.into(), frac, 3, 3.2, Fx::Static, marker, t).into_any_element()
+}
+
+/// The plain bar (dot style off): a `thick` px rounded track with the fill easing to a new value (Linear), in a box
+/// `height` px tall; `marker` a thin tick across it. Two quads, no image.
+fn plain_bar(key: String, frac: f32, marker: Option<f32>, height: f32, thick: f32, t: &Tokens) -> impl IntoElement {
+    let frac = frac.clamp(0.0, 1.0);
+    let track = crate::ui::a(t.foreground, if t.dark { 0.12 } else { 0.08 });
+    let ink = crate::ui::a(t.foreground, if t.dark { 0.88 } else { 0.82 });
+    let tick_c = t.foreground;
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, cx| {
+            let motion = !cx.reduce_motion();
+            let time = now();
+            let shown = BARS.with(|m| {
+                let mut m = m.borrow_mut();
+                let st = m.entry(key.clone()).or_insert((frac, time));
+                let dt = (time - st.1).clamp(0.0, 0.25);
+                st.1 = time;
+                if motion {
+                    st.0 += (frac - st.0) * (1.0 - (-dt / 0.16).exp());
+                    if (st.0 - frac).abs() < 0.001 {
+                        st.0 = frac;
+                    }
+                } else {
+                    st.0 = frac;
+                }
+                st.0
+            });
+            let w = f32::from(bounds.size.width);
+            let (x, y) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y) + (f32::from(bounds.size.height) - thick) / 2.0);
+            let r = px(thick / 2.0);
+            window.paint_quad(fill(Bounds::new(point(px(x), px(y)), size(px(w), px(thick))), track).corner_radii(r));
+            if shown > 0.0 {
+                let fw = (w * shown).max(thick);
+                window.paint_quad(fill(Bounds::new(point(px(x), px(y)), size(px(fw), px(thick))), ink).corner_radii(r));
+            }
+            if let Some(mk) = marker {
+                let mx = x + w * mk.clamp(0.0, 1.0) - 0.75;
+                window.paint_quad(fill(Bounds::new(point(px(mx), px(y - 3.0)), size(px(1.5), px(thick + 6.0))), tick_c).corner_radii(px(0.75)));
+            }
+            if shown != frac {
+                window.request_animation_frame();
+            }
+        },
+    )
+    .w_full()
+    .h(px(height))
+}
+
+/// A line spinner (dot style off): a faint ring and a quarter arc turning, `size_pt` across.
+pub fn spinner(size_pt: f32, t: &Tokens) -> impl IntoElement {
+    let fg = t.foreground;
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, cx| {
+            let still = cx.reduce_motion();
+            let rot = if still { -1.2 } else { now() * std::f32::consts::TAU * 1.1 };
+            paint_spinner(window, bounds.center(), size_pt, fg, rot);
+            if !still {
+                window.request_animation_frame();
+            }
+        },
+    )
+    .flex_shrink_0()
+    .size(px(size_pt))
+}
+
+fn paint_spinner(window: &mut Window, c: Point<Pixels>, size_pt: f32, color: Hsla, rot: f32) {
+    let stroke = (size_pt / 8.0).max(1.5);
+    let r = size_pt / 2.0 - stroke / 2.0;
+    let (cx_, cy_) = (f32::from(c.x), f32::from(c.y));
+    let mut arc = |a0: f32, a1: f32, col: Hsla| {
+        let n = ((a1 - a0).abs() / 0.12).ceil().max(2.0) as usize;
+        let mut pb = PathBuilder::stroke(px(stroke));
+        for i in 0..=n {
+            let ang = a0 + (a1 - a0) * i as f32 / n as f32;
+            let p = point(px(cx_ + r * ang.cos()), px(cy_ + r * ang.sin()));
+            if i == 0 { pb.move_to(p) } else { pb.line_to(p) }
+        }
+        if let Ok(path) = pb.build() {
+            window.paint_path(path, col);
+        }
+    };
+    arc(0.0, std::f32::consts::TAU, Hsla { a: color.a * 0.16, ..color });
+    arc(rot, rot + std::f32::consts::TAU * 0.27, color);
 }
 
 fn strip_fx(key: String, frac: f32, rows: usize, pitch_pt: f32, fx: Fx, marker: Option<f32>, t: &Tokens) -> impl IntoElement {
@@ -265,14 +380,20 @@ fn working_tuning() -> Tuning {
 
 /// An AI request is running: Hex's Processing look on the page (no plate): the braid turns while light flows
 /// through it, and it grows in from the middle when it appears. `key` keeps its state while it stays on screen.
-pub fn working(key: impl Into<String>, t: &Tokens) -> impl IntoElement {
-    working_with(key.into(), working_tuning(), 3.2, page_look(t))
+pub fn working(key: impl Into<String>, t: &Tokens) -> AnyElement {
+    if !enabled() {
+        return spinner(14., t).into_any_element();
+    }
+    working_with(key.into(), working_tuning(), 3.2, page_look(t)).into_any_element()
 }
 
 /// The same Processing look as a small square (7×5 dots), to sit inside a button (send, while the AI works).
-pub fn working_mini(key: impl Into<String>, t: &Tokens) -> impl IntoElement {
+pub fn working_mini(key: impl Into<String>, t: &Tokens) -> AnyElement {
+    if !enabled() {
+        return spinner(14., t).into_any_element();
+    }
     let tuning = Tuning { columns: 7.0, rows: 5.0, width: 20.0, processing_width: 20.0, height: 15.0, processing: Processing::Flow, ..Tuning::default() };
-    working_with(key.into(), tuning, 2.6, page_look(t))
+    working_with(key.into(), tuning, 2.6, page_look(t)).into_any_element()
 }
 
 fn working_with(key: String, tuning: Tuning, pitch_pt: f32, look: Look) -> impl IntoElement {
@@ -307,7 +428,10 @@ const PLATE_ROOM: (f32, f32) = (112.0 + 36.0, 26.0 + 36.0);
 
 /// Hex's recording plate, `zoom` times its size, driven by Hex's synthetic voice (`demo_level`) until real
 /// microphone levels arrive. Animates every frame while painted.
-pub fn bubble(zoom: f32) -> impl IntoElement {
+pub fn bubble(zoom: f32) -> AnyElement {
+    if !enabled() {
+        return level_plate(zoom, || (Stage::Recording, sim::demo_loudness(now()))).into_any_element();
+    }
     canvas(
         |_, _, _| (),
         move |bounds, _, window, cx| {
@@ -325,6 +449,48 @@ pub fn bubble(zoom: f32) -> impl IntoElement {
             if !cx.reduce_motion() {
                 window.request_animation_frame();
             }
+        },
+    )
+    .w(px(PLATE_ROOM.0 * zoom))
+    .h(px(PLATE_ROOM.1 * zoom))
+    .into_any_element()
+}
+
+/// The dictation plate with the dot style off: a small dark pill with level bars following the voice, a spinner
+/// while transcribing, gone when done. `read` gives the stage and the loudness (dBFS) each frame.
+fn level_plate(zoom: f32, read: impl Fn() -> (Stage, f32) + 'static) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let (stage, db) = read();
+            if matches!(stage, Stage::Done | Stage::Failed) {
+                return;
+            }
+            let (pw, ph) = (60.0 * zoom, 22.0 * zoom);
+            let c = bounds.center();
+            let (x0, y0) = (f32::from(c.x) - pw / 2.0, f32::from(c.y) - ph / 2.0);
+            let plate = Bounds::new(point(px(x0), px(y0)), size(px(pw), px(ph)));
+            window.paint_quad(
+                fill(plate, hsla(0., 0., 0.09, 0.94)).corner_radii(px(ph / 2.0)).border_widths(px(1.)).border_color(hsla(0., 0., 1., 0.1)),
+            );
+            if stage == Stage::Processing {
+                paint_spinner(window, c, 11.0 * zoom, hsla(0., 0., 1., 0.9), now() * std::f32::consts::TAU * 1.1);
+            } else {
+                let level = ((db + 60.0) / 45.0).clamp(0.0, 1.0);
+                let n = 9;
+                let (bw, gap) = (2.0 * zoom, 2.6 * zoom);
+                let total = n as f32 * bw + (n - 1) as f32 * gap;
+                let time = now();
+                for i in 0..n {
+                    let wobble = 0.45 + 0.55 * (time * 7.0 + i as f32 * 0.9).sin().abs();
+                    let centre = 1.0 - ((i as f32 - (n - 1) as f32 / 2.0).abs() / n as f32);
+                    let h = (bw).max(ph * 0.62 * level * wobble * centre);
+                    let x = f32::from(c.x) - total / 2.0 + i as f32 * (bw + gap);
+                    let q = Bounds::new(point(px(x), px(f32::from(c.y) - h / 2.0)), size(px(bw), px(h)));
+                    window.paint_quad(fill(q, hsla(0., 0., 1., 0.9)).corner_radii(px(bw / 2.0)));
+                }
+            }
+            window.request_animation_frame();
         },
     )
     .w(px(PLATE_ROOM.0 * zoom))
@@ -384,7 +550,14 @@ thread_local! {
 
 /// Hex's recording plate driven by the real microphone (`live`): Recording follows the voice, Processing is the
 /// Flow look while transcribing, Done/Failed collapse it. Animates every frame while painted.
-pub fn live_bubble(zoom: f32, live: Arc<LiveScope>) -> impl IntoElement {
+pub fn live_bubble(zoom: f32, live: Arc<LiveScope>) -> AnyElement {
+    if !enabled() {
+        return level_plate(zoom, move || {
+            let (stage, db, _) = live.read();
+            (stage, db)
+        })
+        .into_any_element();
+    }
     canvas(
         |_, _, _| (),
         move |bounds, _, window, cx| {
@@ -406,6 +579,7 @@ pub fn live_bubble(zoom: f32, live: Arc<LiveScope>) -> impl IntoElement {
     )
     .w(px(PLATE_ROOM.0 * zoom))
     .h(px(PLATE_ROOM.1 * zoom))
+    .into_any_element()
 }
 
 // ---------------------------------------------------------------- glyphs
@@ -420,7 +594,16 @@ pub enum EmptyGlyph {
 }
 
 /// A small static dot-matrix picture for an empty state: dim lit dots over a faint grid.
-pub fn glyph(kind: EmptyGlyph, t: &Tokens) -> impl IntoElement {
+pub fn glyph(kind: EmptyGlyph, t: &Tokens) -> AnyElement {
+    if !enabled() {
+        let name = match kind {
+            EmptyGlyph::Note => "file-text",
+            EmptyGlyph::Search => "search",
+            EmptyGlyph::Trash => "trash-2",
+            EmptyGlyph::Archive => "archive",
+        };
+        return div().mb_2().child(crate::ui::lucide(name).size(px(36.)).text_color(crate::ui::a(t.muted_foreground, 0.6))).into_any_element();
+    }
     // plays the reveal once when the glyph appears; the id is per picture
     let t = t.clone();
     div().mb_2().with_animation(
@@ -428,6 +611,7 @@ pub fn glyph(kind: EmptyGlyph, t: &Tokens) -> impl IntoElement {
         Animation::new(crate::ui::anim_ms(950)).with_easing(ease_out_quint()),
         move |el, d| el.child(glyph_at(kind, d, 4.8, 0.55, &t)),
     )
+    .into_any_element()
 }
 
 fn glyph_at(kind: EmptyGlyph, reveal: f32, pitch_pt: f32, level: f32, t: &Tokens) -> impl IntoElement {
@@ -511,7 +695,11 @@ const ICON_PITCH_PT: f32 = 3.0;
 /// how bright, lit dots grow and glow, the rest of the grid rests faint. Rendered at device pixels with the dot
 /// rasterizer; lights up once along a diagonal scan when it appears (`key` changes with the page), then a cached
 /// still image, no repaint.
-pub fn icon_matrix(name: &str, key: impl Into<SharedString>, t: &Tokens) -> impl IntoElement {
+pub fn icon_matrix(name: &str, key: impl Into<SharedString>, t: &Tokens) -> AnyElement {
+    if !enabled() {
+        // the plain title icon: the Lucide line icon at title size
+        return crate::ui::lucide(name).size(px(26.)).flex_shrink_0().text_color(t.muted_foreground).into_any_element();
+    }
     let t = t.clone();
     let name = name.to_string();
     let key: SharedString = key.into();
@@ -520,6 +708,7 @@ pub fn icon_matrix(name: &str, key: impl Into<SharedString>, t: &Tokens) -> impl
         Animation::new(crate::ui::anim_ms(650)).with_easing(ease_out_quint()),
         move |el, d| el.child(icon_matrix_at(&name, d, &t)),
     )
+    .into_any_element()
 }
 
 fn icon_matrix_at(name: &str, reveal: f32, t: &Tokens) -> impl IntoElement {
@@ -597,7 +786,12 @@ thread_local! {
 /// a cached image, so a big field is one sprite instead of thousands of quads.
 /// A frame of dots along the edge of the element (a rounded rectangle with corner radius `radius_pt`), the inside
 /// empty: drop areas while dragging. `glow` adds a soft halo to every dot. A few hundred quads at most.
-pub fn dot_frame(color: Hsla, dot_pt: f32, pitch_pt: f32, radius_pt: f32, glow: Option<Hsla>) -> impl IntoElement {
+pub fn dot_frame(color: Hsla, dot_pt: f32, pitch_pt: f32, radius_pt: f32, glow: Option<Hsla>) -> AnyElement {
+    if !enabled() {
+        // plain: a dashed 1px rounded frame, solid under the pointer (the lit variant comes with a glow)
+        let f = div().absolute().inset_0().rounded(px(radius_pt)).border_1();
+        return if glow.is_some() { f.border_color(Hsla { a: color.a * 0.6, ..color }) } else { f.border_dashed().border_color(color) }.into_any_element();
+    }
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
@@ -640,6 +834,7 @@ pub fn dot_frame(color: Hsla, dot_pt: f32, pitch_pt: f32, radius_pt: f32, glow: 
     )
     .absolute()
     .inset_0()
+    .into_any_element()
 }
 
 pub fn dot_field(color: Hsla, dot_pt: f32, pitch_pt: f32, halo: f32) -> impl IntoElement {

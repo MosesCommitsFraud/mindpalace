@@ -85,7 +85,11 @@ fn main() {
             kit.font_family = "Funnel Sans".into();
         }
 
-        appearance::apply_ui_size(state::UiPrefs::load().ui_size, cx);
+        {
+            let prefs = state::UiPrefs::load();
+            appearance::apply_ui_size(prefs.ui_size, cx);
+            dotscope::set_enabled(prefs.dot_style);
+        }
         let opts = WindowOptions {
             window_bounds: Some(WindowBounds::centered(None, {
                 // MINDPALACE_DEBUG_SIZE="1700x950" for layout comparisons

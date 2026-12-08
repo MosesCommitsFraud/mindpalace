@@ -340,8 +340,7 @@ impl MenuEntry {
 /// A menu row's icon: a Lucide name, or "prio:N" for the priority dot meter.
 fn menu_icon(name: &str, t: &crate::theme::Tokens) -> AnyElement {
     match name.strip_prefix("prio:").and_then(|n| n.parse::<usize>().ok()) {
-        Some(4) => div().flex().w_4().flex_shrink_0().justify_center().child(dot_level(3, 3, 13., t.destructive, t)).into_any_element(),
-        Some(p) => div().flex().w_4().flex_shrink_0().justify_center().child(dot_level(p, 3, 13., t.foreground, t)).into_any_element(),
+        Some(p) => div().flex().w_4().flex_shrink_0().justify_center().child(crate::ui::priority_glyph(p as u8, 13., t)).into_any_element(),
         None => lucide(name).size_4().flex_shrink_0().into_any_element(),
     }
 }

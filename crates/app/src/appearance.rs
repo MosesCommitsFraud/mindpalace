@@ -360,11 +360,12 @@ impl Workspace {
         });
 
         let size = self.ui_size();
+        let dots_on = crate::dotscope::enabled();
         let size_label = crate::state::UI_SIZES.iter().find(|(v, _)| *v == size).map(|(_, l)| *l).unwrap_or("Standard");
         let size_opts = crate::state::UI_SIZES.iter().map(|(v, l)| crate::select::SelectOption::new(v.to_string(), *l)).collect();
         vec![
             section(
-                "Größe",
+                "Oberfläche",
                 vec![setting_row(
                     "Schrift und Abstände",
                     None,
@@ -377,6 +378,21 @@ impl Workspace {
                             cx.refresh_windows();
                         }, cx)
                         .into_any_element(),
+                    ),
+                    &t,
+                ),
+                setting_row(
+                    "Punktmatrix-Stil",
+                    None,
+                    None,
+                    Some(
+                        crate::settings_view::switch("dot-style", dots_on, cx)
+                            .on_click(cx.listener(move |ws, _, _, cx| {
+                                ws.update_ui(|u| u.dot_style = !dots_on, cx);
+                                crate::dotscope::set_enabled(!dots_on);
+                                cx.refresh_windows();
+                            }))
+                            .into_any_element(),
                     ),
                     &t,
                 )],
