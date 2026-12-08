@@ -98,7 +98,12 @@ fn run_on(s: &Settings, provider: &str, task: Task, prompt: &str, schema: &Value
 
 /// Runs a structured request on the active provider and falls back to the configured second provider.
 pub fn run_ai(s: &Settings, task: Task, prompt: &str, schema: &Value) -> Result<AiResult, String> {
-    let provider = s.active_provider().to_string();
+    run_ai_on(s, None, task, prompt, schema)
+}
+
+/// Like `run_ai`, on `provider` instead of the active one (chat model picker); falls back the same way.
+pub fn run_ai_on(s: &Settings, provider: Option<&str>, task: Task, prompt: &str, schema: &Value) -> Result<AiResult, String> {
+    let provider = provider.map(str::to_string).unwrap_or_else(|| s.active_provider().to_string());
     let wrap = |p: &str, ok: AiOk, fb: Option<(String, String)>| AiResult { data: ok.data, provider: p.into(), model: ok.model, duration_ms: ok.duration.as_millis(), fallback_from: fb };
     let first = run_on(s, &provider, task, prompt, schema, None);
     match first {

@@ -83,7 +83,7 @@ fn truncate(s: &str, n: usize) -> String {
 }
 
 /// "LK = Lena Krüger, auch „Leni“" – how the AI learns who is behind a code.
-fn person_label(data: &MindpalaceData, code: &str) -> String {
+pub(crate) fn person_label(data: &MindpalaceData, code: &str) -> String {
     let Some(info) = data.assignee_info.get(code) else { return code.to_string() };
     let mut s = code.to_string();
     if !info.name.is_empty() {
