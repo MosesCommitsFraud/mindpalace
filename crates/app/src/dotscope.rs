@@ -499,6 +499,96 @@ fn glyph_at(kind: EmptyGlyph, reveal: f32, pitch_pt: f32, level: f32, t: &Tokens
 }
 
 thread_local! {
+    static ICON_IMGS: RefCell<HashMap<(String, usize, usize, bool), Arc<RenderImage>>> = RefCell::new(HashMap::new());
+}
+
+/// Grid of the title icons: 12×12 LED cells.
+const ICON_N: usize = 12;
+/// Cell pitch of the title icons (points; whole device pixels, at least 4 so the dots stay apart).
+const ICON_PITCH_PT: f32 = 3.0;
+
+/// A Lucide icon as an LED dot matrix in Hex's look (title-sized): the icon's ink decides which cells are lit and
+/// how bright, lit dots grow and glow, the rest of the grid rests faint. Rendered at device pixels with the dot
+/// rasterizer; lights up once along a diagonal scan when it appears (`key` changes with the page), then a cached
+/// still image, no repaint.
+pub fn icon_matrix(name: &str, key: impl Into<SharedString>, t: &Tokens) -> impl IntoElement {
+    let t = t.clone();
+    let name = name.to_string();
+    let key: SharedString = key.into();
+    div().flex_shrink_0().with_animation(
+        SharedString::from(format!("icon-matrix-{key}-{name}")),
+        Animation::new(crate::ui::anim_ms(650)).with_easing(ease_out_quint()),
+        move |el, d| el.child(icon_matrix_at(&name, d, &t)),
+    )
+}
+
+fn icon_matrix_at(name: &str, reveal: f32, t: &Tokens) -> impl IntoElement {
+    let n = ICON_N;
+    let look = page_look(t);
+    let floor = if t.dark { 0.11 } else { 0.09 };
+    let name = name.to_string();
+    let cov = crate::assets::icon_coverage(&name, n);
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, cx| {
+            let Some(cov) = cov.clone() else { return };
+            let s = window.scale_factor();
+            let w = (f32::from(bounds.size.width) * s).round().max(1.0) as usize;
+            let h = (f32::from(bounds.size.height) * s).round().max(1.0) as usize;
+            let pitch = (ICON_PITCH_PT * s).round().max(4.0) as usize;
+            let p = pitch as f32;
+            let x0 = ((w as f32 - (n as f32 - 1.0) * p) / 2.0).floor() + 0.5;
+            let y0 = ((h as f32 - (n as f32 - 1.0) * p) / 2.0).floor() + 0.5;
+            // power from ink coverage: strokes light fully, edges a little less; freshness gives lit dots their growth
+            let dots_at = |front: Option<f32>| -> Vec<[f32; 2]> {
+                (0..n * n)
+                    .map(|k| {
+                        let c = cov[k];
+                        if c < 0.18 {
+                            return [0.0, 0.0];
+                        }
+                        let mut power = 0.42 + 0.4 * (c * 1.6).min(1.0);
+                        let mut fresh = 0.6;
+                        if let Some(front) = front {
+                            let (i, j) = (k % n, k / n);
+                            let at = (i + j) as f32 / (2 * n) as f32;
+                            let lit = ((front - at) / 0.18).clamp(0.0, 1.0);
+                            let head = (-((front - at - 0.05) / 0.06).powi(2)).exp();
+                            power = (power * lit + 0.4 * head * lit).min(1.0);
+                            fresh = 0.75 + 0.25 * head;
+                        }
+                        [power, fresh]
+                    })
+                    .collect()
+            };
+            if reveal < 1.0 && !cx.reduce_motion() {
+                let dots = dots_at(Some(reveal * 1.3));
+                let mut buf = vec![0u8; w * h * 4];
+                raster::strip(Frame { w, h, out: &mut buf }, n, n, pitch, x0, y0, &dots, &[], floor, &look);
+                if let Some(img) = bgra_image(w, h, buf) {
+                    paint(window, bounds.origin, w, h, img);
+                }
+                return;
+            }
+            let img = ICON_IMGS.with(|m| {
+                m.borrow_mut()
+                    .entry((name.clone(), w, h, look.dark))
+                    .or_insert_with(|| {
+                        let mut buf = vec![0u8; w * h * 4];
+                        raster::strip(Frame { w, h, out: &mut buf }, n, n, pitch, x0, y0, &dots_at(None), &[], floor, &look);
+                        bgra_image(w, h, buf).expect("buffer matches its size")
+                    })
+                    .clone()
+            });
+            paint(window, bounds.origin, w, h, img);
+        },
+    )
+    .flex_shrink_0()
+    .w(px(n as f32 * ICON_PITCH_PT + ICON_PITCH_PT))
+    .h(px(n as f32 * ICON_PITCH_PT + ICON_PITCH_PT))
+}
+
+thread_local! {
     static DOT_FIELDS: RefCell<HashMap<(usize, usize, [u32; 4], u32, u32, u32), Arc<RenderImage>>> = RefCell::new(HashMap::new());
 }
 

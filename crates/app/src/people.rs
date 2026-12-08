@@ -74,7 +74,7 @@ impl Workspace {
                     .min_h_9()
                     .items_center()
                     .gap_2p5()
-                    .child(page_title(title_icon(dot_icon("users-round"), &t), "Bearbeiter", None, &t))
+                    .child(page_title(crate::dotscope::icon_matrix("users-round", "people", &t), "Bearbeiter", None, &t))
                     .child(
                         div()
                             .ml_auto()

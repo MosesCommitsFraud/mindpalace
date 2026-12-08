@@ -46,7 +46,7 @@ fn row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div> {
             .shadow(vec![BoxShadow { color: edge, offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true }])
             .text_color(t.sidebar_foreground)
     } else {
-        r.text_color(t.sidebar_muted_foreground).hover(move |s| s.bg(hover))
+        r.text_color(a(t.sidebar_foreground, 0.86)).hover(move |s| s.bg(hover))
     }
 }
 
@@ -143,19 +143,19 @@ impl Workspace {
                     div()
                         .id("home")
                         .flex()
-                        .h(px(24.))
+                        .h(px(28.))
                         .items_center()
-                        .gap(px(7.))
+                        .gap(px(9.))
                         .ml(px(-4.))
                         .px(px(4.))
                         .rounded_control()
                         .cursor_pointer()
                         .hover(|s| s.opacity(0.8))
                         .on_click(cx.listener(|this, _, _, cx| this.select(Selection::All, cx)))
-                        .child(img(logo).size(px(16.)).flex_shrink_0())
+                        .child(img(logo).size(px(20.)).flex_shrink_0())
                         // Hex's wordmark: small, heavy, tracked capitals; the last letter's tracking is not added, so the
                         // unit ends at the "E"
-                        .child(tracked("MINDPALACE", px(1.6)).h(px(16.)).items_center().t_px(13., 16.).font_weight(FontWeight(650.)).text_color(t.foreground)),
+                        .child(tracked("MINDPALACE", px(2.)).h(px(20.)).items_center().t_px(15.5, 20.).font_weight(FontWeight(650.)).text_color(t.foreground)),
                 ),
             )
             // Search, new note, undo/redo.
@@ -171,10 +171,17 @@ impl Workspace {
                         row("search", false, cx)
                             .gap_2()
                             .cursor_text()
-                            .text_color(t.sidebar_muted_foreground)
                             .on_click(cx.listener(|this, _, window, cx| this.focus_search(window, cx)))
                             .child(row_icon("search", cx))
-                            .child(div().flex_1().min_w_0().child(gpui_kit::component::input::Input::new(&self.search_input).appearance(false).px_0().t_sm()))
+                            // the label in the same ink as every other item (the field's own placeholder would be greyer)
+                            .child(
+                                div()
+                                    .relative()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(gpui_kit::component::input::Input::new(&self.search_input).appearance(false).px_0().t_sm())
+                                    .when(self.search.is_empty(), |d| d.child(div().absolute().left_0().top_0().bottom_0().flex().items_center().t_sm().child("Suchen"))),
+                            )
                             .when(self.search.is_empty(), |d| d.child(div().flex().gap_0p5().child(kbd("Strg", &t)).child(kbd("K", &t))))
                             .when(!self.search.is_empty(), |d| {
                                 d.child(
@@ -320,27 +327,11 @@ impl Workspace {
         r = crate::dnd::drag_topic(r, &topic.id, &topic.name);
         r = self.drop_target(r, Some(topic.id.clone()), true, cx);
         if !selected {
-            r = if depth == 0 { r.text_color(a(t.sidebar_foreground, 0.86)) } else { r.text_color(t.sidebar_muted_foreground) };
+            r = r.text_color(a(t.sidebar_foreground, 0.86));
         }
-        r = if depth == 0 {
-            let (border, bg, _) = tile_tint(hue, &t);
-            r.child(
-                div()
-                    .mx(px(-2.))
-                    .flex()
-                    .size_5()
-                    .flex_shrink_0()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(5.))
-                    .border_1()
-                    .border_color(a(border, 0.8))
-                    .bg(if selected { a(bg, 0.6) } else { bg })
-                    .child(lucide(&icon).size_3()),
-            )
-        } else {
-            r.child(lucide(&icon).size_4().flex_shrink_0())
-        };
+        // only the icon, no tile around it (user, 2026-12-08)
+        let _ = hue;
+        r = r.child(lucide(&icon).size_4().flex_shrink_0());
         r = r
             .child(div().min_w_0().flex_1().truncate().child(topic.name.clone()))
             .when(agg.urgent > 0, |r| r.child(priority_icon(4, 12., cx)))
@@ -410,8 +401,8 @@ impl Workspace {
         let toggle_key = key.clone();
         let r = row(SharedString::from(format!("task-{}", e.id)), false, cx)
             .h_7()
-            .t_px(13., 18.)
-            .text_color(t.sidebar_muted_foreground)
+            .t_sm()
+            .text_color(a(t.sidebar_foreground, 0.86))
             .pl(pad(depth))
             .child(checkbox_anim(false, e.priority == 4, 0.875, &format!("done:{}", e.id), cx))
             .when(e.priority > 0, |r| r.child(priority_icon(e.priority, 12., cx)))
@@ -435,10 +426,10 @@ impl Workspace {
             for s in &e.subtasks {
                 subs.push(
                     row(SharedString::from(format!("sub-{}", s.id)), false, cx)
-                        .h_6()
+                        .h_7()
                         .cursor_default()
-                        .t_xs()
-                        .text_color(a(t.sidebar_muted_foreground, 0.8))
+                        .t_sm()
+                        .text_color(a(t.sidebar_foreground, 0.86))
                         .pl(pad(depth + 1))
                         .child(checkbox_anim(s.done, false, 0.75, &format!("sub:{}", s.id), cx))
                         .child(div().min_w_0().flex_1().truncate().when(s.done, |d| d.line_through()).child(s.text.clone()))

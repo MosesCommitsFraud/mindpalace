@@ -167,7 +167,7 @@ impl Workspace {
         let chats = settings.data_dir().map(|d| storage::load_chats(&d)).unwrap_or_default();
         let chat_composer = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).placeholder("Frag deinen Gedankenpalast … @ für Bearbeiter oder Thema"));
         let chat_ui = crate::chat::ChatUi::new(&chat_composer, window, cx);
-        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder("Suchen"));
+        let search_input = cx.new(|cx| InputState::new(window, cx));
         let search_sub = cx.subscribe_in(&search_input, window, |this, input, ev: &InputEvent, _window, cx| {
             if let InputEvent::Change = ev {
                 let q = input.read(cx).value().to_string();

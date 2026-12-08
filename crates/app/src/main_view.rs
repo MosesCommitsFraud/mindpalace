@@ -207,7 +207,10 @@ impl Workspace {
             .items_center()
             .gap_2p5()
             .child(page_title(
-                title_icon(dot_icon(&icon).text_color(icon_color), &t),
+                {
+                    let _ = icon_color;
+                    crate::dotscope::icon_matrix(&icon, format!("{:?}-{searching}", self.selection), &t)
+                },
                 &title,
                 meta,
                 &t,

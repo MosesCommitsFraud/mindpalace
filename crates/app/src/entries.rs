@@ -160,28 +160,20 @@ impl Workspace {
         let segment = |id: &'static str, label: &'static str, f: Filter, cx: &mut Context<Self>| {
             let tk = cx.tokens().clone();
             let on = self.filter == f;
-            // plain text tabs (Linear / Hex): the active one in full colour with a lit dot, no boxes
+            // plain text tabs (Linear): the active one in full ink with an underline that grows in, the others muted
             let fg = tk.foreground;
             div()
                 .id(id)
+                .relative()
                 .flex()
-                .h_6()
+                .h_7()
                 .items_center()
                 .justify_center()
-                .px_1p5()
+                .px_2()
                 .cursor_pointer()
                 .t_sm()
-                .map(|d| if on { d.text_color(fg) } else { d.text_color(tk.faint).hover(move |s| s.text_color(fg)) })
-                .gap_1p5()
-                // the active tab carries a lit Hex dot
-                .when(on, |d| {
-                    let dot = lit_dot(true, 4., &tk);
-                    d.child(dot.with_animation(
-                        SharedString::from(format!("seg-dot-{id}")),
-                        Animation::new(crate::ui::anim_ms(260)).with_easing(ease_out_quint()),
-                        |el, d| el.opacity(d).size(px(1. + 3. * d)),
-                    ))
-                })
+                .map(|d| if on { d.text_color(fg).font_weight(FontWeight::MEDIUM) } else { d.text_color(tk.muted_foreground).hover(move |s| s.text_color(fg)) })
+                .when(on, |d| d.child(tab_underline(SharedString::from(format!("tab-line-{id}")), &tk)))
                 .map(|d| {
                     if seg_labels {
                         d.child(label)
@@ -199,11 +191,6 @@ impl Workspace {
                     this.filter = f;
                     cx.notify();
                 }))
-                .with_animation(
-                    SharedString::from(format!("seg-{id}-{on}")),
-                    Animation::new(crate::ui::anim_ms(220)).with_easing(ease_out_quint()),
-                    move |el, d| if on { el.opacity(0.55 + 0.45 * d) } else { el },
-                )
         };
         let chip = |id: SharedString, code: Option<&str>, label: &str, n: Option<usize>, cx: &mut Context<Self>| {
             let tk = cx.tokens().clone();

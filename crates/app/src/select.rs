@@ -158,14 +158,12 @@ pub fn segmented(
 ) -> Div {
     let t = cx.tokens().clone();
     let on_pick = Rc::new(on_pick);
+    // text tabs like the entry filter (Linear): active in full ink with a growing underline, the rest muted
     div()
         .flex()
         .flex_shrink_0()
         .items_center()
-        .gap(px(2.))
-        .p(px(2.))
-        .rounded(px(8.))
-        .bg(if t.dark { a(t.foreground, 0.06) } else { hsla(0., 0., 0.93, 1.) })
+        .gap_1()
         .children(options.iter().enumerate().map(|(i, (value, label))| {
             let on = *value == current;
             let f = on_pick.clone();
@@ -173,23 +171,15 @@ pub fn segmented(
             let hover = t.foreground;
             div()
                 .id((id, i))
+                .relative()
                 .flex()
-                .h(px(26.))
+                .h(px(28.))
                 .items_center()
-                .gap_1p5()
-                .px_2p5()
-                .rounded(px(6.))
+                .px_2()
                 .cursor_pointer()
                 .t_sm()
-                .map(|d| {
-                    if on {
-                        d.bg(if t.dark { a(t.foreground, 0.1) } else { t.card })
-                            .text_color(t.foreground)
-                            .shadow(plate_shadow(&t))
-                    } else {
-                        d.text_color(t.muted_foreground).hover(move |s| s.text_color(hover))
-                    }
-                })
+                .map(|d| if on { d.text_color(t.foreground).font_weight(FontWeight::MEDIUM) } else { d.text_color(t.muted_foreground).hover(move |s| s.text_color(hover)) })
+                .when(on, |d| d.child(tab_underline(SharedString::from(format!("seg-line-{id}-{i}")), &t)))
                 .child(label.to_string())
                 .on_click(cx.listener(move |ws, _, window, cx| {
                     f(ws, &v, window, cx);

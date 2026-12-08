@@ -527,15 +527,16 @@ pub fn modal_border(t: &Tokens) -> Hsla {
 
 /// A page title (Linear / Hex): a small inline icon, the title in the heading size and, beneath, one mono meta line
 /// with counts. No icon tile, no card.
-/// A Lucide icon drawn as a dot matrix, for large places only (page titles): at small sizes the dots get too fine,
-/// there `lucide` stays the line icon.
-pub fn dot_icon(name: &str) -> Icon {
-    Icon::empty().path(SharedString::from(format!("dot-icons/{name}.svg")))
-}
-
-/// A Lucide icon as a page title's leading mark, in the title's ink.
-pub fn title_icon(icon: Icon, t: &Tokens) -> AnyElement {
-    div().flex().flex_shrink_0().size(px(20.)).items_center().justify_center().mt(px(1.)).child(icon.size(px(19.)).text_color(t.foreground)).into_any_element()
+/// The active tab's mark (Linear): a 1.5px underline in the ink that grows out from the centre when the tab becomes
+/// active. Place it inside a `relative` tab; `key` must change with the active tab.
+pub fn tab_underline(key: impl Into<ElementId>, t: &Tokens) -> impl IntoElement {
+    div().absolute().left_0().right_0().bottom_0().flex().justify_center().child(
+        div().h(px(1.5)).rounded_full().bg(t.foreground).with_animation(
+            key,
+            Animation::new(anim_ms(240)).with_easing(ease_out_quint()),
+            |el, d| el.w(relative(0.3 + 0.7 * d)).opacity(d),
+        ),
+    )
 }
 
 pub fn page_title(lead: impl IntoElement, title: &str, meta: Option<String>, t: &Tokens) -> Div {
@@ -547,17 +548,15 @@ pub fn page_title(lead: impl IntoElement, title: &str, meta: Option<String>, t: 
         .child(
             div()
                 .flex()
-                .h(px(28.))
+                .min_h(px(28.))
                 .min_w_0()
                 .items_center()
-                .gap_2()
                 .text_color(t.foreground)
-                // the icon in the title's own ink, nudged onto the x-height centre of the 22px title
-                .gap_2p5()
+                .gap_3()
                 .child(div().flex().flex_shrink_0().items_center().child(lead))
                 .child(div().min_w_0().overflow_hidden().text_size(px(22.)).line_height(px(28.)).semibold().child(tracked(title, px(-0.45)))),
         )
-        .when_some(meta, |d, m| d.child(div().pl(px(42.)).mono().t_px(11.5, 15.).text_color(t.faint).child(m.to_uppercase())))
+        .when_some(meta, |d, m| d.child(div().pl(px(48.)).mono().t_px(11.5, 15.).text_color(t.faint).child(m.to_uppercase())))
 }
 
 /// A Hex plate: the raised surface for cards, the composer and popovers. Hairline border, 10px radius, a lit
