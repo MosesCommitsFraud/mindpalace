@@ -73,8 +73,7 @@ fn progress_count(key: String, done: usize, total: usize, line_w: Rems, t: &Toke
         .t_px(12., 16.)
         .text_color(if complete { tone } else { a(t.foreground, 0.7) })
         .child(if complete {
-            // complete: one lit Hex dot
-            lit_dot(true, 6., t).into_any_element()
+            lucide("check").size_3p5().flex_shrink_0().into_any_element()
         } else {
             div().w(line_w).flex_shrink_0().child(crate::dotscope::strip(key, if total > 0 { done as f32 / total as f32 } else { 0. }, 1, 3.2, t)).into_any_element()
         })
@@ -144,7 +143,6 @@ impl Workspace {
     }
 
     fn toolbar(&self, base: &[&Entry], cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let t = cx.tokens().clone();
         let any_open = !self.ui.group_open.is_empty() || !self.expanded.is_empty();
         let show_assignees = !self.data.assignees.is_empty() && base.iter().any(|e| e.is_task());
         let open_count = |code: Option<&str>| {
@@ -244,7 +242,6 @@ impl Workspace {
                     .min_w_0()
                     .items_center()
                     .gap_1p5()
-                    .child(div().flex_shrink_0().mr_1().child(caps("Einträge", &t)))
                     .child(
                         button("toggle-all", BtnVariant::GhostMuted, BtnSize::Xs, cx)
                             .child(lucide(if any_open { "chevrons-down-up" } else { "chevrons-up-down" }).size_3p5())
@@ -319,7 +316,6 @@ impl Workspace {
                         .min_w_0()
                         .items_center()
                         .gap_1()
-                        .child(div().mr_1p5().child(caps("Bearbeiter", &t)))
                         .children(chips),
                 )
             })
@@ -335,11 +331,11 @@ impl Workspace {
         let searching = !self.search.trim().is_empty();
         if base.is_empty() {
             let (title, hint) = if searching {
-                ("Keine Treffer", "Versuch es mit anderen Wörtern.")
+                ("Keine Treffer", "")
             } else if matches!(self.selection, Selection::Archive(_)) {
-                ("Archiv ist leer", "Schreib eine Notiz. Die KI formuliert sie aus und sortiert sie ein.")
+                ("Archiv ist leer", "")
             } else {
-                ("Noch nichts erfasst", "Schreib eine Notiz. Die KI formuliert sie aus und sortiert sie ein.")
+                ("Noch nichts erfasst", "")
             };
             return div()
                 .child(
@@ -350,7 +346,7 @@ impl Workspace {
                         .py_12()
                         .child(crate::dotscope::glyph(if searching { crate::dotscope::EmptyGlyph::Search } else if matches!(self.selection, Selection::Archive(_)) { crate::dotscope::EmptyGlyph::Archive } else { crate::dotscope::EmptyGlyph::Note }, &t))
                         .child(div().t_sm().medium().child(title))
-                        .child(div().t_xs().text_color(t.muted_foreground).child(hint)),
+                        .when(!hint.is_empty(), |d| d.child(div().t_xs().text_color(t.muted_foreground).child(hint))),
                 )
                 .into_any_element();
         }
@@ -410,11 +406,11 @@ impl Workspace {
             }
         } else {
             let (head, sub) = if filter_active {
-                ("Nichts passt zum Filter", "Filter zurücksetzen, um alle Einträge zu sehen.")
+                ("Nichts passt zum Filter", "")
             } else if !done.is_empty() {
-                ("Alles erledigt", "Hier ist nichts mehr offen.")
+                ("Alles erledigt", "")
             } else {
-                ("Noch nichts erfasst", "Schreib eine Notiz. Die KI formuliert sie aus und sortiert sie ein.")
+                ("Noch nichts erfasst", "")
             };
             col = col.child(
                 group(&t)
@@ -423,7 +419,7 @@ impl Workspace {
                     .px_6()
                     .py_10()
                     .child(div().t_sm().medium().child(head))
-                    .child(div().t_xs().text_color(t.muted_foreground).child(sub)),
+                    .when(!sub.is_empty(), |d| d.child(div().t_xs().text_color(t.muted_foreground).child(sub))),
             );
         }
         if self.filter != Filter::Done {
@@ -598,21 +594,9 @@ impl Workspace {
                 }
                 body = body.child(row);
             }
+            // an empty folder shows nothing more: its heading already says "leer"
             body = if focus_sub.is_empty() {
-                body.child(
-                    div()
-                        .flex()
-                        .h_11()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(10.))
-                        .border_1()
-                        .border_dashed()
-                        .border_color(t.border)
-                        .t_xs()
-                        .text_color(t.faint)
-                        .child("Leer. Einträge hierher ziehen."),
-                )
+                body
             } else {
                 body.child(group(&t).child(self.entry_section(&focus_sub, Some(&focus_id), cx)))
             };

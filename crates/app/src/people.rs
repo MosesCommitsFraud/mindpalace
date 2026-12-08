@@ -250,7 +250,6 @@ impl Workspace {
                 .py_12()
                 .child(crate::dotscope::glyph(crate::dotscope::EmptyGlyph::Trash, &t))
                 .child(div().t_sm().medium().child("Der Papierkorb ist leer"))
-                .child(div().t_xs().text_color(t.muted_foreground).child(format!("Gelöschtes bleibt hier {TRASH_DAYS} Tage.")))
                 .into_any_element();
         }
         let now = time::now_ms();
@@ -315,7 +314,6 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_2p5()
-            .child(div().px_1().t_xs().text_color(t.muted_foreground).child(format!("Elemente werden nach {TRASH_DAYS} Tagen automatisch endgültig gelöscht.")))
             .child(card(&t).children(rows))
             .into_any_element()
     }

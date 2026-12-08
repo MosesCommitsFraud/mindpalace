@@ -197,7 +197,6 @@ impl Workspace {
             .pr_2()
             .t_sm()
             .shadow(modal_shadow(&t))
-            .child(lit_dot(true, 5., &t))
             .child(div().min_w_0().flex_1().truncate().text_color(t.foreground).child(toast.text.clone()))
             .when(kind == ToastKind::Undo, |d| {
                 d.child(

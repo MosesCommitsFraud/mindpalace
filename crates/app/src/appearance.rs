@@ -367,7 +367,7 @@ impl Workspace {
                 "Größe",
                 vec![setting_row(
                     "Schrift und Abstände",
-                    Some("Skaliert Text, Zeilen und Abstände in der ganzen App: kompakt für mehr Übersicht, größer für bessere Lesbarkeit.".into()),
+                    None,
                     None,
                     Some(
                         crate::select::select("ui-size", select_trigger("ui-size-t", None, size_label.into(), rems(12.), cx), rems(12.), size_opts, &size.to_string(), |ws, v, cx| {

@@ -96,7 +96,7 @@ pub fn section_with(title: &str, description: Option<&str>, action: Option<AnyEl
                 .gap_x_4()
                 .gap_y_0p5()
                 .px_1()
-                .child(div().flex().flex_1().min_w(rems(8.)).min_h_6().items_center().gap_2().child(lit_dot(true, 4., t)).child(caps(title, t)).child(div().flex_1().h_px().bg(a(t.border, 0.8))))
+                .child(div().flex().flex_1().min_w(rems(8.)).min_h_6().items_center().gap_2().child(caps(title, t)).child(div().flex_1().h_px().bg(a(t.border, 0.8))))
                 .when_some(action, |d, a| d.child(div().flex().min_h_6().items_center().justify_end().child(a)))
                 .when_some(description, |d, s| d.child(div().w_full().t_xs().text_color(a(t.muted_foreground, 0.85)).child(s.to_string()))),
         )
@@ -253,7 +253,7 @@ impl Workspace {
         };
         let mut out = vec![section_with(
             "Diktieren",
-            Some("Taste halten, sprechen, loslassen – der Text erscheint an der Cursorposition im Eingabefeld."),
+            None,
             None,
             vec![
                 setting_row(
@@ -326,12 +326,12 @@ impl Workspace {
                 section(
                     "Server",
                     vec![
-                        setting_row("Adresse", Some("Basis-URL der API, meist mit /v1 am Ende. Mindpalace sendet an …/audio/transcriptions.".into()), None, Some(field(&d.server_url, &t)), &t),
-                        setting_row("Modell", Some("Name, unter dem der Server das Modell anbietet.".into()), None, Some(field(&d.server_model, &t)), &t),
-                        setting_row("API-Schlüssel", Some("Nur nötig, wenn der Server einen verlangt.".into()), None, Some(field(&d.server_key, &t)), &t),
+                        setting_row("Adresse", Some("Basis-URL, meist mit /v1.".into()), None, Some(field(&d.server_url, &t)), &t),
+                        setting_row("Modell", None, None, Some(field(&d.server_model, &t)), &t),
+                        setting_row("API-Schlüssel", None, None, Some(field(&d.server_key, &t)), &t),
                         setting_row(
                             "Verbindung testen",
-                            Some("Schickt eine kurze, stille Testaufnahme.".into()),
+                            None,
                             status,
                             Some(
                                 button("test-server", BtnVariant::Outline, BtnSize::Default, cx)
@@ -448,7 +448,7 @@ impl Workspace {
             let status = test_status(cx);
             rows.push(setting_row(
                 "Testen",
-                Some("Lädt das gewählte Modell in den Speicher und transkribiert eine kurze, stille Testaufnahme.".into()),
+                None,
                 status,
                 Some(
                     button("test-dictation", BtnVariant::Outline, BtnSize::Default, cx)
@@ -463,7 +463,7 @@ impl Workspace {
             out.push(
                 section_with(
                     "Modelle",
-                    Some("Dieselben Modelle wie in Hex. Sie werden einmal von Hugging Face geladen, geprüft und laufen danach komplett offline auf diesem PC."),
+                    Some("Laufen offline auf diesem PC."),
                     Some(
                         button("models-folder", BtnVariant::GhostMuted, BtnSize::IconSm, cx)
                             .child(lucide("folder-open").size_4())
@@ -485,7 +485,7 @@ impl Workspace {
             let mut rows = vec![
                 setting_row(
                     "Taste zum Sprechen",
-                    Some("Halten zum Sprechen, loslassen zum Einfügen. Kurz tippen startet, nochmal tippen beendet. Esc verwirft.".into()),
+                    Some("Halten zum Sprechen, loslassen zum Einfügen.".into()),
                     None,
                     Some(
                         select(
@@ -506,7 +506,7 @@ impl Workspace {
                 ),
                 setting_row(
                     "Nach dem Diktieren automatisch ausformulieren",
-                    Some("Startet „Ausformulieren“ direkt, sobald der Text da ist. In der Schnellerfassung wird dann sofort gespeichert.".into()),
+                    None,
                     None,
                     Some({
                         let on = s.dictation_auto_formulate();
@@ -519,7 +519,7 @@ impl Workspace {
                 let label = s.global_hotkey().replace("Shift", "Umschalt").replace("Control", "Strg").replace("Ctrl", "Strg");
                 rows.push(setting_row(
                     "Schnellerfassung",
-                    Some("Öffnet überall ein kleines Eingabefenster. Taste gedrückt halten, um direkt zu diktieren.".into()),
+                    None,
                     None,
                     Some(
                         div()
@@ -655,7 +655,6 @@ impl Workspace {
                                             .when(self.narrow, |d| d.justify_center().px_0())
                                             .child(lucide(icon).size_4().flex_shrink_0())
                                             .when(!self.narrow, |d| d.child(div().flex_1().truncate().child(*label)))
-                                            .when(active && !self.narrow, |d| d.child(lit_dot(true, 4., &t)))
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.settings_tab = target;
                                                 this.settings_search.scroll.set_offset(point(px(0.), px(0.)));
@@ -704,7 +703,7 @@ impl Workspace {
                                 let mut page = self.settings_page(tab, cx);
                                 self.settings_search.end_page();
                                 let icon = NAV.iter().find(|n| n.0 == tab).map(|n| n.2).unwrap_or("settings-2");
-                                page.insert(0, div().pr(px(80.)).child(page_title(lucide(icon), label, self.settings_status_line(tab, cx), &t)).into_any_element());
+                                page.insert(0, div().pr(px(80.)).child(page_title(lucide(icon), label, None, &t)).into_any_element());
                                 div()
                                     .id("settings-scroll")
                                     .flex_1()
@@ -742,6 +741,7 @@ impl Workspace {
     }
 
     /// One mono line under a settings page's title with what is set right now (Hex's status readout).
+    #[allow(dead_code)] // the mono status line under settings titles was dropped (user: no needless subheadings)
     fn settings_status_line(&self, tab: SettingsTab, cx: &App) -> Option<String> {
         let s = &self.settings;
         let provider = |id: &str| mindpalace_core::run_ai::provider_label(s, id);
@@ -794,7 +794,7 @@ impl Workspace {
                 let mut ki = vec![
                     setting_row(
                         "Anbieter",
-                        Some("Formuliert Notizen aus, schlägt Schritte vor und fasst Themen zusammen.".into()),
+                        None,
                         None,
                         Some({
                             let opts = ["claude", "codex", "local"]
@@ -904,7 +904,7 @@ impl Workspace {
                     let label = opts.iter().find(|o| o.value == current).map(|o| o.label.clone()).unwrap_or_else(|| current.clone());
                     ki.push(setting_row(
                         "Ausweichmodell",
-                        Some(format!("Welches Modell von {} beim Ausweichen antwortet.", label_of(f))),
+                        None,
                         None,
                         Some(
                             select("set-fallback-model", select_trigger("set-fallback-model-t", None, label, rems(16.), cx), rems(16.), opts, &current, |ws, v, cx| {
@@ -924,7 +924,7 @@ impl Workspace {
                         vec![
                             setting_row(
                                 "Datenordner",
-                                Some("Hier liegen deine Einträge, eine lesbare Markdown-Datei pro Thema und tägliche Sicherungen.".into()),
+                                None,
                                 Some(div().mono().child(dir).into_any_element()),
                                 Some(
                                     div()
@@ -942,7 +942,7 @@ impl Workspace {
                             ),
                             setting_row(
                                 "Markdown-Kopie",
-                                Some("Schreibt bei jeder Änderung eine .md-Datei pro Hauptthema in den Datenordner.".into()),
+                                None,
                                 None,
                                 Some(switch("md-mirror", mirror, cx).on_click(cx.listener(move |ws, _, _, cx| ws.set_setting("/markdownMirror", json!(!mirror), cx))).into_any_element()),
                                 &t,
@@ -978,7 +978,7 @@ impl Workspace {
                         },
                         setting_row(
                             "Update-Kanal",
-                            Some("Beta enthält Vorabversionen.".into()),
+                            None,
                             None,
                             Some(
                                 select(
@@ -1043,7 +1043,7 @@ impl Workspace {
                         vec![
                             setting_row(
                                 "Benachrichtigungen",
-                                Some("Windows-Benachrichtigung zur Erinnerungszeit, mit „Erledigt“ und „Später“. Funktioniert, solange Mindpalace läuft – verpasste Erinnerungen kommen beim nächsten Start oder nach dem Aufwachen.".into()),
+                                None,
                                 None,
                                 Some({
                                     let on = s.notifications_enabled();
@@ -1053,7 +1053,7 @@ impl Workspace {
                             ),
                             setting_row(
                                 "Standard-Erinnerung",
-                                Some("Neue Aufgaben mit Fälligkeitsdatum bekommen automatisch eine Erinnerung. Pro Eintrag änderbar.".into()),
+                                None,
                                 None,
                                 Some({
                                     let mut times: Vec<String> = ["07:00", "08:00", "09:00", "10:00", "12:00", "14:00", "17:00"].map(String::from).to_vec();
@@ -1076,7 +1076,7 @@ impl Workspace {
                             ),
                             setting_row(
                                 "Test-Benachrichtigung",
-                                Some("Zeigt eine Beispiel-Benachrichtigung. Erscheint nichts, prüfe „Benachrichtigungen“ und „Nicht stören“ in den Windows-Einstellungen.".into()),
+                                None,
                                 None,
                                 Some(button("notif-test", BtnVariant::Outline, BtnSize::Default, cx).h_7().child("Testen").on_click(cx.listener(|ws, _, _, cx| ws.test_notification(cx))).into_any_element()),
                                 &t,
@@ -1090,7 +1090,7 @@ impl Workspace {
                         vec![
                             setting_row(
                                 "Im Erinnerungsmenü",
-                                Some("Auswahl im Menü „Erinnerung …“ eines Eintrags, die früheste zuerst. Bereits vergangene Zeiten (z. B. „Heute 18:00“ am Abend) werden ausgeblendet.".into()),
+                                None,
                                 Some(div().child(format!("Menü jetzt: {}, Benutzerdefiniert …", menu.join(", "))).into_any_element()),
                                 None,
                                 &t,

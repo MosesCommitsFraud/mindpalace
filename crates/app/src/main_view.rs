@@ -496,8 +496,7 @@ impl Workspace {
                     .w_full()
                     .items_center()
                     .gap_2()
-                    .child(caps(if complete { "Alles erledigt" } else { "Fortschritt" }, t))
-                    .when(complete, |d| d.child(lit_dot(true, 5., t)))
+                    .when(complete, |d| d.child(caps("Alles erledigt", t)))
                     .child(
                         div()
                             .ml_auto()
