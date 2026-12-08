@@ -79,3 +79,51 @@ pub fn format_date(ms: i64) -> String {
     let Some(t) = Local.timestamp_millis_opt(ms).single() else { return String::new() };
     format!("{}. {} {}", t.day(), MONTHS[t.month0() as usize], t.year())
 }
+
+const WD_SHORT: [&str; 7] = ["Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa.", "So."];
+const MON_SHORT: [&str; 12] = ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."];
+const MON_LONG: [&str; 12] = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+
+/// DatePicker.tsx label: "Mo., 7. Dez." (with the year when it is not this year), optionally ", 09:00".
+pub fn picker_label(date: chrono::NaiveDate, time: Option<&str>) -> String {
+    use chrono::Datelike;
+    let this_year = chrono::Local::now().year();
+    let mut s = format!("{}, {}. {}", WD_SHORT[date.weekday().num_days_from_monday() as usize], date.day(), MON_SHORT[date.month0() as usize]);
+    if date.year() != this_year {
+        s += &format!(" {}", date.year());
+    }
+    if let Some(t) = time {
+        s += &format!(", {t}");
+    }
+    s
+}
+
+pub fn weekday_short(date: chrono::NaiveDate) -> &'static str {
+    use chrono::Datelike;
+    WD_SHORT[date.weekday().num_days_from_monday() as usize]
+}
+
+/// "Dezember 2026".
+pub fn month_label(year: i32, month0: u32) -> String {
+    format!("{} {year}", MON_LONG[month0.min(11) as usize])
+}
+
+/// 6×7 days starting on the Monday on/before the 1st of the month (DatePicker.tsx monthGrid).
+pub fn month_grid(year: i32, month0: u32) -> Vec<chrono::NaiveDate> {
+    use chrono::Datelike;
+    let first = chrono::NaiveDate::from_ymd_opt(year, month0 + 1, 1).unwrap_or_default();
+    let start = first - chrono::Duration::days(first.weekday().num_days_from_monday() as i64);
+    (0..42).map(|i| start + chrono::Duration::days(i)).collect()
+}
+
+/// "YYYY-MM-DDTHH:MM" (local) for a timestamp, and back.
+pub fn to_local_input(ms: i64) -> String {
+    use chrono::{Local, TimeZone};
+    Local.timestamp_millis_opt(ms).single().map(|t| t.format("%Y-%m-%dT%H:%M").to_string()).unwrap_or_default()
+}
+
+pub fn from_local_input(v: &str) -> Option<i64> {
+    use chrono::{Local, NaiveDateTime, TimeZone};
+    let dt = NaiveDateTime::parse_from_str(v, "%Y-%m-%dT%H:%M").ok()?;
+    Local.from_local_datetime(&dt).single().map(|t| t.timestamp_millis())
+}

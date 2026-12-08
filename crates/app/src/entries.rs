@@ -714,7 +714,8 @@ impl Workspace {
         if is_task && !e.done {
             items.push(MenuEntry::item("corner-down-right", "Unteraufgabe", |_, _| {}));
         }
-        items.push(MenuEntry::item("pencil", "Bearbeiten", |_, _| {}));
+        let eid = e.id.clone();
+        items.push(MenuEntry::item_win("pencil", "Bearbeiten", move |ws, w, cx| ws.start_edit(&eid, w, cx)));
         items.push(MenuEntry::item("arrow-right-left", "Thema ändern …", |_, _| {}));
         items.push(MenuEntry::item("link-2", "Verknüpfen …", |_, _| {}));
         items.push(MenuEntry::Separator);
@@ -732,6 +733,9 @@ impl Workspace {
     }
 
     fn entry_row(&self, e: &Entry, group_topic: Option<&str>, cx: &mut Context<Self>) -> Stateful<Div> {
+        if self.edit.as_ref().is_some_and(|ed| ed.id == e.id) {
+            return div().id(SharedString::from(format!("edit-{}", e.id))).child(self.render_editor(cx));
+        }
         let t = cx.tokens().clone();
         // @container/entry breakpoints: md 28rem, lg 32rem, xl 36rem, 2xl 42rem
         let w = self.row_width.get() / crate::REM;
@@ -778,7 +782,11 @@ impl Workspace {
             );
         }
         if md {
-            actions = actions.child(act(format!("edit-{}", e.id), "pencil", cx));
+            let eid = e.id.clone();
+            actions = actions.child(act(format!("edit-{}", e.id), "pencil", cx).on_click(cx.listener(move |ws, _, w, cx| {
+                cx.stop_propagation();
+                ws.start_edit(&eid, w, cx);
+            })));
         }
         actions = actions.child(self.entry_menu(e, act(format!("more-{}", e.id), "ellipsis", cx), cx));
         div()

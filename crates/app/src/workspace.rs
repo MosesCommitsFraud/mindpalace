@@ -88,6 +88,10 @@ pub struct Workspace {
     pub inline: Option<crate::topics::Inline>,
     pub inline_error: Option<String>,
     pub inline_input: Entity<InputState>,
+    /// The entry being edited in place.
+    pub edit: Option<crate::editor::EditDraft>,
+    /// Month shown by each open date picker (year, month0).
+    pub picker_cursor: std::collections::HashMap<String, (i32, u32)>,
     _subs: Vec<Subscription>,
 }
 
@@ -184,6 +188,8 @@ impl Workspace {
             inline: None,
             inline_error: None,
             inline_input,
+            edit: None,
+            picker_cursor: Default::default(),
             _subs: vec![sub, search_sub, inline_sub],
         };
         // Capture.tsx autoFocus: the composer has the keyboard at startup
@@ -590,6 +596,10 @@ impl Render for Workspace {
                     this.go_forward(window, cx);
                 } else if !in_text && !m.control && !m.alt && k.key == "n" {
                     this.open_new_note(window, cx);
+                } else if k.key == "escape" && this.edit.is_some() {
+                    this.cancel_edit(window, cx);
+                } else if m.control && k.key == "enter" && this.edit.is_some() {
+                    this.save_edit(window, cx);
                 } else if k.key == "escape" && this.inline.is_some() {
                     this.cancel_inline(cx);
                 } else if k.key == "escape" && !this.search.is_empty() {

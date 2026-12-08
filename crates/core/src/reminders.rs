@@ -155,3 +155,44 @@ mod recurrence_tests {
         assert_eq!(next_occurrence(Some("2026-11-01"), "weekly", Some(2), "2026-12-08"), "2026-12-13");
     }
 }
+
+/// reminders.ts recurrenceToString: "weekly:2", "daily", "" for none.
+pub fn recurrence_to_string(r: Option<&crate::model::Recurrence>) -> String {
+    match r {
+        None => String::new(),
+        Some(r) => match r.interval {
+            Some(n) if n > 1 => format!("{}:{n}", r.kind),
+            _ => r.kind.clone(),
+        },
+    }
+}
+
+/// reminders.ts recurrenceLabel.
+pub fn recurrence_label(r: Option<&crate::model::Recurrence>) -> String {
+    let Some(r) = r else { return "Nicht wiederholen".into() };
+    let n = r.interval.unwrap_or(1);
+    match r.kind.as_str() {
+        "daily" if n > 1 => format!("Alle {n} Tage"),
+        "daily" => "Täglich".into(),
+        "weekdays" => "Werktags (Mo–Fr)".into(),
+        "weekly" if n > 1 => format!("Alle {n} Wochen"),
+        "weekly" => "Wöchentlich".into(),
+        "monthly" if n > 1 => format!("Alle {n} Monate"),
+        "monthly" => "Monatlich".into(),
+        k => k.to_string(),
+    }
+}
+
+/// EntryRow.tsx recurrenceOptions: (value, label); keeps an unusual current value selectable.
+pub fn recurrence_options(current: &str) -> Vec<(String, String)> {
+    let mut all: Vec<String> = ["", "daily", "weekdays", "weekly", "weekly:2", "monthly", "monthly:3"].iter().map(|s| s.to_string()).collect();
+    if !current.is_empty() && !all.iter().any(|v| v == current) {
+        all.push(current.to_string());
+    }
+    all.into_iter()
+        .map(|v| {
+            let label = if v.is_empty() { "Nicht wiederholen".to_string() } else { recurrence_label(crate::capture::parse_recurrence(&v).as_ref()) };
+            (v, label)
+        })
+        .collect()
+}

@@ -4,6 +4,8 @@ mod actions;
 mod appearance;
 mod assets;
 mod chat;
+mod datepicker;
+mod editor;
 mod entries;
 mod history;
 mod main_view;
