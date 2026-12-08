@@ -216,11 +216,11 @@ impl Workspace {
             div()
                 .id(("pal", i))
                 .flex()
-                .min_h_9()
+                .min_h(px(34.))
                 .items_center()
                 .gap_2p5()
                 .px_2p5()
-                .rounded_md()
+                .rounded_control()
                 .cursor_pointer()
                 .t_sm()
                 .when(i == sel, |d| d.bg(hover))
@@ -239,9 +239,9 @@ impl Workspace {
             .w(rems(36.))
             .max_w(relative(0.9))
             .overflow_hidden()
-            .rounded_xl()
+            .rounded(px(12.))
             .border_1()
-            .border_color(if t.dark { a(gpui_kit::white(), 0.1) } else { t.border })
+            .border_color(if t.dark { a(gpui_kit::white(), 0.09) } else { t.border })
             .bg(t.popover)
             .shadow(vec![BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.6 } else { 0.18 }), offset: point(px(0.), px(24.)), blur_radius: px(64.), spread_radius: px(-12.), inset: false }])
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -263,7 +263,22 @@ impl Workspace {
             .map(|d| match p {
                 Palette::IconPick(tid) => d.child(self.icon_grid(tid, &q, cx)),
                 _ => d.child(list),
-            });
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .px_3()
+                    .py_2()
+                    .border_t_1()
+                    .border_color(t.border)
+                    .t_xs()
+                    .text_color(t.muted_foreground)
+                    .child(div().flex().items_center().gap_1().child(kbd("↑", &t)).child(kbd("↓", &t)).child("auswählen"))
+                    .child(div().flex().items_center().gap_1().child(kbd("Enter", &t)).child(if matches!(p, Palette::AddSubtask(_)) { "hinzufügen" } else { "öffnen" }))
+                    .child(div().ml_auto().flex().items_center().gap_1().child(kbd("Esc", &t)).child("schließen")),
+            );
         Some(
             div()
                 .id("palette-dim")

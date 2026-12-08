@@ -14,7 +14,7 @@ fn main() {
         ("dark", [0.047, 0.047, 0.051], Look { dark: true, base: [0.62, 0.62, 0.65], core: [0.957, 0.957, 0.961], plate: [0.0; 4], rim: [0.0; 4], shadow: [0.0; 4] }, 0.12, 0.12),
         ("light", [0.988, 0.988, 0.988], Look { dark: false, base: [0.33, 0.33, 0.36], core: [0.094, 0.094, 0.106], plate: [0.0; 4], rim: [0.0; 4], shadow: [0.0; 4] }, 0.09, 0.02),
     ];
-    let effects = [("twinkle", Fx::Twinkle), ("breathe", Fx::Breathe), ("flicker", Fx::Flicker), ("comet", Fx::Comet), ("wave", Fx::Wave)];
+    let effects = [("braid", Fx::Braid), ("moire", Fx::Moire), ("ripple", Fx::Ripple), ("twinkle", Fx::Twinkle), ("breathe", Fx::Breathe), ("flicker", Fx::Flicker), ("comet", Fx::Comet), ("wave", Fx::Wave)];
     // 8 frames 0.25 s apart; the comet's from inside its run
     for (name, fx) in effects {
         let start = if fx == Fx::Comet { 7.0 } else { 3.0 };

@@ -20,6 +20,8 @@ pub fn row_inset() -> Pixels {
 fn row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div> {
     let t = cx.tokens();
     let hover = t.sidebar_row_hover;
+    let id: ElementId = id.into();
+    let bar_key = ElementId::from((id.clone(), "sel"));
     let r = div()
         .id(id)
         .group("row")
@@ -38,8 +40,8 @@ fn row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div> {
         .border_1()
         .border_color(transparent_black());
     if selected {
-        // Linear-style selection: a flat tint, no ring or shadow
-        r.bg(t.sidebar_row_active).text_color(t.sidebar_foreground).medium()
+        // Linear-style selection: a flat tint plus a thin lit bar at the edge (Hex glow, fades in once)
+        r.bg(t.sidebar_row_active).text_color(t.sidebar_foreground).medium().child(selection_bar(bar_key, t))
     } else {
         r.hover(move |s| s.bg(hover))
     }
