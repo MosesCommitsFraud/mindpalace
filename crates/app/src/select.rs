@@ -65,11 +65,12 @@ pub fn dropdown_surface(t: &crate::theme::Tokens) -> Div {
         .p_1()
         .rounded(px(10.))
         .border_1()
-        .border_color(if t.dark { a(gpui_kit::white(), 0.09) } else { t.border })
+        .border_color(modal_border(&t))
         .bg(t.popover)
         .text_color(t.foreground)
         .shadow(vec![
-            BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.5 } else { 0.1 }), offset: point(px(0.), px(12.)), blur_radius: px(32.), spread_radius: px(-8.), inset: false },
+            BoxShadow { color: t.plate_edge, offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true },
+            BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.6 } else { 0.1 }), offset: point(px(0.), px(12.)), blur_radius: px(32.), spread_radius: px(-8.), inset: false },
             BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.3 } else { 0.04 }), offset: point(px(0.), px(2.)), blur_radius: px(4.), spread_radius: px(0.), inset: false },
         ])
 }
@@ -299,7 +300,7 @@ pub fn menu_keyed(id: impl Into<ElementId>, key: Option<String>, trigger: impl I
             |el, d| el.opacity(d),
         ).children(entries.iter().enumerate().map(|(i, e)| match e {
             MenuEntry::Separator => div().mx_1().my_1().h_px().bg(t.border).into_any_element(),
-            MenuEntry::Label(l) => div().px_2().pt_2().pb_1().t_xs().medium().text_color(t.muted_foreground).child(l.clone()).into_any_element(),
+            MenuEntry::Label(l) => div().px_2().pt_2().pb_1().child(caps(l, &t)).into_any_element(),
             MenuEntry::Item { icon, label, detail, destructive, checked, action } => {
                 let fg = if *destructive { t.destructive_foreground } else { t.foreground };
                 let icon_fg = if *destructive { t.destructive_foreground } else { a(t.muted_foreground, 0.8) };
@@ -320,7 +321,7 @@ pub fn menu_keyed(id: impl Into<ElementId>, key: Option<String>, trigger: impl I
                     .hover(move |s| s.bg(hover))
                     .when_some(*icon, |d, i| d.child(lucide(i).size_4().flex_shrink_0().text_color(icon_fg)))
                     .child(div().min_w_0().flex_1().child(label.clone()))
-                    .when_some(detail.clone(), |d, x| d.child(div().ml_auto().pl_3().t_xs().text_color(t.muted_foreground).child(x)))
+                    .when_some(detail.clone(), |d, x| d.child(div().ml_auto().pl_3().mono().t_px(11., 14.).text_color(t.faint).child(x)))
                     .when(*checked, |d| d.child(lucide("check").size_3p5().ml_auto().flex_shrink_0()))
                     .on_click(cx.listener(move |state, _, window, cx| {
                         state.dismiss(window, cx);

@@ -54,7 +54,7 @@ impl Workspace {
 
     pub fn render_onboarding(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.tokens().clone();
-        let group = || div().flex().flex_col().rounded_xl().border_1().border_color(a(t.border, 0.7)).bg(over(a(t.card, 0.5), t.background));
+        let group = || div().flex().flex_col().rounded(px(10.)).border_1().border_color(t.border).bg(t.card).shadow(plate_shadow(&t));
         let rows = ["claude", "codex"].map(|id| {
             let st = self.provider_status.iter().find(|s| s.id == id);
             let label = if id == "claude" { "Claude Code" } else { "Codex" };
@@ -76,8 +76,9 @@ impl Workspace {
                 .border_t_1()
                 .border_color(a(t.border, 0.5))
                 .child(provider_icon_for(id, &self.settings).size_4())
-                .child(div().min_w_0().flex_1().child(div().t_sm().medium().child(label)).child(div().t_xs().text_color(t.muted_foreground).child(status)))
-                .when(ready, |d| d.child(lucide("circle-check").size_4().text_color(t.muted_foreground)))
+                .child(div().min_w_0().flex_1().child(div().t_sm().medium().child(label)).child(div().mono().t_px(11., 14.).text_color(t.faint).child(status)))
+                // ready: a lit Hex dot, otherwise a dim cell
+                .child(lit_dot(ready, 6., &t))
                 .when(st.is_some_and(|s| !s.installed) || self.cli_install.get(id).is_some_and(|p| p.busy()), |d| d.children(self.cli_install_control(id, cx)))
                 .when(can_login, |d| {
                     d.child(
@@ -114,12 +115,12 @@ impl Workspace {
                             .flex()
                             .flex_col()
                             .gap_3()
-                            .child(img(self.logo.clone()).size_8())
-                            .child(div().text_size(rems(1.5)).line_height(rems(2.)).semibold().child("Willkommen bei Mindpalace"))
+                            .child(div().flex().items_center().gap_3().child(img(self.logo.clone()).size_6()).child(tracked("MINDPALACE", px(2.)).t_px(12.5, 16.).font_weight(FontWeight(640.))))
+                            .child(div().text_size(rems(1.5)).line_height(rems(2.)).semibold().child("Willkommen."))
                             .child(div().t_sm().text_color(t.muted_foreground).child("Gedanken und Aufgaben schnell erfassen. Die KI formuliert sie aus und sortiert sie in deine Themen. Alles bleibt lokal auf deinem Rechner.")),
                     )
                     .child(
-                        div().flex().flex_col().gap_2p5().child(div().px_1().t_base().semibold().child("1. Speicherort")).child(
+                        div().flex().flex_col().gap_2p5().child(div().flex().items_center().gap_2().px_1().child(div().mono().t_px(11., 14.).text_color(t.faint).child("01")).child(caps("Speicherort", &t))).child(
                             group().child(
                                 div()
                                     .flex()
@@ -139,7 +140,7 @@ impl Workspace {
                                                     .child("Ordner wählen …")
                                                     .on_click(cx.listener(|ws, _, _, cx| ws.pick_data_dir(cx))),
                                             )
-                                            .when_some(dir.clone(), |d, p| d.child(div().min_w_0().truncate().t_xs().text_color(t.muted_foreground).child(p.display().to_string()))),
+                                            .when_some(dir.clone(), |d, p| d.child(div().min_w_0().truncate().mono().t_px(11., 14.).text_color(t.muted_foreground).child(p.display().to_string()))),
                                     ),
                             ),
                         ),
@@ -149,7 +150,7 @@ impl Workspace {
                             .flex()
                             .flex_col()
                             .gap_2p5()
-                            .child(div().px_1().t_base().semibold().child("2. KI verbinden"))
+                            .child(div().flex().items_center().gap_2().px_1().child(div().mono().t_px(11., 14.).text_color(t.faint).child("02")).child(caps("KI verbinden", &t)))
                             .child(
                                 group()
                                     .child(div().px_4().py_3().t_xs().text_color(t.muted_foreground).child("Mindpalace nutzt Claude Code oder Codex mit deinem Claude- bzw. ChatGPT-Abo, oder ein lokales Modell (in den Einstellungen unter Anbieter)."))

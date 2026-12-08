@@ -62,7 +62,7 @@ pub fn date_picker(
     let (cy, cm) = ws.picker_cursor.get(&key).copied().unwrap_or((shown.year(), shown.month0()));
 
     // trigger
-    let hover = over(a(t.accent, 0.5), t.background);
+    let hover = if t.dark { a(t.foreground, 0.07) } else { t.accent };
     let clear = on_change.clone();
     let trigger = div()
         .id(SharedString::from(format!("{id}-t")))
@@ -75,11 +75,10 @@ pub fn date_picker(
         .items_center()
         .gap_2()
         .px(rems(0.625))
-        .rounded_lg()
+        .rounded_control()
         .border_1()
-        .border_color(t.input)
-        .bg(if t.dark { a(t.input, 0.32) } else { t.background })
-        .shadow_xs5()
+        .border_color(t.border)
+        .bg(if t.dark { a(t.foreground, 0.035) } else { t.card })
         .t_sm()
         .hover(move |s| s.bg(hover))
         .child(lucide("calendar").size_3p5().flex_shrink_0().text_color(t.muted_foreground))
@@ -202,7 +201,7 @@ pub fn date_picker(
                 .grid()
                 .grid_cols(7)
                 .gap_y_0p5()
-                .children(WEEKDAYS.iter().map(|w| div().flex().justify_center().pb_1().text_size(px(11.)).medium().text_color(t.muted_foreground).child(*w)))
+                .children(WEEKDAYS.iter().map(|w| div().flex().justify_center().pb_1().mono().text_size(px(10.5)).text_color(t.faint).child(w.to_uppercase())))
                 .children(time::month_grid(cy, cm).into_iter().enumerate().map(|(i, d)| {
                     let in_month = d.month0() == cm;
                     let sel = date == Some(d);
@@ -216,12 +215,14 @@ pub fn date_picker(
                         .size_8()
                         .items_center()
                         .justify_center()
-                        .rounded_md()
+                        .rounded_control()
                         .cursor_pointer()
-                        .t_sm()
+                        .mono()
+                        .t_px(12., 16.)
                         .when(!in_month, |d| d.text_color(a(t.muted_foreground, 0.5)))
                         .when(in_month && !sel, |d| d.hover(move |s| s.bg(hover)))
-                        .when(is_today && !sel, |d| d.semibold().border_1().border_color(a(t.foreground, 0.35)))
+                        // today: a lit dot under the number (Hex)
+                        .when(is_today && !sel, |d| d.relative().text_color(t.foreground).child(div().absolute().bottom(px(3.)).left_0().right_0().flex().justify_center().child(lit_dot(true, 3., &t))))
                         .when(sel, |d| d.bg(t.primary).text_color(t.primary_foreground).medium())
                         .child(d.day().to_string())
                         .on_click(cx.listener(move |state, _, window, cx| {
@@ -243,7 +244,7 @@ pub fn date_picker(
                         .items_center()
                         .gap_2()
                         .px_1()
-                        .child(div().t_xs().text_color(t.muted_foreground).child("Uhrzeit"))
+                        .child(caps("Uhrzeit", &t))
                         .child(
                             div().id("times").flex_1().h(rems(6.5)).overflow_y_scroll().rounded_md().border_1().border_color(t.border).children(times.into_iter().enumerate().map(|(i, tm)| {
                                 let sel = tm == cur;

@@ -232,7 +232,7 @@ impl Workspace {
                     .pl_4()
                     .pr_2()
                     .window_control_area(WindowControlArea::Drag)
-                    .child(div().min_w_0().flex_1().truncate().t_sm().semibold().child("Fragen"))
+                    .child(div().min_w_0().flex_1().child(caps("Fragen", &t)))
                     .child(
                         button("new-chat", BtnVariant::GhostMuted, BtnSize::IconSm, cx)
                             .child(lucide("square-pen").size_4())
@@ -255,6 +255,8 @@ impl Workspace {
                         .items_center()
                         .gap_2()
                         .rounded_control()
+                        .border_1()
+                        .border_color(a(t.border, 0.7))
                         .bg(t.sidebar_control_surface)
                         .px_2()
                         .t_sm()
@@ -282,7 +284,7 @@ impl Workspace {
                             .flex_col()
                             .gap_0p5()
                             .pb_2()
-                            .child(div().px_2().pt_2().pb_1().t_xs().medium().text_color(t.sidebar_muted_foreground).child(label))
+                            .child(div().px_2().pt_2().pb_1().child(caps(label, &t)))
                             .children(items.into_iter().map(|c| {
                                 let active = self.current_chat.as_deref() == Some(c.id.as_str());
                                 let last = c.messages.iter().rev().find(|m| m.role == "assistant" && m.error != Some(true));
@@ -302,8 +304,8 @@ impl Workspace {
                                     .py(px(6.375 - 1.))
                                     .border_1()
                                     .border_color(transparent_black())
-                                    // Linear-style selection like the main sidebar: a flat tint
-                                    .map(|d| if active { d.bg(t.sidebar_row_active) } else { d.hover(move |s| s.bg(hover)) })
+                                    // selection like the main sidebar: a small plate with a lit top edge
+                                    .map(|d| if active { d.bg(t.sidebar_row_active).border_color(t.border).shadow(plate_shadow(&t)) } else { d.hover(move |s| s.bg(hover)) })
                                     .child(
                                         div()
                                             .flex()
@@ -319,7 +321,7 @@ impl Workspace {
                                                     .map(|d| if active { d.medium().text_color(t.sidebar_foreground) } else { d.text_color(a(t.sidebar_foreground, 0.9)) })
                                                     .child(c.title.clone()),
                                             )
-                                            .child(div().flex_shrink_0().text_size(rems(0.6875)).text_color(t.sidebar_muted_foreground).child(relative_time(c.updated_at))),
+                                            .child(div().flex_shrink_0().mono().text_size(px(10.5)).text_color(t.faint).child(relative_time(c.updated_at))),
                                     )
                                     .child(
                                         div()
@@ -327,10 +329,12 @@ impl Workspace {
                                             .min_w_0()
                                             .items_center()
                                             .gap_1p5()
-                                            .t_xs()
-                                            .text_color(t.sidebar_muted_foreground)
+                                            .mono()
+                                            .t_px(11., 14.)
+                                            .text_color(t.faint)
                                             .child(provider_icon_for(&provider, &self.settings).size_3())
                                             .child(div().min_w_0().truncate().child(model))
+                                            .when(busy, |d| d.child(crate::ui::dot_loader(SharedString::from(format!("cl-busy-{}", c.id)), 2.5, &t)))
                                             .child(div().ml_auto().flex_shrink_0().child(if busy { "arbeitet …".to_string() } else { format!("{questions} {}", if questions == 1 { "Frage" } else { "Fragen" }) })),
                                     )
                                     .on_click(cx.listener(move |this, _, _, cx| this.open_chat(id.clone(), cx)))
@@ -399,7 +403,8 @@ impl Workspace {
             .justify_center()
             .px_5()
             .pb_10()
-            .child(div().w_full().text_center().text_size(rems(1.875)).line_height(rems(2.25)).text_color(t.foreground).child("Was möchtest du wissen?"))
+            .child(div().mb_5().child(crate::dotscope::glyph(crate::dotscope::EmptyGlyph::Search, &t)))
+            .child(div().w_full().text_center().text_size(px(26.)).line_height(px(32.)).semibold().text_color(t.foreground).child("Was möchtest du wissen?"))
             .child(
                 div()
                     .mt_2()
@@ -417,14 +422,14 @@ impl Workspace {
     fn chat_message(&self, m: &ChatMessage, c: &ChatThread, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.tokens().clone();
         if m.role == "user" {
-            let surface = over(crate::theme::mix_srgb(c_of(t.border), 0.55, c_of(t.accent)).into(), t.background);
+            let surface = if t.dark { over(a(t.foreground, 0.06), t.background) } else { t.card };
             let blocks = self.md_blocks(&chat::parse_blocks(&m.text), &format!("u{}", m.id), cx);
             return div()
                 .flex()
                 .flex_col()
                 .items_end()
                 .gap_1()
-                .child(div().max_w(relative(0.8)).min_w_0().rounded_2xl().bg(surface).p_3().t_sm().flex().flex_col().gap_2().children(blocks))
+                .child(div().max_w(relative(0.8)).min_w_0().rounded(px(12.)).border_1().border_color(t.border).shadow(plate_shadow(&t)).bg(surface).px_3p5().py_2p5().t_sm().flex().flex_col().gap_2().children(blocks))
                 .when_some(m.attachments.clone().filter(|a| !a.is_empty()), |d, ids| {
                     let md = ids.iter().map(|id| format!("[[{id}]]")).collect::<Vec<_>>().join("   ");
                     d.child(div().mr_1().max_w(relative(0.8)).flex().items_center().gap_1p5().t_xs().text_color(t.muted_foreground).child(lucide("paperclip").size_3().flex_shrink_0()).child(self.md_inline(&md, &format!("att{}", m.id), cx)))
@@ -464,7 +469,7 @@ impl Workspace {
         } else {
             let md = extra.iter().map(|id| format!("[[{id}]]")).collect::<Vec<_>>().join(" ");
             let line = self.md_inline(&md, &format!("src{}", m.id), cx);
-            Some(div().mt_2p5().flex().items_start().gap_3().t_xs().child(div().flex_shrink_0().text_color(t.muted_foreground).child("Quellen")).child(div().min_w_0().flex_1().child(line)))
+            Some(div().mt_2p5().flex().items_start().gap_3().t_xs().child(div().flex_shrink_0().pt(px(2.)).child(caps("Quellen", &t))).child(div().min_w_0().flex_1().child(line)))
         };
         let copied = self.chat_ui.copied.as_deref() == Some(m.id.as_str());
         let saved = self.chat_ui.saved.contains(&m.id);
@@ -494,7 +499,7 @@ impl Workspace {
                             .child(if saved { "Gespeichert" } else { "Als Gedanke speichern" })
                             .when(!saved, |b| b.on_click(cx.listener(move |this, _, _, cx| this.save_answer(&cid, &mid, cx)))),
                     )
-                    .child(div().ml_auto().t_xs().child(meta)),
+                    .child(div().ml_auto().mono().t_px(10.5, 14.).text_color(t.faint).child(meta)),
             )
             .into_any_element()
     }
@@ -678,11 +683,6 @@ struct PickerRow {
     is_default: bool,
 }
 
-fn c_of(h: Hsla) -> crate::theme::C {
-    let r = Rgba::from(h);
-    crate::theme::C { r: r.r, g: r.g, b: r.b, a: r.a }
-}
-
 /// WorkingRow: "Arbeitet seit … s" with a slow pulse while the answer is on its way.
 fn working_row(secs: u64, t: &crate::theme::Tokens) -> impl IntoElement {
     let label = if secs < 60 { format!("Arbeitet seit {secs} s") } else { format!("Arbeitet seit {} min {} s", secs / 60, secs % 60) };
@@ -701,14 +701,8 @@ fn working_row(secs: u64, t: &crate::theme::Tokens) -> impl IntoElement {
                 .px_1()
                 .t_sm()
                 .text_color(fg)
-                .child(div().flex().gap_1().children((0..3usize).map(|i| {
-                    div().size(px(5.)).rounded_full().bg(fg).with_animation(("chat-dot", i), Animation::new(std::time::Duration::from_millis(1200)).repeat(), move |d, delta| {
-                        let phase = (delta - i as f32 * 0.18).rem_euclid(1.);
-                        let v = (phase * std::f32::consts::TAU).sin() * 0.5 + 0.5;
-                        d.opacity(0.25 + 0.75 * v)
-                    })
-                })))
-                .child(label),
+                .child(crate::dotscope::working("chat-working", t))
+                .child(div().mono().t_px(11.5, 14.).child(label)),
         )
 }
 

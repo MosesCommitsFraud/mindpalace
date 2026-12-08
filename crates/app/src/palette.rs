@@ -241,9 +241,9 @@ impl Workspace {
             .overflow_hidden()
             .rounded(px(12.))
             .border_1()
-            .border_color(if t.dark { a(gpui_kit::white(), 0.09) } else { t.border })
+            .border_color(modal_border(&t))
             .bg(t.popover)
-            .shadow(vec![BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.6 } else { 0.18 }), offset: point(px(0.), px(24.)), blur_radius: px(64.), spread_radius: px(-12.), inset: false }])
+            .shadow(modal_shadow(&t))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when_some(title, |d, title| {
                 d.child(div().flex().items_center().gap_1p5().px_4().pt_3().t_xs().text_color(t.muted_foreground).child(verb).child("·").child(div().truncate().child(title)))

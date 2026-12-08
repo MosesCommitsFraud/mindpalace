@@ -130,7 +130,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap_1p5()
-                .child(div().t_xs().medium().text_color(t.muted_foreground).child(label))
+                .child(caps(label, &t))
                 .child(div().flex().h_8().items_center().rounded_md().border_1().border_color(t.input).bg(if t.dark { a(t.input, 0.32) } else { t.background }).px_2p5().child(Input::new(input).appearance(false).px_0().t_sm()))
         };
         let card = div()
@@ -141,12 +141,12 @@ impl Workspace {
             .gap_4()
             .w(rems(26.))
             .max_w(relative(0.9))
-            .rounded_xl()
+            .rounded(px(12.))
             .border_1()
-            .border_color(if t.dark { a(gpui_kit::white(), 0.1) } else { t.border })
+            .border_color(modal_border(&t))
             .bg(t.popover)
             .p_5()
-            .shadow(vec![BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.6 } else { 0.18 }), offset: point(px(0.), px(24.)), blur_radius: px(64.), spread_radius: px(-12.), inset: false }])
+            .shadow(modal_shadow(&t))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(div().t_base().semibold().child(match &pe.code {
                 Some(c) => format!("Bearbeiter {c}"),

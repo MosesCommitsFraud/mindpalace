@@ -73,15 +73,15 @@ impl Workspace {
                             .flex_shrink_0()
                             .items_center()
                             .justify_center()
-                            .rounded_lg()
+                            .rounded(px(8.))
                             .border_1()
-                            .border_color(a(t.border, 0.6))
+                            .border_color(t.border)
                             .bg(t.card)
                             .text_color(t.muted_foreground)
-                            .shadow_xs5()
+                            .shadow(plate_shadow(&t))
                             .child(lucide("users-round").size_4()),
                     )
-                    .child(div().min_w_0().truncate().t_xl().semibold().child("Bearbeiter"))
+                    .child(div().min_w_0().overflow_hidden().t_px(20., 28.).semibold().child(tracked("Bearbeiter", px(-0.4))))
                     .child(
                         div()
                             .ml_auto()
@@ -163,7 +163,7 @@ impl Workspace {
                             .items_center()
                             .gap_1p5()
                             .t_sm()
-                            .semibold()
+                            .medium()
                             .child(lucide("chevron-down").size_3p5().flex_shrink_0().text_color(t.muted_foreground).when(!open, |i| i.rotate(radians(-std::f32::consts::FRAC_PI_2))))
                             .map(|d| match code {
                                 Some(c) => d.child(assignee_pill(c, &self.data, &t)),
@@ -179,8 +179,9 @@ impl Workspace {
                     )
                     .child(
                         div()
-                            .t_xs()
-                            .text_color(t.muted_foreground)
+                            .mono()
+                            .t_px(11., 14.)
+                            .text_color(t.faint)
                             .child(format!(
                                 "{}{}",
                                 if tasks.is_empty() { "keine offenen Aufgaben".to_string() } else { format!("{} offen", tasks.len()) },
@@ -281,8 +282,9 @@ impl Workspace {
                         .child(
                             div()
                                 .truncate()
-                                .t_xs()
-                                .text_color(t.muted_foreground)
+                                .mono()
+                                .t_px(11., 14.)
+                                .text_color(t.faint)
                                 .child(format!("{what} aus {where_}, gelöscht {}, noch {left} T.", time::format_date(deleted))),
                         ),
                 )
@@ -320,9 +322,9 @@ pub fn card(t: &crate::theme::Tokens) -> Div {
         .flex()
         .flex_col()
         .overflow_hidden()
-        .rounded_xl()
+        .rounded(px(10.))
         .border_1()
-        .border_color(a(t.border, 0.6))
-        .bg(over(a(t.card, 0.4), t.background))
-        .shadow_xs5()
+        .border_color(t.border)
+        .bg(t.card)
+        .shadow(plate_shadow(&t))
 }

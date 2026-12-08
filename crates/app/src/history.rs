@@ -190,13 +190,14 @@ impl Workspace {
             .gap_2()
             .rounded(px(10.))
             .border_1()
-            .border_color(if t.dark { a(gpui_kit::white(), 0.09) } else { t.border })
+            .border_color(modal_border(&t))
             .bg(t.popover)
             .py_2()
             .pl(rems(0.875))
             .pr_2()
             .t_sm()
-            .shadow(vec![BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.5 } else { 0.08 }), offset: point(px(0.), px(8.)), blur_radius: px(24.), spread_radius: px(-6.), inset: false }])
+            .shadow(modal_shadow(&t))
+            .child(lit_dot(true, 5., &t))
             .child(div().min_w_0().flex_1().truncate().text_color(t.foreground).child(toast.text.clone()))
             .when(kind == ToastKind::Undo, |d| {
                 d.child(

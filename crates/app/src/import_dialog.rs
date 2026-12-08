@@ -86,8 +86,8 @@ impl Workspace {
                 .border_color(a(t.border, 0.5))
                 .child(lucide(icon).size_4().flex_shrink_0().text_color(t.muted_foreground))
                 .child(div().t_sm().child(label))
-                .child(div().min_w_0().flex_1().truncate().text_right().t_xs().text_color(t.muted_foreground).child(detail))
-                .child(div().w_10().flex_shrink_0().text_right().t_sm().medium().child(value.to_string()))
+                .child(div().min_w_0().flex_1().truncate().text_right().mono().t_px(11., 14.).text_color(t.faint).child(detail))
+                .child(div().w_10().flex_shrink_0().text_right().mono().t_sm().child(value.to_string()))
         };
         let note = |text: String| div().flex().gap_2().child(lucide("circle-check").size_3p5().flex_shrink_0().mt(px(1.))).child(div().child(text));
         let mut notes = vec![];
@@ -114,12 +114,12 @@ impl Workspace {
             .gap_4()
             .w(rems(32.))
             .max_w(relative(0.92))
-            .rounded_xl()
+            .rounded(px(12.))
             .border_1()
-            .border_color(if t.dark { a(gpui_kit::white(), 0.1) } else { t.border })
+            .border_color(modal_border(&t))
             .bg(t.popover)
             .p_5()
-            .shadow(vec![BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.6 } else { 0.18 }), offset: point(px(0.), px(24.)), blur_radius: px(64.), spread_radius: px(-12.), inset: false }])
+            .shadow(modal_shadow(&t))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
@@ -138,7 +138,7 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .overflow_hidden()
-                    .rounded_xl()
+                    .rounded(px(10.))
                     .border_1()
                     .border_color(a(t.border, 0.7))
                     .bg(t.card)

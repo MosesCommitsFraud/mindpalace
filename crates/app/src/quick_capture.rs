@@ -218,7 +218,7 @@ impl Render for QuickCapture {
                     .size_full()
                     .overflow_hidden()
                     .border_1()
-                    .border_color(if t.dark { a(gpui_kit::white(), 0.12) } else { t.border })
+                    .border_color(modal_border(&t))
                     .bg(t.popover)
                     .child(div().px_4().pt_3p5().pb_1().child(Textarea::new(&self.input).appearance(false).with_size(gpui_kit::component::Size::Size(px(15.)))))
                     .child(

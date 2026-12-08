@@ -509,11 +509,11 @@ impl Workspace {
                                 .flex()
                                 .flex_col()
                                 .overflow_hidden()
-                                .rounded_xl()
+                                .rounded(px(10.))
                                 .border_1()
-                                .border_color(a(t.border, 0.6))
-                                .bg(over(a(t.card, 0.4), t.background))
-                                .shadow_xs5()
+                                .border_color(t.border)
+                                .bg(t.card)
+                                .shadow(plate_shadow(&t))
                                 .children(cards),
                         )
                         .child(

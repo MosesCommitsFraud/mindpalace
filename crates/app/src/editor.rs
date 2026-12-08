@@ -282,7 +282,7 @@ impl Workspace {
                 None => div().flex().items_center().child(add),
             }
         });
-        let field = |el: AnyElement| div().rounded_lg().border_1().border_color(t.input).bg(if t.dark { a(t.input, 0.32) } else { t.background }).px_3().py_1p5().child(el);
+        let field = |el: AnyElement| div().rounded_control().border_1().border_color(t.border).bg(if t.dark { a(t.foreground, 0.035) } else { t.card }).px_3().py_1p5().child(el);
 
         div()
             .flex()
@@ -296,22 +296,22 @@ impl Workspace {
             .child(field(Textarea::new(&ed.body).appearance(false).into_any_element()))
             .when(!task, |d| d.child(field(Textarea::new(&ed.bullets).appearance(false).into_any_element())))
             .when(task, |d| d.child(div().flex().flex_wrap().items_center().gap_2().child(due_picker).child(prio_sel)))
-            .when(task, |d| d.child(div().flex().min_w_0().items_center().gap_2().child(div().flex_shrink_0().t_xs().text_color(t.muted_foreground).child("Bearbeiter")).child(chips)))
+            .when(task, |d| d.child(div().flex().min_w_0().items_center().gap_2().child(div().flex_shrink_0().child(caps("Bearbeiter", &t))).child(chips)))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(div().flex().items_center().gap_1p5().t_xs().text_color(t.muted_foreground).child(lucide("bell").size_3p5()).child("Erinnerung"))
+                    .child(div().flex().items_center().gap_1p5().text_color(t.faint).child(lucide("bell").size_3()).child(caps("Erinnerung", &t)))
                     .child(remind_picker)
                     .when(task, |d| d.child(rec_sel)),
             )
             .when_some(links, |d, l| d.child(l))
             .when_some(entry, |d, e| {
-                d.child(div().t_xs().text_color(t.muted_foreground).child(format!("Erstellt {}, geändert {}", time::format_date(e.created_at), time::format_date(e.updated_at))))
+                d.child(div().mono().t_px(11., 14.).text_color(t.faint).child(format!("Erstellt {} · geändert {}", time::format_date(e.created_at), time::format_date(e.updated_at))))
                     .when(!e.original.is_empty(), |d| {
-                        d.child(div().rounded_lg().bg(t.muted).px_2p5().py_1p5().t_xs().text_color(t.muted_foreground).child(format!("Ursprüngliche Notiz: {}", e.original)))
+                        d.child(div().rounded_control().border_1().border_color(a(t.border, 0.7)).bg(t.muted).px_2p5().py_1p5().t_xs().text_color(t.muted_foreground).child(format!("Ursprüngliche Notiz: {}", e.original)))
                     })
             })
             .child(

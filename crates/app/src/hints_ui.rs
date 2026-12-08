@@ -41,15 +41,17 @@ fn hint_bar(t: &Tokens, icon: &str, info: bool) -> Div {
         .items_center()
         .gap_x_3()
         .gap_y_2()
-        .rounded_xl()
+        .rounded(px(10.))
         .border_1()
-        .border_color(if info { a(t.foreground, 0.12) } else { a(t.border, 0.6) })
-        .bg(if info { over(a(t.foreground, 0.03), t.background) } else { over(a(t.card, 0.4), t.background) })
-        .shadow_xs5()
+        .border_color(if info { a(t.foreground, 0.16) } else { t.border })
+        .bg(t.card)
+        .shadow(plate_shadow(t))
         .px(rems(0.875))
         .py(rems(0.625))
         .t_sm()
         .text_color(t.foreground)
+        // info hints carry a lit dot (Hex), quiet ones just their icon
+        .when(info, |d| d.child(lit_dot(true, 5., t)))
         .child(lucide(icon).size_4().flex_shrink_0().text_color(if info { t.foreground } else { t.muted_foreground }))
 }
 
@@ -59,10 +61,8 @@ fn actions() -> Div {
 
 /// A small turning loader (Spinner).
 pub fn spinner(id: impl Into<ElementId>, size: Rems, t: &Tokens) -> impl IntoElement {
-    lucide("loader-circle")
-        .size(size)
-        .text_color(t.muted_foreground)
-        .with_animation(id, Animation::new(std::time::Duration::from_millis(900)).repeat(), |i, d| i.rotate(radians(d * std::f32::consts::TAU)))
+    // Hex dots instead of a turning ring
+    crate::ui::dot_loader(id, (size.0 * crate::REM * 0.22).max(2.5), t)
 }
 
 impl Workspace {
@@ -278,11 +278,11 @@ impl Workspace {
         let mut card = div()
             .flex()
             .flex_col()
-            .rounded_xl()
+            .rounded(px(10.))
             .border_1()
-            .border_color(a(t.border, 0.6))
-            .bg(over(a(t.card, 0.4), t.background))
-            .shadow_xs5()
+            .border_color(t.border)
+            .bg(t.card)
+            .shadow(plate_shadow(&t))
             .t_sm()
             .text_color(t.foreground)
             .child(head);
@@ -304,7 +304,7 @@ impl Workspace {
                         .cursor_pointer()
                         .hover(move |s| s.underline().text_color(fg))
                         .child(div().truncate().medium().child(e.title.clone()))
-                        .child(div().flex_shrink_0().t_xs().text_color(t.muted_foreground).child(self.path_of(e)))
+                        .child(div().flex_shrink_0().mono().t_px(11., 14.).text_color(t.faint).child(self.path_of(e)))
                         .on_click(cx.listener(move |ws, _, _, cx| ws.jump_to_entry(&id, cx)))
                 }));
                 let (a_id, b_id) = (p.a.clone(), p.b.clone());
@@ -321,7 +321,7 @@ impl Workspace {
                         .py_2()
                         .when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.5)))
                         .child(titles)
-                        .child(div().t_xs().text_color(t.muted_foreground).child(format!("{} %", (p.score * 100.).round() as i64)))
+                        .child(div().mono().t_px(11., 14.).text_color(t.faint).child(format!("{}%", (p.score * 100.).round() as i64)))
                         .child(
                             button(SharedString::from(format!("merge-{key}")), BtnVariant::Outline, BtnSize::Xs, cx)
                                 .when(busy.is_some(), |b| b.opacity(0.6))

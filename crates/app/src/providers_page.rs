@@ -239,7 +239,7 @@ impl Workspace {
                                     .gap_2()
                                     .t_xs()
                                     .text_color(t.muted_foreground)
-                                    .child(lucide(if bad { "circle-alert" } else { "circle-check" }).size_3p5().text_color(if bad { t.destructive_foreground } else { a(t.muted_foreground, 0.8) }))
+                                    .map(|d| if bad { d.child(lucide("circle-alert").size_3p5().text_color(t.destructive_foreground)) } else { d.child(div().flex().size_3p5().items_center().justify_center().child(lit_dot(enabled, 5., &t))) })
                                     .child(headline),
                             ),
                     )
@@ -281,7 +281,7 @@ impl Workspace {
                         .items_end()
                         .justify_between()
                         .px_1()
-                        .child(div().t_sm().medium().text_color(t.muted_foreground).child("Anbieter"))
+                        .child(caps("Anbieter", &t))
                         .child(
                             button("prov-refresh", BtnVariant::GhostMuted, BtnSize::Xs, cx)
                                 .map(|b| if self.provider_checking { b.child(crate::dotscope::working("prov-check", &t)) } else { b.child(lucide("refresh-cw").size_3p5()) })
@@ -300,7 +300,7 @@ impl Workspace {
         let t = cx.tokens().clone();
         let s = &self.settings;
         let st = self.provider_status.iter().find(|p| p.id == id).cloned();
-        let heading = |text: &str| div().mx_4().mt_4().pt_4().pb_1().border_t_1().border_color(a(t.border, 0.8)).t_xs().medium().text_color(t.muted_foreground).child(text.to_string());
+        let heading = |text: &str| div().mx_4().mt_4().pt_4().pb_1().border_t_1().border_color(a(t.border, 0.8)).child(caps(text, &t));
         let label = if id == "local" {
             let n = s.local_display_name();
             if n.is_empty() { "Lokales Modell".to_string() } else { n }

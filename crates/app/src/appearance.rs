@@ -387,7 +387,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(div().flex().min_h_6().items_end().px_1().t_sm().medium().text_color(t.muted_foreground).child("Farbschema"))
+                .child(div().flex().min_h_6().items_end().px_1().child(caps("Farbschema", &t)))
                 .child(div().grid().grid_cols(cols as u16).gap_3().children(tiles))
                 // designs (themes) are off for now: light / dark / system only
                 .into_any_element(),

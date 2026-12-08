@@ -20,6 +20,7 @@ pub trait Tw: Styled + Sized {
     fn t_lg(self) -> Self {
         self.text_size(rems(1.125)).line_height(rems(1.75))
     }
+    #[allow(dead_code)]
     fn t_xl(self) -> Self {
         self.text_size(rems(1.25)).line_height(rems(1.75))
     }
@@ -65,6 +66,25 @@ pub fn lit_dot(on: bool, size: f32, t: &Tokens) -> Div {
     } else {
         d.bg(a(t.foreground, if t.dark { 0.16 } else { 0.14 }))
     }
+}
+
+/// Hex's small loader: three dots that light up one after another, a phosphor tail fading behind.
+pub fn dot_loader(id: impl Into<ElementId>, size: f32, t: &Tokens) -> impl IntoElement {
+    let fg = t.foreground;
+    let glow = a(t.foreground, if t.dark { 0.6 } else { 0.3 });
+    div().flex().flex_shrink_0().items_center().gap(px(size * 0.7)).children((0..3).map(move |i| {
+        div().size(px(size)).rounded_full().bg(fg).with_animation(
+            ("dl", i as usize),
+            Animation::new(std::time::Duration::from_millis(1050)).repeat(),
+            move |el, d| {
+                // each dot peaks a third of the cycle after the one before
+                let p = (d - i as f32 / 3.).rem_euclid(1.);
+                let l = if p < 0.18 { p / 0.18 } else { (1. - (p - 0.18) / 0.82).powf(2.2) };
+                let l = 0.18 + 0.82 * l;
+                el.opacity(l).shadow(vec![BoxShadow { color: a(glow, l * l), offset: point(px(0.), px(0.)), blur_radius: px(size * 1.8), spread_radius: px(0.), inset: false }])
+            },
+        )
+    })).id(id)
 }
 
 /// Any Lucide icon by its kebab-case name ("folder-open"); size and color via Styled.
@@ -309,38 +329,38 @@ pub fn kbd(text: &str, t: &Tokens) -> Div {
         .child(text.to_string())
 }
 
-/// The lit selection bar of a sidebar row: a 2px foreground line at the leading edge with a soft glow that
-/// fades in like phosphor when the selection moves (keyed by the row, so it plays once per selection).
-pub fn selection_bar(key: impl Into<ElementId>, t: &Tokens) -> impl IntoElement {
-    let glow = a(t.foreground, if t.dark { 0.55 } else { 0.3 });
-    div()
-        .absolute()
-        .left(px(-1.))
-        .top(px(8.))
-        .bottom(px(8.))
-        .w(px(2.))
-        .rounded_full()
-        .bg(t.foreground)
-        .with_animation(key, Animation::new(std::time::Duration::from_millis(420)).with_easing(ease_out_quint()), move |el, d| {
-            // bright flash that settles: the glow is strongest at the start
-            let g = (1. - d) * 0.9 + 0.25;
-            el.opacity(0.35 + 0.65 * d).shadow(vec![BoxShadow { color: a(glow, g), offset: point(px(0.), px(0.)), blur_radius: px(8.), spread_radius: px(0.), inset: false }])
-        })
-}
-
-/// A raised card (settings sections, lists): hairline border, 10px radius, no heavy shadow.
+/// A raised card (settings sections, lists): a plate laid out as a column.
 pub fn surface_card(t: &Tokens) -> Div {
     plate(t).flex().flex_col().overflow_hidden()
+}
+
+/// Shadows of a plate: the lit top edge, plus a whisper of drop shadow in light mode.
+pub fn plate_shadow(t: &Tokens) -> Vec<BoxShadow> {
+    let mut sh = vec![BoxShadow { color: t.plate_edge, offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true }];
+    if !t.dark {
+        sh.push(BoxShadow { color: hsla(0., 0., 0., 0.035), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false });
+    }
+    sh
+}
+
+/// Shadows of a floating plate (dialogs, palette, toasts, popovers): lit edge and a deep soft drop.
+pub fn modal_shadow(t: &Tokens) -> Vec<BoxShadow> {
+    vec![
+        BoxShadow { color: t.plate_edge, offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true },
+        BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.7 } else { 0.16 }), offset: point(px(0.), px(24.)), blur_radius: px(64.), spread_radius: px(-16.), inset: false },
+        BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.4 } else { 0.05 }), offset: point(px(0.), px(2.)), blur_radius: px(6.), spread_radius: px(0.), inset: false },
+    ]
+}
+
+/// The border of a floating plate.
+pub fn modal_border(t: &Tokens) -> Hsla {
+    if t.dark { a(t.foreground, 0.12) } else { t.border }
 }
 
 /// A Hex plate: the raised surface for cards, the composer and popovers. Hairline border, 10px radius, a lit
 /// top edge (inset highlight) and, in light mode, a whisper of shadow.
 pub fn plate(t: &Tokens) -> Div {
-    let mut sh = vec![BoxShadow { color: t.plate_edge, offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true }];
-    if !t.dark {
-        sh.push(BoxShadow { color: hsla(0., 0., 0., 0.035), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false });
-    }
-    div().rounded(px(10.)).border_1().border_color(t.border).bg(t.card).shadow(sh)
+    div().rounded(px(10.)).border_1().border_color(t.border).bg(t.card).shadow(plate_shadow(t))
 }
 
 /// Icon size for a button size (the `[&_svg]:size-*` rules).
@@ -400,15 +420,18 @@ impl Render for TipView {
         div().pt_1().child(
             div()
                 .max_w(rems(20.))
-                .rounded_md()
+                .rounded(px(6.))
                 .border_1()
-                .border_color(t.border)
-                .bg(t.popover)
+                .border_color(a(t.foreground, if t.dark { 0.14 } else { 0.0 }))
+                .bg(if t.dark { hsla(0., 0., 0.09, 1.) } else { t.foreground })
                 .px_2()
-                .py_1()
-                .t_xs()
-                .text_color(t.foreground)
-                .shadow(vec![BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.3 } else { 0.08 }), offset: point(px(0.), px(2.)), blur_radius: px(8.), spread_radius: px(0.), inset: false }])
+                .py(px(3.))
+                .t_px(12., 16.)
+                .text_color(if t.dark { t.foreground } else { t.background })
+                .shadow(vec![
+                    BoxShadow { color: a(t.foreground, if t.dark { 0.08 } else { 0.0 }), offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true },
+                    BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.5 } else { 0.18 }), offset: point(px(0.), px(4.)), blur_radius: px(12.), spread_radius: px(-2.), inset: false },
+                ])
                 .child(self.0.clone()),
         )
     }

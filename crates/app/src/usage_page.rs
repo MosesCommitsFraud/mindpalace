@@ -190,13 +190,13 @@ fn window_card(w: &UsageWindow, key: &str, now: i64, t: &crate::theme::Tokens) -
                 .gap_1()
                 .w(rems(11.))
                 .flex_shrink_0()
-                .child(div().t_sm().medium().text_color(t.muted_foreground).child(w.label.clone()))
+                .child(caps(&w.label, t))
                 .child(
                     div()
                         .flex()
                         .items_end()
                         .gap_2()
-                        .child(div().text_size(rems(1.875)).line_height(rems(2.25)).semibold().child(ul::remaining_figure(w)))
+                        .child(div().mono().text_size(px(28.)).line_height(px(34.)).child(ul::remaining_figure(w)))
                         .child(
                             div()
                                 .flex()
