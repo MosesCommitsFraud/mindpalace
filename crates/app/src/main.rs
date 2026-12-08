@@ -3,6 +3,7 @@
 mod actions;
 mod appearance;
 mod assets;
+mod backup_ui;
 mod chat;
 mod datepicker;
 mod dotscope;

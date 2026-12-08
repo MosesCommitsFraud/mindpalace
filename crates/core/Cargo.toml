@@ -14,3 +14,4 @@ ureq = "2"
 url = "2"
 base64 = "0.22"
 trash = "5"
+zip = { version = "2", default-features = false, features = ["deflate"] }

@@ -482,8 +482,17 @@ impl Workspace {
                         .child(lucide("messages-square").size_4().flex_shrink_0().text_color(t.sidebar_icon))
                         .child(div().truncate().child("Fragen")),
                 )
-                .child(icon_btn("save-state", "folder-check", cx))
-                .child(icon_btn("backup", "archive", cx))
+                .child(icon_btn("save-state", if self.save_error.is_some() { "folder-x" } else { "folder-check" }, cx).on_click(cx.listener(|this, _, _, cx| this.open_data_folder(cx))))
+                .child(crate::select::menu(
+                    "backup-menu",
+                    icon_btn("backup", "archive", cx),
+                    vec![
+                        crate::select::MenuEntry::item("download", "Sicherung exportieren …", |ws, cx| ws.export_backup(cx)),
+                        crate::select::MenuEntry::item("folder-open", "Datenordner öffnen", |ws, cx| ws.open_data_folder(cx)),
+                    ],
+                    rems(14.),
+                    cx,
+                ))
                 .child(icon_btn("settings", "settings", cx).on_click(cx.listener(|this, _, _, cx| {
                     this.settings_open = true;
                     cx.notify();
