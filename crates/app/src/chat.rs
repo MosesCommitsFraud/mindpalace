@@ -499,7 +499,7 @@ impl Workspace {
                                         cx,
                                     )),
                                 )
-                                .child(button("chat-mic", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("mic").size_4()))
+                                .child(self.mic_button(crate::dictation::Owner::Chat, "chat-mic", cx))
                                 .child({
                                     let ready = !empty && !busy;
                                     let (bg, fg) = if ready { (t.primary, t.primary_foreground) } else { (a(t.foreground, 0.12), t.muted_foreground) };

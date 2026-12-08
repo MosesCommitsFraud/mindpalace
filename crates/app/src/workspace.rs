@@ -61,6 +61,8 @@ pub struct Workspace {
     pub chat_composer: Entity<TextareaState>,
     /// "Fragen" state: request in flight, model pick, list search, rename (chat.rs).
     pub chat_ui: crate::chat::ChatUi,
+    /// Dictation: recording state, models, settings fields (dictation.rs).
+    pub dictation: crate::dictation::DictationUi,
     pub settings_open: bool,
     pub settings_tab: crate::settings_view::SettingsTab,
     /// Provider status (claude, codex, local) from the background check; empty while checking.
@@ -218,6 +220,7 @@ impl Workspace {
             palette_input,
             palette_index: 0,
             summarizing: None,
+            dictation: crate::dictation::DictationUi::new(window, cx),
             _subs: vec![sub, search_sub, inline_sub, palette_sub],
         };
         // Capture.tsx autoFocus: the composer has the keyboard at startup
@@ -602,6 +605,7 @@ impl Render for Workspace {
             .font_family("Funnel Sans")
             .t_base()
             .track_focus(&self.focus)
+            .map(|d| crate::dictation::keys(d, cx))
             // like a browser: pressing anywhere takes the keyboard away from a text field (a field that was hit
             // focuses itself again afterwards, in the bubble phase)
             .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
@@ -678,6 +682,7 @@ impl Render for Workspace {
                         ),
                 )
             })
+            .children(self.render_dictation_bubble())
             .children(self.render_palette(cx))
             .children(self.render_toast(cx))
             .when(self.settings_open, |d| {

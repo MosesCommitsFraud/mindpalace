@@ -218,15 +218,75 @@ impl Workspace {
             &t,
         )
         .into_any_element()];
+        let test_status = |cx: &App| -> Option<AnyElement> {
+            let t = cx.tokens();
+            let d = &self.dictation;
+            if d.testing {
+                return Some(div().t_xs().text_color(t.muted_foreground).child("Teste …").into_any_element());
+            }
+            d.test_result.as_ref().map(|r| match r {
+                Ok(m) => div().t_xs().text_color(t.success_foreground).child(m.clone()).into_any_element(),
+                Err(e) => div().t_xs().text_color(t.destructive_foreground).child(e.clone()).into_any_element(),
+            })
+        };
+        if engine == "server" {
+            let field = |input: &Entity<gpui_kit::component::input::InputState>, t: &crate::theme::Tokens| {
+                div()
+                    .w(rems(16.))
+                    .h_8()
+                    .flex()
+                    .items_center()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(t.input)
+                    .bg(if t.dark { a(t.input, 0.32) } else { t.background })
+                    .px_2p5()
+                    .child(gpui_kit::component::input::Input::new(input).appearance(false).px_0().t_sm())
+                    .into_any_element()
+            };
+            let d = &self.dictation;
+            let status = test_status(cx);
+            out.push(
+                section(
+                    "Server",
+                    vec![
+                        setting_row("Adresse", Some("Basis-URL der API, meist mit /v1 am Ende. Mindpalace sendet an …/audio/transcriptions.".into()), None, Some(field(&d.server_url, &t)), &t),
+                        setting_row("Modell", Some("Name, unter dem der Server das Modell anbietet.".into()), None, Some(field(&d.server_model, &t)), &t),
+                        setting_row("API-Schlüssel", Some("Nur nötig, wenn der Server einen verlangt.".into()), None, Some(field(&d.server_key, &t)), &t),
+                        setting_row(
+                            "Verbindung testen",
+                            Some("Schickt eine kurze, stille Testaufnahme.".into()),
+                            status,
+                            Some(
+                                button("test-server", BtnVariant::Outline, BtnSize::Default, cx)
+                                    .h_7()
+                                    .when(d.testing, |b| b.opacity(0.6))
+                                    .child("Verbindung testen")
+                                    .on_click(cx.listener(|ws, _, _, cx| ws.test_dictation(cx)))
+                                    .into_any_element(),
+                            ),
+                            &t,
+                        ),
+                    ],
+                    &t,
+                )
+                .into_any_element(),
+            );
+        }
         if engine == "local" {
-            let matching: Vec<_> = catalog().iter().filter(|m| m.supports(language) || m.id == active).collect();
-            let hidden = catalog().len() - matching.len();
+            use mindpalace_dictation::models::{self as dm, ProgressState};
+            let active = dm::model_or_default(active).id.clone();
+            let show_all = self.dictation.show_all;
+            let matching: Vec<_> = catalog().iter().filter(|m| show_all || m.supports(language) || m.id == active).collect();
+            let hidden = catalog().iter().filter(|m| !(m.supports(language) || m.id == active)).count();
             let mut rows: Vec<AnyElement> = matching
                 .iter()
                 .enumerate()
                 .map(|(i, m)| {
                     let is_active = m.id == active;
-                    let installed = m.installed();
+                    let installed = dm::is_installed(m);
+                    let progress = self.dictation.downloads.get(&m.id).map(|(p, _)| p.clone());
+                    let running = progress.as_ref().is_some_and(|p| matches!(p.state, ProgressState::Downloading | ProgressState::Verifying));
                     let success_bg = over(a(t.success, if t.dark { 0.16 } else { 0.08 }), t.background);
                     let title = div()
                         .flex()
@@ -235,45 +295,110 @@ impl Workspace {
                         .gap_1p5()
                         .child(m.name.clone())
                         .when(is_active, |d| d.child(div().flex().h_5().items_center().rounded_sm().px_1().t_xs().medium().bg(success_bg).text_color(t.success_foreground).child("Aktiv")));
-                    let desc = format!("{}{}", m.note.as_deref().map(|n| format!("{n} ")).unwrap_or_default(), m.facts());
-                    let control = if installed {
+                    let mut desc = format!("{}{}", m.note.as_deref().map(|n| format!("{n} ")).unwrap_or_default(), m.facts());
+                    let status: Option<AnyElement> = progress.as_ref().and_then(|p| match p.state {
+                        ProgressState::Error => Some(div().t_xs().text_color(t.destructive_foreground).child(p.message.clone().unwrap_or_default()).into_any_element()),
+                        ProgressState::Downloading | ProgressState::Verifying => p.message.clone().map(|msg| div().t_xs().text_color(t.muted_foreground).child(msg).into_any_element()),
+                        _ => None,
+                    });
+                    let id = m.id.clone();
+                    let control = if running {
+                        let p = progress.clone().expect("running");
+                        let frac = if p.total > 0 { p.received as f32 / p.total as f32 } else { 0. };
+                        let label = if p.state == ProgressState::Verifying { "Prüfe …".to_string() } else { format!("{} %", (frac * 100.).floor()) };
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(div().w(rems(8.)).child(crate::dotscope::meter(format!("dl-{}", m.id), frac, None, &t)))
+                            .child(div().w(rems(3.)).t_xs().text_color(t.muted_foreground).child(label))
+                            .child(
+                                button(("cancel-model", i), BtnVariant::GhostMuted, BtnSize::IconSm, cx)
+                                    .child(lucide("x").size_4())
+                                    .on_click(cx.listener(move |ws, _, _, cx| ws.cancel_download(&id, cx))),
+                            )
+                            .into_any_element()
+                    } else if installed {
+                        let (use_id, del_id) = (m.id.clone(), m.id.clone());
                         div()
                             .flex()
                             .gap_2()
-                            .when(!is_active, |d| d.child(button(("use-model", i), BtnVariant::Outline, BtnSize::Default, cx).h_7().child("Verwenden")))
-                            .child(button(("del-model", i), BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("trash").size_4()))
+                            .when(!is_active, |d| {
+                                d.child(
+                                    button(("use-model", i), BtnVariant::Outline, BtnSize::Default, cx)
+                                        .h_7()
+                                        .child("Verwenden")
+                                        .on_click(cx.listener(move |ws, _, _, cx| ws.set_setting("/dictation/localModel", json!(use_id), cx))),
+                                )
+                            })
+                            .child(
+                                button(("del-model", i), BtnVariant::GhostMuted, BtnSize::IconSm, cx)
+                                    .child(lucide("trash").size_4())
+                                    .on_click(cx.listener(move |ws, _, _, cx| ws.delete_model(&del_id, cx))),
+                            )
                             .into_any_element()
                     } else {
-                        button(("load-model", i), BtnVariant::Outline, BtnSize::Default, cx).h_7().child(lucide("download").size_4()).child("Laden").into_any_element()
+                        let partial = dm::partial_bytes(m) > 0;
+                        if partial {
+                            desc = format!("{desc}, teilweise geladen");
+                        }
+                        button(("load-model", i), BtnVariant::Outline, BtnSize::Default, cx)
+                            .h_7()
+                            .child(lucide("download").size_4())
+                            .child(if partial { "Fortsetzen" } else { "Laden" })
+                            .on_click(cx.listener(move |ws, _, _, cx| ws.download_model(&id, cx)))
+                            .into_any_element()
                     };
-                    let note_len = m.note.as_deref().map(|n| n.len() + 1).unwrap_or(0);
-                    let (note_part, facts_part) = desc.split_at(note_len.min(desc.len()));
-                    let desc_el = div().child(note_part.to_string()).child(div().text_color(a(t.muted_foreground, 0.8)).child(facts_part.to_string()));
-                    let _ = desc_el;
-                    setting_row(title, Some(desc), None, Some(control), &t)
+                    setting_row(title, Some(desc), status, Some(control), &t)
                 })
                 .collect();
             if hidden > 0 {
                 rows.push(setting_row(
-                    format!("{hidden} weitere Modelle für andere Sprachen"),
+                    if show_all { "Alle Modelle werden angezeigt".to_string() } else { format!("{hidden} weitere Modelle für andere Sprachen") },
                     None,
                     None,
-                    Some(button("show-all-models", BtnVariant::GhostMuted, BtnSize::Default, cx).h_7().child("Alle anzeigen").into_any_element()),
+                    Some(
+                        button("show-all-models", BtnVariant::GhostMuted, BtnSize::Default, cx)
+                            .h_7()
+                            .child(if show_all { "Weniger" } else { "Alle anzeigen" })
+                            .on_click(cx.listener(|ws, _, _, cx| {
+                                ws.dictation.show_all = !ws.dictation.show_all;
+                                cx.notify();
+                            }))
+                            .into_any_element(),
+                    ),
                     &t,
                 ));
             }
+            let status = test_status(cx);
             rows.push(setting_row(
                 "Testen",
                 Some("Lädt das gewählte Modell in den Speicher und transkribiert eine kurze, stille Testaufnahme.".into()),
-                None,
-                Some(button("test-dictation", BtnVariant::Outline, BtnSize::Default, cx).h_7().child("Testen").into_any_element()),
+                status,
+                Some(
+                    button("test-dictation", BtnVariant::Outline, BtnSize::Default, cx)
+                        .h_7()
+                        .when(self.dictation.testing, |b| b.opacity(0.6))
+                        .child("Testen")
+                        .on_click(cx.listener(|ws, _, _, cx| ws.test_dictation(cx)))
+                        .into_any_element(),
+                ),
                 &t,
             ));
             out.push(
                 section_with(
                     "Modelle",
-                    Some("Dieselben Modelle wie in Hex. Sie werden einmal von Hugging Face geladen, geprüft und laufen danach komplett offline auf diesem PC (Grafikkarte über Vulkan, sonst Prozessor)."),
-                    Some(button("models-folder", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("folder-open").size_4()).into_any_element()),
+                    Some("Dieselben Modelle wie in Hex. Sie werden einmal von Hugging Face geladen, geprüft und laufen danach komplett offline auf diesem PC."),
+                    Some(
+                        button("models-folder", BtnVariant::GhostMuted, BtnSize::IconSm, cx)
+                            .child(lucide("folder-open").size_4())
+                            .on_click(cx.listener(|_, _, _, _| {
+                                let dir = dm::models_dir();
+                                let _ = std::fs::create_dir_all(&dir);
+                                let _ = std::process::Command::new("explorer").arg(dir).spawn();
+                            }))
+                            .into_any_element(),
+                    ),
                     rows,
                     &t,
                 )
@@ -287,7 +412,21 @@ impl Workspace {
                     "Taste zum Sprechen",
                     Some("Halten zum Sprechen, loslassen zum Einfügen. Kurz tippen startet, nochmal tippen beendet. Esc verwirft.".into()),
                     None,
-                    Some(select_trigger("hold-key", None, if hold.is_empty() { "Keine (nur Mikrofon-Knopf)".into() } else { key_label(hold) }, rems(12.), cx).into_any_element()),
+                    Some(
+                        select(
+                            "hold-key-p",
+                            select_trigger("hold-key", None, if hold.is_empty() { "Keine (nur Mikrofon-Knopf)".into() } else { key_label(hold) }, rems(12.), cx),
+                            rems(12.),
+                            crate::dictation::HOLD_KEYS
+                                .iter()
+                                .map(|k| SelectOption::new(*k, if k.is_empty() { "Keine (nur Mikrofon-Knopf)".to_string() } else { key_label(k) }))
+                                .collect(),
+                            hold,
+                            |ws, v, cx| ws.set_setting("/dictation/holdKey", json!(v), cx),
+                            cx,
+                        )
+                        .into_any_element(),
+                    ),
                     &t,
                 ),
                 setting_row(
