@@ -109,9 +109,11 @@ impl Workspace {
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .child(div().w_full().px_6().pt_4().pb_16().child(self.render_people(cx)))
+                .child(crate::ui::enter(div().w_full().px_6().pt_4().pb_16().child(self.render_people(cx)), "page-people", 260, 10.))
                 .into_any_element();
         }
+        // each page glides in when the selection changes
+        let page_key = SharedString::from(format!("page-{:?}-{}", self.selection, searching));
         let column = div()
             .flex()
             .flex_col()
@@ -140,8 +142,15 @@ impl Workspace {
                     .gap(px(gap))
                     .when(two_col, |d| d.items_start())
                     .when(wide, |d| d.justify_center())
-                    .child(column)
-                    .when(two_col, |d| d.child(div().w(px(aside_w)).flex_shrink_0().flex().flex_col().gap_4().child(self.details_panel(st, cx)))),
+                    .child(crate::ui::enter(column, page_key.clone(), 260, 10.))
+                    .when(two_col, |d| {
+                        d.child(crate::ui::enter(
+                            div().w(px(aside_w)).flex_shrink_0().flex().flex_col().gap_4().child(self.details_panel(st, cx)),
+                            SharedString::from(format!("{page_key}-aside")),
+                            320,
+                            14.,
+                        ))
+                    }),
             );
         // MINDPALACE_DEBUG_SCOPE=1: Hex's recording plate floating over the main view (the dictation bubble to be).
         if std::env::var_os("MINDPALACE_DEBUG_SCOPE").is_some() {

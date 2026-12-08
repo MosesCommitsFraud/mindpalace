@@ -761,7 +761,7 @@ impl Render for Workspace {
                 if self.needs_onboarding() {
                     d
                 } else if self.chat_open {
-                    d.child(self.render_chat(window, cx))
+                    d.child(crate::ui::enter(div().flex().flex_1().min_w_0().child(self.render_chat(window, cx)), "chat-open", 240, 10.))
                 } else {
                     d.child(div().flex().flex_col().min_w_0().flex_1().bg(t.background).child(self.top_bar(cx)).child(self.render_main(window, cx)))
                 }

@@ -530,10 +530,17 @@ pub fn slide_in(slot: Div, id: impl Into<ElementId>, max: Pixels) -> impl IntoEl
 /// no transform on divs, so the card grows from 98.5% of its width (`width`, at most `max_frac` of the parent) and
 /// settles the last 2px into place.
 pub fn pop_in<E: IntoElement + Styled + 'static>(el: E, id: impl Into<ElementId>, width: f32, max_frac: f32) -> impl IntoElement {
-    el.with_animation(id, Animation::new(crate::ui::anim_ms(150)).with_easing(ease_out_quint()), move |el, d| {
-        let k = 0.985 + 0.015 * d;
-        el.opacity(d).w(rems(width * k)).max_w(relative(max_frac * k)).mt(px(4. * (1. - d)))
+    el.with_animation(id, Animation::new(crate::ui::anim_ms(220)).with_easing(ease_out_quint()), move |el, d| {
+        let k = 0.97 + 0.03 * d;
+        el.opacity(d).w(rems(width * k)).max_w(relative(max_frac * k)).relative().top(px(10. * (1. - d)))
     })
+}
+
+/// The app's entering motion (user, 2026-12-08: "real" but tasteful animation): fade in while gliding `dy` px into
+/// place, ease-out-quint. Uses a relative offset, so layout around it does not move. The element animates once
+/// per `id`: pass an id that changes when the content does (a page, a tab, a chat) to replay it.
+pub fn enter<E: IntoElement + Styled + 'static>(el: E, id: impl Into<ElementId>, ms: u64, dy: f32) -> AnimationElement<E> {
+    el.with_animation(id, Animation::new(anim_ms(ms)).with_easing(ease_out_quint()), move |el, d| el.opacity(d).relative().top(px(dy * (1. - d))))
 }
 
 /// Text that may wrap after any character (CSS `overflow-wrap: anywhere` / `break-all`, for paths): a zero-width

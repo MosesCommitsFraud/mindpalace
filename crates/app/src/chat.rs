@@ -1307,7 +1307,7 @@ impl Workspace {
                     .mb_1()
                     .child(div().flex().h(rems(21.5)).min_h_0().child(rail).child(middle).child(column))
                     .child(footer)
-                    .with_animation("picker-pop", Animation::new(crate::ui::anim_ms(120)).with_easing(ease_out_quint()), |el, d| el.opacity(d))
+                    .with_animation("picker-pop", Animation::new(crate::ui::anim_ms(200)).with_easing(ease_out_quint()), |el, d| el.opacity(d).relative().top(px(8. * (1. - d))))
             })
     }
 

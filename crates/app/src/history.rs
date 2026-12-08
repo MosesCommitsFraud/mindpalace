@@ -232,8 +232,8 @@ impl Workspace {
             );
         let id = toast.id;
         Some(
-            el.with_animation(("toast", id as usize), Animation::new(crate::ui::anim_ms(180)).with_easing(ease_out_quint()), |el, d| {
-                el.opacity(d).bottom(px(16. - 8. * (1. - d)))
+            el.with_animation(("toast", id as usize), Animation::new(crate::ui::anim_ms(320)).with_easing(ease_out_quint()), |el, d| {
+                el.opacity(d).bottom(px(16. - 22. * (1. - d)))
             })
             .into_any_element(),
         )

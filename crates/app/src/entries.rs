@@ -727,7 +727,16 @@ impl Workspace {
         let ordered: Vec<&Entry> =
             tasks.iter().copied().filter(|e| e.urgent).chain(tasks.iter().copied().filter(|e| !e.urgent)).chain(thoughts).chain(done).collect();
         div().flex().flex_col().children(ordered.into_iter().enumerate().map(|(i, e)| {
-            self.entry_row(e, group_topic, cx).when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.5)))
+            // a row glides in when it appears (new entry, page switch), the first few slightly staggered
+            let delay = (i as f32 * 0.07).min(0.42);
+            self.entry_row(e, group_topic, cx).when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.5))).with_animation(
+                SharedString::from(format!("row-in-{}", e.id)),
+                Animation::new(crate::ui::anim_ms(300)).with_easing(ease_out_quint()),
+                move |el, d| {
+                    let d = ((d - delay) / (1. - delay)).clamp(0., 1.);
+                    el.opacity(d).relative().top(px(6. * (1. - d)))
+                },
+            )
         }))
     }
 

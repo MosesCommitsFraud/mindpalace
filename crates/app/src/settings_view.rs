@@ -693,10 +693,15 @@ impl Workspace {
                                     .pt(px(14.))
                                     .pb_12()
                                     .children(page.into_iter().enumerate().map(|(i, el)| {
+                                        // sections glide in one after another (40ms apart)
+                                        let delay = (i as f32 * 0.16).min(0.6);
                                         div().w_full().max_w(rems(56.)).flex_shrink_0().child(el).with_animation(
                                             SharedString::from(format!("settings-tab-{tab:?}-{i}")),
-                                            Animation::new(crate::ui::anim_ms(180)).with_easing(ease_out_quint()),
-                                            |el, d| el.opacity(d).mt(px(6. * (1. - d))),
+                                            Animation::new(crate::ui::anim_ms(260)).with_easing(ease_out_quint()),
+                                            move |el, d| {
+                                                let d = ((d - delay) / (1. - delay)).clamp(0., 1.);
+                                                el.opacity(d).relative().top(px(12. * (1. - d)))
+                                            },
                                         )
                                     }))
                             })),
