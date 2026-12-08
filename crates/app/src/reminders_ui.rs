@@ -167,6 +167,7 @@ impl Workspace {
             let id = e.id.clone();
             v.push(MenuEntry::item("bell", label, move |ws, cx| ws.set_reminder(&id, Some(until), cx)).detail(detail).no_icon());
         }
+        v.push(MenuEntry::Separator);
         let id = e.id.clone();
         v.push(MenuEntry::item_win("calendar-clock", "Benutzerdefiniert …", move |ws, w, cx| ws.start_edit(&id, w, cx)));
         if let Some(r) = e.remind_at {

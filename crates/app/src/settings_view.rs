@@ -95,15 +95,28 @@ pub fn section_with(title: &str, description: Option<&str>, action: Option<AnyEl
         .child(card)
 }
 
-/// Settings row: title and description on the left, the control on the right; 48px minimum like Hex.
+thread_local! {
+    /// Whether the rows being built are narrower than 32rem (`set_row_width`).
+    static ROW_STACKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Tells `setting_row` how wide the card its rows sit in is (px, border included), set by the page before it
+/// builds them. Like Electron's @container/settings-row, rows under 32rem of content stack the control below
+/// the text.
+pub fn set_row_width(card_w: f32, rem: f32) {
+    ROW_STACKED.with(|s| s.set(card_w - 2. - 2. * rem < 32. * rem));
+}
+
+/// Settings row: title and description on the left, the control on the right; 48px minimum like Hex. Narrow
+/// cards (see `set_row_width`) put the control below.
 pub fn setting_row(title: impl IntoElement, description: Option<String>, status: Option<AnyElement>, control: Option<AnyElement>, t: &crate::theme::Tokens) -> AnyElement {
+    let stacked = ROW_STACKED.with(|s| s.get());
     div()
         .min_h_12()
         .px_4()
         .py_2p5()
         .flex()
-        .items_center()
-        .gap_6()
+        .map(|d| if stacked { d.flex_col().items_start().gap_3() } else { d.items_center().gap_6() })
         .child(
             div()
                 .min_w_0()
@@ -115,7 +128,9 @@ pub fn setting_row(title: impl IntoElement, description: Option<String>, status:
                 .when_some(description, |d, s| d.child(div().max_w(rems(40.)).t_xs().line_height(rems(1.1)).text_color(t.muted_foreground).child(s)))
                 .when_some(status, |d, s| d.child(div().pt_0p5().t_xs().text_color(t.muted_foreground).child(s))),
         )
-        .when_some(control, |d, c| d.child(div().flex().flex_shrink_0().min_w_0().items_center().justify_end().gap_2().child(c)))
+        .when_some(control, |d, c| {
+            d.child(div().flex().flex_shrink_0().min_w_0().max_w_full().items_center().when(!stacked, |d| d.justify_end()).gap_2().child(c))
+        })
         .into_any_element()
 }
 
@@ -682,6 +697,7 @@ impl Workspace {
                             .when(tab != SettingsTab::Usage, |d| d.child({
                                 // the sections are the scroll container's own children, so a search can scroll one to the top
                                 self.settings_search.begin_page();
+                                set_row_width(f.content_w, self.rem_px);
                                 let page = self.settings_page(tab, cx);
                                 self.settings_search.end_page();
                                 div()

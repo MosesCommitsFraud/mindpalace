@@ -404,7 +404,11 @@ impl Workspace {
             .px_5()
             .pb_10()
             .child(div().mb_5().child(crate::dotscope::glyph(crate::dotscope::EmptyGlyph::Search, &t)))
-            .child(div().w_full().text_center().text_size(px(26.)).line_height(px(32.)).semibold().text_color(t.foreground).child("Was möchtest du wissen?"))
+            .child({
+                // text-2xl sm:text-3xl font-normal tracking-tight
+                let (size, lh) = if self.viewport.0 < 640. { (24., 32.) } else { (30., 36.) };
+                div().w_full().text_center().text_size(px(size)).line_height(px(lh)).text_color(t.foreground).child("Was möchtest du wissen?")
+            })
             .child(
                 div()
                     .mt_2()

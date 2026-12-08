@@ -196,6 +196,8 @@ impl Workspace {
         let f = self.settings_frame();
         let rem = self.rem_px;
         let two_col = f.content_w >= 48. * rem;
+        // the details sit next to the 17rem list in two columns
+        crate::settings_view::set_row_width(if two_col { f.content_w - 17. * rem - 1. } else { f.content_w }, rem);
         let ids = ["claude", "codex", "local"];
         let last = ids.len() - 1;
         let rows: Vec<AnyElement> = ids
