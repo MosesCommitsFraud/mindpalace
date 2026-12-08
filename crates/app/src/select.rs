@@ -56,6 +56,18 @@ fn trigger_width(key: &SharedString) -> Option<Pixels> {
     TRIGGER_W.with(|m| m.borrow().get(key).copied())
 }
 
+thread_local! {
+    /// Room (below, above) the trigger had in the window in the last frame, so a menu can open upward.
+    static TRIGGER_ROOM: std::cell::RefCell<std::collections::HashMap<SharedString, (Pixels, Pixels)>> = Default::default();
+}
+
+/// Whether a menu of about `rows` rows should open above its trigger (no room below, more room above),
+/// like Radix's collision flip in Electron.
+fn opens_up(key: &SharedString, rows: usize) -> bool {
+    let need = px(rows as f32 * 30. + 16.);
+    TRIGGER_ROOM.with(|m| m.borrow().get(key).copied()).is_some_and(|(below, above)| below < need && above > below)
+}
+
 impl Selectable for Trigger {
     fn selected(mut self, selected: bool) -> Self {
         self.open = selected;
@@ -75,8 +87,10 @@ impl RenderOnce for Trigger {
             .child(self.el)
             .child(
                 canvas(
-                    move |bounds, _, _| {
+                    move |bounds, window, _| {
                         TRIGGER_W.with(|m| m.borrow_mut().insert(key.clone(), bounds.size.width));
+                        let below = window.viewport_size().height - bounds.bottom();
+                        TRIGGER_ROOM.with(|m| m.borrow_mut().insert(key.clone(), (below, bounds.top())));
                     },
                     |_, _, _, _| {},
                 )
@@ -335,9 +349,13 @@ pub fn menu(id: impl Into<ElementId>, trigger: impl IntoElement, entries: Vec<Me
 pub fn menu_keyed(id: impl Into<ElementId>, key: Option<String>, trigger: impl IntoElement, entries: Vec<MenuEntry>, min_w: Rems, cx: &mut Context<Workspace>) -> Popover {
     let ws = cx.entity().downgrade();
     let ws_open = ws.clone();
+    let id: ElementId = id.into();
+    let room_key = SharedString::from(format!("menu:{id:?}"));
+    let up = opens_up(&room_key, entries.len());
     let entries = Rc::new(entries);
     let tokens = cx.tokens().clone();
     Popover::new(id)
+        .anchor(if up { Anchor::BottomLeft } else { Anchor::TopLeft })
         .on_open_change(move |open, _, cx| {
             let key = key.clone();
             let open = *open;
@@ -349,7 +367,7 @@ pub fn menu_keyed(id: impl Into<ElementId>, key: Option<String>, trigger: impl I
                 })
                 .ok();
         })
-        .trigger(Trigger::new(trigger)).p_0().border_0().bg(transparent_black()).shadow(vec![]).content(move |_state, window, cx| {
+        .trigger(Trigger::new(trigger).measured(room_key)).p_0().border_0().bg(transparent_black()).shadow(vec![]).content(move |_state, window, cx| {
         let t = tokens.clone();
         let hover = t.accent;
         // an opened submenu replaces the rows, with a row back on top
