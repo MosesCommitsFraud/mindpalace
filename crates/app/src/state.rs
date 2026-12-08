@@ -51,6 +51,8 @@ pub struct UiPrefs {
     /// Settings › Darstellung › Größe: root font size in px (store.ts uiSize).
     #[serde(default = "default_ui_size")]
     pub ui_size: u32,
+    /// Settings › Nutzung: providers left out of the page (usagePagePreferences hiddenProviders).
+    pub usage_hidden: Vec<String>,
 }
 
 /// store.ts UI_SIZES: root font size in px and its name.
@@ -96,7 +98,7 @@ pub fn base_compare(sort: &str, a: &Entry, b: &Entry) -> std::cmp::Ordering {
 
 impl Default for UiPrefs {
     fn default() -> Self {
-        Self { tree_open: BTreeSet::new(), archive_open: false, sidebar_width: DEFAULT_SIDEBAR, folder_pick: BTreeMap::new(), group_open: BTreeSet::new(), done_open: false, sidebar_collapsed: false, task_sort: default_task_sort(), thought_sort: default_thought_sort(), hidden_models: BTreeMap::new(), ui_size: default_ui_size() }
+        Self { tree_open: BTreeSet::new(), archive_open: false, sidebar_width: DEFAULT_SIDEBAR, folder_pick: BTreeMap::new(), group_open: BTreeSet::new(), done_open: false, sidebar_collapsed: false, task_sort: default_task_sort(), thought_sort: default_thought_sort(), hidden_models: BTreeMap::new(), ui_size: default_ui_size(), usage_hidden: vec![] }
     }
 }
 

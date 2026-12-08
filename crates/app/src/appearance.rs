@@ -136,6 +136,15 @@ fn orb_image(card_id: &str, c: &PreviewColors, dark: bool) -> Arc<Image> {
     m.entry(key).or_insert_with(|| Arc::new(Image::from_bytes(ImageFormat::Svg, orb_svg(c, dark).into_bytes()))).clone()
 }
 
+/// The wireframe in greys: every colour keeps its lightness, the hue goes (the app's monochrome look).
+fn mono(c: &PreviewColors) -> PreviewColors {
+    let g = |c: C| {
+        let l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        C { r: l, g: l, b: l, a: c.a }
+    };
+    PreviewColors { sidebar: g(c.sidebar), canvas: g(c.canvas), surface: g(c.surface), accent_surface: g(c.accent_surface), accent: g(c.accent), message_action: g(c.message_action) }
+}
+
 /// ThemeWireframe pane: Mindpalace's layout in miniature; numbers are percentages of the pane.
 fn wireframe_pane(c: &PreviewColors, w: Pixels, h: Pixels) -> Div {
     let line = hsla(0., 0., 0.5, 0.28);
@@ -217,16 +226,17 @@ impl Workspace {
         let light_owner = half_light.as_deref().and_then(|id| cards.iter().find(|c| c.id == id)).unwrap_or(base);
         let dark_owner = half_dark.as_deref().and_then(|id| cards.iter().find(|c| c.id == id)).unwrap_or(base);
         let pick = |card: &ThemeCard, dark: bool| if dark { card.dark.or(card.light) } else { card.light.or(card.dark) }.unwrap();
-        let (lc, dc) = (pick(light_owner, false), pick(dark_owner, true));
+        let (lc, dc) = (mono(&pick(light_owner, false)), mono(&pick(dark_owner, true)));
 
         // Tile width: modal content (min(window - 5rem, 80rem) - border - 15rem nav), page max 56rem, px-6, 3 columns.
         let vw = self.main_width + self.ui.sidebar_width;
         // modal: min(window - 5rem, 72rem), nav 13.5rem, page max 48rem with px-8
-        let modal = (vw - 5. * crate::REM).min(72. * crate::REM);
-        let content = (modal - 2. - 13.5 * crate::REM - 4. * crate::REM).min(48. * crate::REM - 4. * crate::REM);
-        let cols = ((content + 0.75 * crate::REM) / (12.5 * crate::REM + 0.75 * crate::REM)).floor().clamp(1., 3.);
-        let tile_w = (content - (cols - 1.) * 0.75 * crate::REM) / cols;
-        let wf_w = px(tile_w - 2. * 0.5 * crate::REM - 2. - 4.);
+        let rem = self.ui_size() as f32;
+        let modal = (vw - 5. * rem).min(72. * rem);
+        let content = (modal - 2. - 13.5 * rem - 4. * rem).min(48. * rem - 4. * rem);
+        let cols = ((content + 0.75 * rem) / (12.5 * rem + 0.75 * rem)).floor().clamp(1., 3.);
+        let tile_w = (content - (cols - 1.) * 0.75 * rem) / cols;
+        let wf_w = px(tile_w - 2. * 0.5 * rem - 2. - 4.);
         let wf_h = wf_w * (10. / 16.);
 
         use mindpalace_core::settings::ThemeMode as M;
@@ -349,36 +359,25 @@ impl Workspace {
                 .child(div().px_3().pb_3().pt_2().t_sm().medium().text_color(t.foreground).child(card.label.clone()))
         });
 
-        let size_label = match self.ui_size() {
-            15 => "Kompakt",
-            16 => "Klein",
-            18 => "Groß",
-            19 => "Sehr groß",
-            _ => "Standard",
-        };
-        let mode_value = match mode {
-            M::System => "system",
-            M::Light => "light",
-            M::Dark => "dark",
-        };
-        let seg = crate::select::segmented("mode-seg", &[("light", "Hell"), ("dark", "Dunkel"), ("system", "System")], mode_value, |ws, v, window, cx| {
-            ws.set_setting("/theme", serde_json::json!(v), cx);
-            ws.apply_theme(window, cx);
-        }, cx);
+        let size = self.ui_size();
+        let size_label = crate::state::UI_SIZES.iter().find(|(v, _)| *v == size).map(|(_, l)| *l).unwrap_or("Standard");
+        let size_opts = crate::state::UI_SIZES.iter().map(|(v, l)| crate::select::SelectOption::new(v.to_string(), *l)).collect();
         vec![
-            section(
-                "Erscheinungsbild",
-                vec![setting_row("Modus", Some("Hell, dunkel oder wie Windows.".into()), None, Some(seg.into_any_element()), &t)],
-                &t,
-            )
-            .into_any_element(),
             section(
                 "Größe",
                 vec![setting_row(
                     "Schrift und Abstände",
                     Some("Skaliert Text, Zeilen und Abstände in der ganzen App: kompakt für mehr Übersicht, größer für bessere Lesbarkeit.".into()),
                     None,
-                    Some(select_trigger("ui-size", None, size_label.into(), rems(12.), cx).into_any_element()),
+                    Some(
+                        crate::select::select("ui-size", select_trigger("ui-size-t", None, size_label.into(), rems(12.), cx), rems(12.), size_opts, &size.to_string(), |ws, v, cx| {
+                            let px_size = v.parse().unwrap_or(crate::state::default_ui_size());
+                            ws.update_ui(|u| u.ui_size = px_size, cx);
+                            apply_ui_size(px_size, cx);
+                            cx.refresh_windows();
+                        }, cx)
+                        .into_any_element(),
+                    ),
                     &t,
                 )],
                 &t,
@@ -388,15 +387,22 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(div().flex().min_h_6().items_end().px_1().t_sm().medium().text_color(t.muted_foreground).child("Vorschau"))
+                .child(div().flex().min_h_6().items_end().px_1().t_sm().medium().text_color(t.muted_foreground).child("Farbschema"))
                 .child(div().grid().grid_cols(cols as u16).gap_3().children(tiles))
                 // designs (themes) are off for now: light / dark / system only
                 .into_any_element(),
         ]
     }
 
-    /// Interface size (root font px); the native app uses 17 until the setting is ported.
+    /// Interface size (root font px, store.ts uiSize).
     pub fn ui_size(&self) -> u32 {
-        17
+        let v = self.ui.ui_size;
+        if crate::state::UI_SIZES.iter().any(|(s, _)| *s == v) { v } else { crate::state::default_ui_size() }
     }
+}
+
+/// applyUiSize: rem-based sizes follow the root font size (gpui-kit sets the window's rem size from its theme).
+pub fn apply_ui_size(px_size: u32, cx: &mut App) {
+    let v = if crate::state::UI_SIZES.iter().any(|(s, _)| *s == px_size) { px_size } else { crate::state::default_ui_size() };
+    gpui_kit::component::Theme::global_mut(cx).font_size = px(v as f32);
 }

@@ -121,6 +121,57 @@ pub fn switch(id: impl Into<ElementId>, checked: bool, cx: &App) -> Stateful<Div
 }
 
 impl Workspace {
+    /// SettingsDialog fallbackModelOptions: "" keeps the provider's own setting, then its current models.
+    fn fallback_model_options(&self, id: &str) -> Vec<SelectOption> {
+        use mindpalace_core::model_catalog as catalog;
+        let s = &self.settings;
+        let current = s.fallback_model().to_string();
+        let own = if id == "local" {
+            let m = s.local_model();
+            if m.is_empty() { self.local_caps.first().map(|c| c.id.clone()).unwrap_or_default() } else { m.to_string() }
+        } else {
+            let d = s.provider(id).model_default;
+            catalog::find(id, &d).map(|m| m.name.clone()).unwrap_or(if d.is_empty() { "CLI-Standard".into() } else { d })
+        };
+        let mut models: Vec<SelectOption> = if id == "local" {
+            self.local_caps.iter().map(|c| SelectOption::new(c.id.clone(), c.id.clone())).collect()
+        } else {
+            catalog::catalog_models(id).into_iter().filter(|m| !m.legacy() || m.slug == current).map(|m| SelectOption::new(m.slug.clone(), m.name.clone())).collect()
+        };
+        if !current.is_empty() && !models.iter().any(|m| m.value == current) {
+            models.insert(0, SelectOption::new(current.clone(), current.clone()));
+        }
+        let first = SelectOption::new("", if own.is_empty() { "Eingestelltes Modell".to_string() } else { format!("Eingestelltes Modell ({own})") });
+        std::iter::once(first).chain(models).collect()
+    }
+
+    /// "Ändern …": saves the data where it is, then switches to the picked folder and loads (or starts) the data there.
+    fn change_data_dir(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Ordner wählen".into()) });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else { return };
+            let Some(dir) = paths.into_iter().next() else { return };
+            this.update(cx, |this, cx| {
+                if this.settings.data_dir().as_deref() == Some(dir.as_path()) {
+                    return;
+                }
+                if let Some(old) = this.settings.data_dir()
+                    && let Err(e) = mindpalace_core::storage::save_all(&old, &this.data, this.settings.markdown_mirror())
+                {
+                    this.show_toast(format!("Speichern fehlgeschlagen: {e:#}"), crate::history::ToastKind::Plain, cx);
+                    return;
+                }
+                this.onboarding_dir = Some(dir.clone());
+                this.finish_onboarding(cx);
+                this.onboarding_dir = None;
+                this.current_chat = None;
+                this.show_toast(format!("Datenordner: {}", dir.display()), crate::history::ToastKind::Plain, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn dictation_page(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         use mindpalace_core::speech_models::{catalog, key_label};
         let t = cx.tokens().clone();
@@ -322,7 +373,7 @@ impl Workspace {
                 .collect();
             if hidden > 0 {
                 rows.push(setting_row(
-                    if show_all { "Alle Modelle werden angezeigt".to_string() } else { format!("{hidden} weitere Modelle für andere Sprachen") },
+                    if show_all { "Nur passende Modelle zeigen".to_string() } else { format!("{hidden} weitere Modelle für andere Sprachen") },
                     None,
                     None,
                     Some(
@@ -542,7 +593,18 @@ impl Workspace {
                                     .border_color(t.border)
                                     .pl_5()
                                     .pr_2()
-                                    .child(div().min_w_0().truncate().t_base().semibold().child(label))
+                                    // SettingsBreadcrumb: "Einstellungen › Tab"
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .min_w_0()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .t_sm()
+                                            .child(div().flex_shrink_0().text_color(t.muted_foreground).child("Einstellungen"))
+                                            .child(lucide("chevron-right").size_3p5().flex_shrink_0().text_color(a(t.muted_foreground, 0.7)))
+                                            .child(div().min_w_0().truncate().medium().child(label)),
+                                    )
                                     .child(
                                         div().ml_auto().flex().items_center().gap_2().child(kbd("Esc", &t)).child(
                                             button("settings-close", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("x").size_4()).on_click(cx.listener(|this, _, _, cx| {
@@ -711,24 +773,19 @@ impl Workspace {
                     ),
                 ];
                 if let Some(f) = fallback.as_deref() {
-                    let own = if f == "local" {
-                        s.local_model().to_string()
-                    } else {
-                        let d = s.provider(f).model_default;
-                        if f == "claude" && !d.is_empty() {
-                            format!("Claude {}{}", &d[..1].to_uppercase(), &d[1..])
-                        } else if d.is_empty() {
-                            "CLI-Standard".into()
-                        } else {
-                            d
-                        }
-                    };
-                    let label = if s.fallback_model().is_empty() { format!("Eingestelltes Modell ({own})") } else { s.fallback_model().to_string() };
+                    let opts = self.fallback_model_options(f);
+                    let current = s.fallback_model().to_string();
+                    let label = opts.iter().find(|o| o.value == current).map(|o| o.label.clone()).unwrap_or_else(|| current.clone());
                     ki.push(setting_row(
                         "Ausweichmodell",
                         Some(format!("Welches Modell von {} beim Ausweichen antwortet.", label_of(f))),
                         None,
-                        Some(select_trigger("set-fallback-model", None, label, rems(16.), cx).into_any_element()),
+                        Some(
+                            select("set-fallback-model", select_trigger("set-fallback-model-t", None, label, rems(16.), cx), rems(16.), opts, &current, |ws, v, cx| {
+                                ws.set_setting("/fallbackModel", json!(v), cx)
+                            }, cx)
+                            .into_any_element(),
+                        ),
                         &t,
                     ));
                 }
@@ -747,8 +804,12 @@ impl Workspace {
                                     div()
                                         .flex()
                                         .gap_2()
-                                        .child(button("open-dir", BtnVariant::Ghost, BtnSize::Default, cx).h_7().child("Öffnen"))
-                                        .child(button("change-dir", BtnVariant::Outline, BtnSize::Default, cx).h_7().child("Ändern …"))
+                                        .child(button("open-dir", BtnVariant::Ghost, BtnSize::Default, cx).h_7().child("Öffnen").on_click(cx.listener(|ws, _, _, _| {
+                                            if let Some(d) = ws.settings.data_dir() {
+                                                let _ = std::process::Command::new("explorer").arg(d).spawn();
+                                            }
+                                        })))
+                                        .child(button("change-dir", BtnVariant::Outline, BtnSize::Default, cx).h_7().child("Ändern …").on_click(cx.listener(|ws, _, _, cx| ws.change_data_dir(cx))))
                                         .into_any_element(),
                                 ),
                                 &t,
