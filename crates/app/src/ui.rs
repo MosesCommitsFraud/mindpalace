@@ -50,8 +50,8 @@ pub trait Tw: Styled + Sized {
 
 impl<T: Styled + Sized> Tw for T {}
 
-/// The mono face (Hex uses ui-monospace; Cascadia ships with Windows 11, GPUI falls back otherwise).
-pub const MONO: &str = "Cascadia Mono";
+/// The mono face: Geist Mono, bundled (assets/fonts, OFL) and registered at startup.
+pub const MONO: &str = "Geist Mono";
 
 /// A Hex section label: small mono capitals, tracked, in the faint text colour ("THEMEN", "FORTSCHRITT").
 pub fn caps(text: &str, t: &Tokens) -> Div {

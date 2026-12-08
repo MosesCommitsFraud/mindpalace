@@ -398,7 +398,7 @@ impl Workspace {
     pub fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let tokens = crate::theme::Tokens::for_settings(&self.settings, window.appearance());
         self.logo = Arc::new(Image::from_bytes(ImageFormat::Svg, logo_svg(tokens.dark).into_bytes()));
-        cx.set_global(tokens);
+        crate::theme::install(tokens, cx);
         window.refresh();
         cx.notify();
     }

@@ -62,6 +62,9 @@ fn main() {
             .add_fonts(vec![
                 Cow::Borrowed(include_bytes!("../assets/fonts/FunnelSans.ttf").as_slice()),
                 Cow::Borrowed(include_bytes!("../assets/fonts/Outfit.ttf").as_slice()),
+                // Geist Mono (OFL) for numbers, labels and key hints
+                Cow::Borrowed(include_bytes!("../assets/fonts/GeistMono-Regular.ttf").as_slice()),
+                Cow::Borrowed(include_bytes!("../assets/fonts/GeistMono-Medium.ttf").as_slice()),
             ])
             .expect("fonts");
         let settings = mindpalace_core::settings::Settings::load();
@@ -69,7 +72,7 @@ fn main() {
         if let Ok(m) = std::env::var("MINDPALACE_DEBUG_THEME") {
             settings.set("/theme", serde_json::json!(m)); // in memory only
         }
-        cx.set_global(theme::Tokens::for_settings(&settings, cx.window_appearance()));
+        theme::install(theme::Tokens::for_settings(&settings, cx.window_appearance()), cx);
         updater_ui::init(cx);
         // gpui-kit's Root sets the window's rem size from its theme on every frame.
         {

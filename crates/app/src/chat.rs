@@ -1369,7 +1369,7 @@ impl Workspace {
                     .px_3()
                     .py_2()
                     .t_xs()
-                    .font_family("Consolas")
+                    .mono()
                     .children(text.lines().map(|l| div().min_h(px(16.)).child(l.to_string())))
                     .into_any_element(),
                 Block::Quote(inner) => {

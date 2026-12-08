@@ -800,7 +800,7 @@ impl Workspace {
                             setting_row(
                                 "Datenordner",
                                 Some("Hier liegen deine Einträge, eine lesbare Markdown-Datei pro Thema und tägliche Sicherungen.".into()),
-                                Some(div().font_family("Cascadia Mono").child(dir).into_any_element()),
+                                Some(div().mono().child(dir).into_any_element()),
                                 Some(
                                     div()
                                         .flex()
@@ -833,13 +833,11 @@ impl Workspace {
             SettingsTab::Providers => self.providers_page(cx),
             SettingsTab::Updates => {
                 let s = &self.settings;
-                vec![section(
-                    "Über",
+                vec![crate::updater_ui::about_plate(self.logo.clone(), cx), section(
+                    "Aktualisierung",
                     vec![
                         setting_row(
-                            div().flex().items_center().gap_2().child("Mindpalace").child(
-                                div().font_family("Cascadia Mono").t_xs().font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(env!("CARGO_PKG_VERSION")),
-                            ),
+                            "Updates",
                             // updater wiring (updater_ui.rs): status line and the button for the current state
                             Some(crate::updater_ui::status_text(cx)),
                             None,

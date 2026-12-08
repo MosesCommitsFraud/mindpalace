@@ -283,6 +283,8 @@ impl Workspace {
             }
         });
         let field = |el: AnyElement| div().rounded_control().border_1().border_color(t.border).bg(if t.dark { a(t.foreground, 0.035) } else { t.card }).px_3().py_1p5().child(el);
+        // the kit's textarea brings its own inset: keep its text on the title's edge
+        let area = |el: AnyElement| div().rounded_control().border_1().border_color(t.border).bg(if t.dark { a(t.foreground, 0.035) } else { t.card }).pl(px(4.)).pr_1().py_0p5().child(el);
 
         div()
             .flex()
@@ -293,8 +295,8 @@ impl Workspace {
             .py_3()
             .child(div().flex().flex_wrap().items_center().gap_2().child(kind_sel).child(topic_sel))
             .child(field(Input::new(&ed.title).appearance(false).px_0().t_base().medium().into_any_element()))
-            .child(field(Textarea::new(&ed.body).appearance(false).into_any_element()))
-            .when(!task, |d| d.child(field(Textarea::new(&ed.bullets).appearance(false).into_any_element())))
+            .child(area(Textarea::new(&ed.body).appearance(false).into_any_element()))
+            .when(!task, |d| d.child(area(Textarea::new(&ed.bullets).appearance(false).into_any_element())))
             .when(task, |d| d.child(div().flex().flex_wrap().items_center().gap_2().child(due_picker).child(prio_sel)))
             .when(task, |d| d.child(div().flex().min_w_0().items_center().gap_2().child(div().flex_shrink_0().child(caps("Bearbeiter", &t))).child(chips)))
             .child(
