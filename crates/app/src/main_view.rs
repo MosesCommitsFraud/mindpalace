@@ -230,9 +230,8 @@ impl Workspace {
                         let full = self.page_width.get() >= 42. * crate::REM;
                         d.child(
                             button("summarize", BtnVariant::Outline, if full { BtnSize::Sm } else { BtnSize::IconSm }, cx)
-                                .when(self.summarizing.is_some(), |b| b.opacity(0.6))
                                 .tip(if is_topic { "Fasst das Thema mit allen Unterthemen zusammen" } else { "Fasst die Einträge dieser Ansicht zusammen" })
-                                .child(provider_icon(&self.settings).size_4())
+                                .map(|b| if self.summarizing.is_some() { b.child(crate::dotscope::working("summarizing", &t)) } else { b.child(provider_icon(&self.settings).size_4()) })
                                 .when(full, |b| b.child(if self.summarizing.is_some() { "Fasse zusammen …".to_string() } else { label }))
                                 .on_click(cx.listener(|this, _, _, cx| this.summarize(cx))),
                         )

@@ -73,6 +73,31 @@ pub fn lit_dot(on: bool, size: f32, t: &Tokens) -> Div {
     }
 }
 
+/// A ring of LED cells for small progress (subtasks): `n` cells on a circle, the first `frac` lit with Hex's halo,
+/// the rest faint. When complete, the ring glows a touch brighter. Static quads: nothing repaints.
+pub fn dot_ring(frac: f32, size: f32, t: &Tokens) -> Div {
+    let n = if size >= 18. { 12 } else { 10 };
+    let lit = (frac.clamp(0., 1.) * n as f32).round() as usize;
+    let full = lit >= n;
+    let cell = (size * 0.17).max(2.);
+    let r = (size - cell) / 2.;
+    let glow = a(t.foreground, if t.dark { if full { 0.6 } else { 0.4 } } else { if full { 0.3 } else { 0.2 } });
+    let mut ring = div().relative().flex_shrink_0().size(px(size));
+    for i in 0..n {
+        // clockwise from twelve o'clock
+        let ang = i as f32 / n as f32 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+        let (x, y) = (size / 2. + r * ang.cos() - cell / 2., size / 2. + r * ang.sin() - cell / 2.);
+        let on = i < lit;
+        let d = div().absolute().left(px(x)).top(px(y)).size(px(cell)).rounded_full();
+        ring = ring.child(if on {
+            d.bg(t.foreground).shadow(vec![BoxShadow { color: glow, offset: point(px(0.), px(0.)), blur_radius: px(cell * 1.8), spread_radius: px(0.), inset: false }])
+        } else {
+            d.bg(a(t.foreground, if t.dark { 0.16 } else { 0.13 }))
+        });
+    }
+    ring
+}
+
 /// Hex's small loader: three dots that light up one after another, a phosphor tail fading behind.
 pub fn dot_loader(id: impl Into<ElementId>, size: f32, t: &Tokens) -> impl IntoElement {
     let fg = t.foreground;

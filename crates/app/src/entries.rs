@@ -890,7 +890,7 @@ impl Workspace {
                     .px_1()
                     .t_xs()
                     .text_color(t.muted_foreground)
-                    .child(crate::hints_ui::spinner(SharedString::from(format!("busy-{}", e.id)), rems(0.75), &t))
+                    .child(crate::dotscope::working(format!("busy-{}", e.id), &t))
                     .when(lg, |d| d.child(if job == crate::hints_ui::EntryJob::Steps { "Schritte" } else { "Strukturiere" })),
             );
         }
@@ -1019,7 +1019,7 @@ impl Workspace {
                                                 .child(div().truncate().child(p)),
                                         )
                                     })
-                                    .when(!e.subtasks.is_empty(), |d| d.child(div().id(SharedString::from(format!("meter-{}", e.id))).tip(format!("{sub_done} von {} Unteraufgaben erledigt{}", e.subtasks.len(), if expanded { "" } else { " – anzeigen" })).flex().h_5().items_center().px_1().rounded_sm().child(progress_count(format!("subtasks-{}", e.id), sub_done, e.subtasks.len(), if lg { rems(3.) } else { rems(1.75) }, &t))))
+                                    .when(!e.subtasks.is_empty(), |d| d.child(div().id(SharedString::from(format!("meter-{}", e.id))).tip(format!("{sub_done} von {} Unteraufgaben erledigt{}", e.subtasks.len(), if expanded { "" } else { " – anzeigen" })).flex().h_5().items_center().px_1().rounded_sm().child(div().flex().items_center().gap_1p5().mono().t_px(12., 16.).text_color(a(t.foreground, 0.7)).child(dot_ring(sub_done as f32 / e.subtasks.len() as f32, 14., &t)).child(div().flex().child(sub_done.to_string()).child(div().text_color(t.faint).child(format!("/{}", e.subtasks.len())))))))
                                     .children(self.reminder_marks(e, cx))
                                     .when_some(e.due.clone().filter(|_| !e.done), |d, due| {
                                         d.child(
