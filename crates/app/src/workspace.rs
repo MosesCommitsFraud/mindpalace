@@ -57,6 +57,8 @@ pub struct Workspace {
     pub provider_checking: bool,
     pub provider_selected: Option<String>,
     pub local_caps: Vec<mindpalace_core::local_caps::LocalModelCaps>,
+    pub usage: Vec<mindpalace_core::usage_limits::ProviderUsage>,
+    pub usage_loading: bool,
     pub save_scheduled: bool,
     pub save_error: Option<String>,
     _subs: Vec<Subscription>,
@@ -107,11 +109,14 @@ impl Workspace {
             provider_checking: false,
             provider_selected: None,
             local_caps: vec![],
+            usage: vec![],
+            usage_loading: false,
             save_scheduled: false,
             save_error: None,
             _subs: vec![sub],
         };
         this.refresh_provider_status(cx);
+        this.refresh_usage(cx);
         this.apply_debug_view();
         this
     }

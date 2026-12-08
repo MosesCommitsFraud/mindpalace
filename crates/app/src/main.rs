@@ -14,6 +14,7 @@ mod sidebar;
 mod state;
 mod theme;
 mod ui;
+mod usage_page;
 mod workspace;
 
 use gpui_kit::*;

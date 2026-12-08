@@ -462,7 +462,8 @@ impl Workspace {
                                         ),
                                     ),
                             )
-                            .child(
+                            .when(tab == SettingsTab::Usage, |d| d.child(self.usage_page(cx)))
+                            .when(tab != SettingsTab::Usage, |d| d.child(
                                 div().id("settings-scroll").flex_1().min_h_0().overflow_y_scroll().child(
                                     div()
                                         .mx_auto()
@@ -476,7 +477,7 @@ impl Workspace {
                                         .pb_12()
                                         .children(self.settings_page(tab, cx)),
                                 ),
-                            ),
+                            )),
                     ),
             )
     }
