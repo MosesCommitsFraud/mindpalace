@@ -170,8 +170,9 @@ impl Settings {
     pub fn dictation_auto_formulate(&self) -> bool {
         self.raw.pointer("/dictation/autoFormulate").and_then(Value::as_bool).unwrap_or(false)
     }
+    /// Electron accelerator for the quick-capture window, "" = off; missing = Electron's default "Alt+Shift+N".
     pub fn global_hotkey(&self) -> &str {
-        self.str("/globalHotkey")
+        self.raw.pointer("/globalHotkey").and_then(Value::as_str).unwrap_or("Alt+Shift+N")
     }
 
     pub fn local_api_key(&self) -> &str {

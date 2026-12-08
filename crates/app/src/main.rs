@@ -9,7 +9,12 @@ mod dotscope;
 mod editor;
 mod entries;
 mod history;
+mod hotkey;
+mod instance;
 mod main_view;
+mod notify;
+mod quick_capture;
+mod reminders_ui;
 mod palette;
 mod people;
 mod providers_page;
@@ -33,6 +38,13 @@ pub const REM: f32 = 17.;
 
 fn main() {
     let started = Instant::now();
+    // a second launch of the installed app hands over to the running one
+    let handover = match instance::claim() {
+        Ok(None) => return,
+        Ok(Some(rx)) => Some(rx),
+        Err(()) => None,
+    };
+    notify::init();
     gpui_kit::application().with_assets(assets::AppAssets).run(move |cx| {
         gpui_kit::init(cx);
         cx.text_system()
@@ -67,11 +79,26 @@ fn main() {
             window_min_size: Some(size(px(480.), px(420.))),
             ..Default::default()
         };
-        gpui_kit::open_window(opts, cx, move |window, cx| {
+        let opened = gpui_kit::open_window(opts, cx, move |window, cx| {
             let view = cx.new(|cx| workspace::Workspace::new(window, cx));
             eprintln!("[startup] window ready after {} ms", started.elapsed().as_millis());
             view
+        });
+        cx.spawn(async move |cx| {
+            let Ok((main, _)) = opened.await else { return };
+            let Some(rx) = handover else { return };
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_millis(200)).await;
+                for req in rx.try_iter() {
+                    cx.update(|cx| match req {
+                        instance::Request::Quick => quick_capture::toggle(cx),
+                        instance::Request::Show => {
+                            let _ = cx.update_window(main, |_, w, _| w.activate_window());
+                        }
+                    });
+                }
+            }
         })
-        .detach_and_log_err(cx);
+        .detach();
     });
 }

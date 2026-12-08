@@ -738,6 +738,7 @@ impl Workspace {
             }
             items.push(MenuEntry::Separator);
         }
+        items.extend(self.reminder_menu(e));
         if is_task && !e.done {
             let eid = e.id.clone();
             items.push(MenuEntry::item_win("corner-down-right", "Unteraufgabe", move |ws, w, cx| ws.open_palette(crate::palette::Palette::AddSubtask(eid.clone()), w, cx)));
@@ -916,6 +917,7 @@ impl Workspace {
                                         )
                                     })
                                     .when(!e.subtasks.is_empty(), |d| d.child(div().flex().h_5().items_center().px_1().rounded_sm().child(progress_count(format!("subtasks-{}", e.id), sub_done, e.subtasks.len(), if lg { rems(3.) } else { rems(1.75) }, &t))))
+                                    .children(self.reminder_marks(e, cx))
                                     .when_some(e.due.clone().filter(|_| !e.done), |d, due| {
                                         d.child(
                                             div()

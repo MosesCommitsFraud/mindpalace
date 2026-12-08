@@ -103,6 +103,8 @@ pub struct Workspace {
     pub palette_index: usize,
     /// Summary key being generated ("all", "unsorted" or a topic id).
     pub summarizing: Option<String>,
+    /// Reminder scheduler state (reminders_ui.rs).
+    pub reminders: crate::reminders_ui::ReminderState,
     _subs: Vec<Subscription>,
 }
 
@@ -218,8 +220,11 @@ impl Workspace {
             palette_input,
             palette_index: 0,
             summarizing: None,
+            reminders: Default::default(),
             _subs: vec![sub, search_sub, inline_sub, palette_sub],
         };
+        this.start_reminders(window, cx);
+        crate::quick_capture::register_main(window, cx);
         // Capture.tsx autoFocus: the composer has the keyboard at startup
         this.composer.update(cx, |s, cx| s.focus(window, cx));
         this.refresh_provider_status(cx);
