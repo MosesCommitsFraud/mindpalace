@@ -648,8 +648,8 @@ impl Workspace {
         let drop_name = self.data.topic(&drop_into).map(|x| x.name.clone()).unwrap_or_default();
         let section = section.when(crate::dnd::entry_drag_active(cx), |d| d.child(crate::dnd::drop_slot(drop_group.clone(), &drop_name, &t)));
         // padding with a matching negative margin: a big target around heading and card without moving the layout
-        let section = section.id(SharedString::from(format!("section-{}", topic.id))).group(drop_group).p(px(8.)).m(px(-8.)).rounded(px(14.));
-        self.drop_target(section, Some(drop_into), false, cx)
+        let section = section.id(SharedString::from(format!("section-{}", topic.id))).group(drop_group).p(px(5.)).m(px(-5.)).rounded(px(12.));
+        self.drop_area(section, Some(drop_into), cx)
     }
 
     fn folder_chip(
@@ -822,7 +822,7 @@ impl Workspace {
                 ws.open_ctx_menu(ev.position, items, Some(format!("entry:{rid}")), cx);
             }
         }));
-        crate::dnd::drag_entry(row, &e.id, &e.title, e.is_task())
+        crate::dnd::drag_entry(row, e, self.row_width.get(), &self.data)
     }
 
     fn entry_row_inner(&self, e: &Entry, group_topic: Option<&str>, cx: &mut Context<Self>) -> Stateful<Div> {

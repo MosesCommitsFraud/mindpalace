@@ -56,11 +56,65 @@ pub fn entry_drag_active(cx: &App) -> bool {
     cx.has_active_drag() && ENTRY_DRAG.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Makes `el` draggable as an entry.
-pub fn drag_entry(el: Stateful<Div>, id: &str, title: &str, task: bool) -> Stateful<Div> {
-    el.on_drag(DraggedEntry { id: id.to_string(), title: title.to_string(), task }, |d, _, _, cx| {
+/// What the dragged entry row shows: a translucent copy of the row at its width.
+pub struct RowGhost {
+    title: String,
+    preview: String,
+    task: bool,
+    done: bool,
+    priority: u8,
+    due: Option<String>,
+    assignee: Option<(String, Hsla, Hsla)>,
+    width: f32,
+}
+
+impl Render for RowGhost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = cx.tokens().clone();
+        div()
+            .w(px(self.width))
+            .opacity(0.82)
+            .font_family("Funnel Sans")
+            .child(
+                surface_card(&t)
+                    .shadow(modal_shadow(&t))
+                    .px_4()
+                    .py_3()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .when(self.task, |d| d.child(checkbox(self.done, self.priority == 4, 0.875, cx)))
+                            .when(self.task && self.priority > 0, |d| d.child(priority_icon(self.priority, 14.875, cx)))
+                            .when(!self.task, |d| d.child(lucide("lightbulb").size_4().text_color(t.muted_foreground)))
+                            .child(div().min_w_0().flex_1().truncate().t_sm().medium().text_color(t.foreground).child(self.title.clone()))
+                            .when_some(self.due.clone(), |d, due| d.child(div().mono().t_px(12., 16.).text_color(t.muted_foreground).child(due)))
+                            .when_some(self.assignee.clone(), |d, (code, bg, fg)| {
+                                d.child(div().flex().h_5().items_center().rounded(px(4.)).px_1p5().mono().text_size(px(10.5)).bg(bg).text_color(fg).child(code))
+                            }),
+                    )
+                    .when(!self.preview.is_empty(), |d| d.child(div().pl(px(24.)).truncate().t_px(13., 19.5).text_color(t.muted_foreground).child(self.preview.clone()))),
+            )
+    }
+}
+
+/// Makes `el` draggable as an entry; the drag shows the whole row, translucent, at `width`.
+pub fn drag_entry(el: Stateful<Div>, e: &mindpalace_core::model::Entry, width: f32, data: &mindpalace_core::model::MindpalaceData) -> Stateful<Div> {
+    let preview = if e.body.is_empty() { e.bullets.first().cloned().unwrap_or_default() } else { e.body.clone() };
+    let due = e.due.as_deref().filter(|_| !e.done).map(mindpalace_core::time::format_due);
+    let ghost = (e.title.clone(), preview, e.is_task(), e.done, e.priority, due, e.assignee.clone().filter(|_| e.is_task()));
+    let _ = data; // the tint depends only on the code
+    el.on_drag(DraggedEntry { id: e.id.clone(), title: e.title.clone(), task: e.is_task() }, move |_, _, _, cx| {
         ENTRY_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
-        cx.new(|_| Ghost { icon: if d.task { "square-check" } else { "lightbulb" }, label: d.title.clone() })
+        let (title, preview, task, done, priority, due, code) = ghost.clone();
+        let t = cx.tokens().clone();
+        let assignee = code.map(|c| {
+            let (bg, fg) = crate::entries::assignee_tint(&c, &mindpalace_core::model::MindpalaceData::default(), &t);
+            (c, bg, fg)
+        });
+        cx.new(|_| RowGhost { title, preview, task, done, priority, due, assignee, width: width.max(280.) })
     })
 }
 
@@ -89,15 +143,21 @@ impl Workspace {
             .relative()
             .flex()
             .flex_col()
-            .p(px(8.))
-            .m(px(-8.))
-            .rounded(px(14.))
+            .p(px(5.))
+            .m(px(-5.))
+            .rounded(px(12.))
             .when(dragging, |d| d.child(drop_field(group.clone(), &t)))
             .map(|d| match body {
                 Some(b) => d.child(b),
                 None => d.child(drop_label(group.clone(), format!("DIREKT IN „{}“ ABLEGEN", name.to_uppercase()), 72., &t)),
             });
-        Some(self.drop_target(el, Some(topic.to_string()), false, cx).into_any_element())
+        Some(self.drop_area(el, Some(topic.to_string()), cx).into_any_element())
+    }
+
+    /// A large drop area (folder section, the page's own entries): accepts entries without filling itself; its dot
+    /// frame (`drop_field`) shows where to drop.
+    pub fn drop_area(&self, el: Stateful<Div>, topic: Option<String>, cx: &mut Context<Self>) -> Stateful<Div> {
+        el.on_drop(cx.listener(move |ws, d: &DraggedEntry, _, cx| ws.move_entry(&d.id, topic.as_deref(), cx)))
     }
 
     /// `el` accepts entries (moved into `topic`, None = Unsortiert) and, with `topics`, topics (moved under it).
@@ -124,20 +184,13 @@ impl Workspace {
 /// While an entry is dragged: a faint dot matrix with a dashed rim behind a drop area (`group` = the drop area's
 /// group name); under the pointer the dots light up (bigger, with a soft halo) and the rim turns solid.
 pub fn drop_field(group: SharedString, t: &crate::theme::Tokens) -> impl IntoElement {
+    // only a frame of dots, the inside stays empty (user, 2026-12-08); under the pointer the frame lights up
     let fg = t.foreground;
-    let rim = a(fg, 0.55);
+    let glow = a(fg, if t.dark { 0.5 } else { 0.25 });
     div()
         .absolute()
         .inset_0()
-        .rounded(px(14.))
-        .overflow_hidden()
-        .border_1()
-        .border_dashed()
-        .border_color(a(fg, 0.22))
-        // GPUI applies group drag styles only to elements with a hitbox: an empty drag_over makes one
-        .drag_over::<DraggedEntry>(|s, _, _, _| s)
-        .group_drag_over::<DraggedEntry>(group.clone(), move |s| s.border_color(rim))
-        .child(crate::dotscope::dot_field(a(fg, 0.16), 1.6, 8., 0.))
+        .child(crate::dotscope::dot_frame(a(fg, 0.28), 2., 6., 12., None))
         .child(
             div()
                 .absolute()
@@ -146,7 +199,7 @@ pub fn drop_field(group: SharedString, t: &crate::theme::Tokens) -> impl IntoEle
                 // GPUI applies group drag styles only to elements with a hitbox: an empty drag_over makes one
                 .drag_over::<DraggedEntry>(|s, _, _, _| s)
                 .group_drag_over::<DraggedEntry>(group, |s| s.opacity(1.))
-                .child(crate::dotscope::dot_field(a(fg, 0.5), 2.4, 8., 0.22)),
+                .child(crate::dotscope::dot_frame(a(fg, 0.85), 2.6, 6., 12., Some(glow))),
         )
 }
 

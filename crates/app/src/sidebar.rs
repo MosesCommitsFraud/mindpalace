@@ -167,6 +167,8 @@ impl Workspace {
                     .gap_0p5()
                     .px_2()
                     .pb_2()
+                    // optically the same air below the logo as above it (measured: 12px top, was 13px below)
+                    .mt(px(-2.))
                     .child(
                         row("search", false, cx)
                             .gap_2()

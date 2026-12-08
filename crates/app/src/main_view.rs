@@ -361,7 +361,7 @@ impl Workspace {
                                             opts.extend(topics.into_iter().map(|(id, p)| crate::select::SelectOption::new(id, p).icon(|| lucide("folder"))));
                                             crate::select::select(
                                                 "topic-choice-p",
-                                                select("topic-choice", "folder", &label, cx),
+                                                select("topic-choice", if self.topic_choice.is_none() { "folder-search" } else { "folder" }, &label, cx),
                                                 rems(18.),
                                                 opts,
                                                 self.topic_choice.as_deref().unwrap_or("auto"),

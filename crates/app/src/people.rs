@@ -58,7 +58,8 @@ impl Workspace {
         // @3xl (48rem) two columns, @7xl (80rem) three.
         let width = self.main_width;
         let content = width - 2. * 1.5 * crate::REM;
-        let cols = if content >= 80. * crate::REM { 3 } else if content >= 48. * crate::REM { 2 } else { 1 };
+        // a column stays at least ~30rem wide, so a row with due date, reminder and tag keeps its title on one or two lines
+        let cols = if content >= 96. * crate::REM { 3 } else if content >= 62. * crate::REM { 2 } else { 1 };
         self.row_width.set((content - (cols - 1) as f32 * 1.5 * crate::REM) / cols as f32 - 2.);
         let mut cards: Vec<AnyElement> = codes.iter().map(|c| self.person_card(Some(c), &d, cx).into_any_element()).collect();
         if !unassigned.is_empty() {
