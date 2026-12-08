@@ -4142,6 +4142,7 @@ dependencies = [
  "anyhow",
  "gpui-kit",
  "mindpalace-core",
+ "rust-embed",
  "serde",
  "serde_json",
 ]

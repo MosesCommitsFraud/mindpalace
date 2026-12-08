@@ -10,5 +10,6 @@ pub mod provider_status;
 pub mod providers;
 pub mod reminders;
 pub mod settings;
+pub mod speech_models;
 pub mod storage;
 pub mod time;

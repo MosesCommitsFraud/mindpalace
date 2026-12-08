@@ -29,6 +29,11 @@ const NAV: [(SettingsTab, &str, &str); 7] = [
 
 /// SettingsSection: title row + grouped card with hairline-divided rows.
 pub fn section(title: &str, rows: Vec<AnyElement>, t: &crate::theme::Tokens) -> Div {
+    section_with(title, None, None, rows, t)
+}
+
+/// SettingsSection with a description under the title and an action at the right of the title row.
+pub fn section_with(title: &str, description: Option<&str>, action: Option<AnyElement>, rows: Vec<AnyElement>, t: &crate::theme::Tokens) -> Div {
     let mut card = div()
         .flex()
         .flex_col()
@@ -44,7 +49,20 @@ pub fn section(title: &str, rows: Vec<AnyElement>, t: &crate::theme::Tokens) -> 
         .flex()
         .flex_col()
         .gap_2p5()
-        .child(div().flex().min_h_7().items_start().px_4().child(div().flex().min_h_7().items_center().t_base().semibold().text_color(t.foreground).child(title.to_string())))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .min_h_7()
+                .items_start()
+                .justify_between()
+                .gap_x_4()
+                .gap_y_1()
+                .px_4()
+                .child(div().flex().min_h_7().items_center().t_base().semibold().text_color(t.foreground).child(title.to_string()))
+                .when_some(action, |d, a| d.child(div().flex().min_h_7().min_w_7().items_center().justify_end().child(a)))
+                .when_some(description, |d, s| d.child(div().w_full().t_xs().text_color(t.muted_foreground).child(s.to_string()))),
+        )
         .child(card)
 }
 
@@ -133,6 +151,149 @@ pub fn switch(id: impl Into<ElementId>, checked: bool, cx: &App) -> Stateful<Div
 }
 
 impl Workspace {
+    fn dictation_page(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        use mindpalace_core::speech_models::{catalog, key_label};
+        let t = cx.tokens().clone();
+        let s = &self.settings;
+        let engine = s.dictation_engine();
+        let language = s.dictation_language();
+        let active = s.dictation_local_model();
+        let engine_label = match engine {
+            "off" => "Aus",
+            "server" => "Server (OpenAI-kompatibel)",
+            _ => "Lokal (eingebaut)",
+        };
+        let engine_desc = match engine {
+            "server" => "Ein Server mit OpenAI-kompatibler Schnittstelle, z. B. vLLM mit Cohere Transcribe auf der DGX Spark.",
+            "local" => "Eingebaut: transkribiert wie Hex komplett lokal auf diesem PC, ohne Server und ohne zusätzliche App.",
+            _ => "Aus: Das Mikrofon wird im Eingabefeld nicht angezeigt.",
+        };
+        let lang_label = match language {
+            "en" => "Englisch",
+            "auto" => "Automatisch erkennen",
+            _ => "Deutsch",
+        };
+        let mut out = vec![section_with(
+            "Diktieren",
+            Some("Taste halten, sprechen, loslassen – der Text erscheint an der Cursorposition im Eingabefeld."),
+            None,
+            vec![
+                setting_row("Spracherkennung", Some(engine_desc.into()), None, Some(select_trigger("dict-engine", None, engine_label.into(), rems(14.), cx).into_any_element()), &t),
+                setting_row("Sprache", None, None, Some(select_trigger("dict-lang", None, lang_label.into(), rems(14.), cx).into_any_element()), &t),
+            ],
+            &t,
+        )
+        .into_any_element()];
+        if engine == "local" {
+            let matching: Vec<_> = catalog().iter().filter(|m| m.supports(language) || m.id == active).collect();
+            let hidden = catalog().len() - matching.len();
+            let mut rows: Vec<AnyElement> = matching
+                .iter()
+                .enumerate()
+                .map(|(i, m)| {
+                    let is_active = m.id == active;
+                    let installed = m.installed();
+                    let success_bg = over(a(t.success, if t.dark { 0.16 } else { 0.08 }), t.background);
+                    let title = div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1p5()
+                        .child(m.name.clone())
+                        .when(is_active, |d| d.child(div().flex().h_5().items_center().rounded_sm().px_1().t_xs().medium().bg(success_bg).text_color(t.success_foreground).child("Aktiv")));
+                    let desc = format!("{}{}", m.note.as_deref().map(|n| format!("{n} ")).unwrap_or_default(), m.facts());
+                    let control = if installed {
+                        div()
+                            .flex()
+                            .gap_2()
+                            .when(!is_active, |d| d.child(button(("use-model", i), BtnVariant::Outline, BtnSize::Default, cx).h_7().child("Verwenden")))
+                            .child(button(("del-model", i), BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("trash").size_4()))
+                            .into_any_element()
+                    } else {
+                        button(("load-model", i), BtnVariant::Outline, BtnSize::Default, cx).h_7().child(lucide("download").size_4()).child("Laden").into_any_element()
+                    };
+                    let note_len = m.note.as_deref().map(|n| n.len() + 1).unwrap_or(0);
+                    let (note_part, facts_part) = desc.split_at(note_len.min(desc.len()));
+                    let desc_el = div().child(note_part.to_string()).child(div().text_color(a(t.muted_foreground, 0.8)).child(facts_part.to_string()));
+                    let _ = desc_el;
+                    setting_row(title, Some(desc), None, Some(control), &t)
+                })
+                .collect();
+            if hidden > 0 {
+                rows.push(setting_row(
+                    format!("{hidden} weitere Modelle für andere Sprachen"),
+                    None,
+                    None,
+                    Some(button("show-all-models", BtnVariant::GhostMuted, BtnSize::Default, cx).h_7().child("Alle anzeigen").into_any_element()),
+                    &t,
+                ));
+            }
+            rows.push(setting_row(
+                "Testen",
+                Some("Lädt das gewählte Modell in den Speicher und transkribiert eine kurze, stille Testaufnahme.".into()),
+                None,
+                Some(button("test-dictation", BtnVariant::Outline, BtnSize::Default, cx).h_7().child("Testen").into_any_element()),
+                &t,
+            ));
+            out.push(
+                section_with(
+                    "Modelle",
+                    Some("Dieselben Modelle wie in Hex. Sie werden einmal von Hugging Face geladen, geprüft und laufen danach komplett offline auf diesem PC (Grafikkarte über Vulkan, sonst Prozessor)."),
+                    Some(button("models-folder", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("folder-open").size_4()).into_any_element()),
+                    rows,
+                    &t,
+                )
+                .into_any_element(),
+            );
+        }
+        if engine != "off" {
+            let hold = s.dictation_hold_key();
+            let mut rows = vec![
+                setting_row(
+                    "Taste zum Sprechen",
+                    Some("Halten zum Sprechen, loslassen zum Einfügen. Kurz tippen startet, nochmal tippen beendet. Esc verwirft.".into()),
+                    None,
+                    Some(select_trigger("hold-key", None, if hold.is_empty() { "Keine (nur Mikrofon-Knopf)".into() } else { key_label(hold) }, rems(12.), cx).into_any_element()),
+                    &t,
+                ),
+                setting_row(
+                    "Nach dem Diktieren automatisch ausformulieren",
+                    Some("Startet „Ausformulieren“ direkt, sobald der Text da ist. In der Schnellerfassung wird dann sofort gespeichert.".into()),
+                    None,
+                    Some(switch("auto-formulate", s.dictation_auto_formulate(), cx).into_any_element()),
+                    &t,
+                ),
+            ];
+            if !s.global_hotkey().is_empty() {
+                let label = s.global_hotkey().replace("Shift", "Umschalt").replace("Control", "Strg").replace("Ctrl", "Strg");
+                rows.push(setting_row(
+                    "Schnellerfassung",
+                    Some("Öffnet überall ein kleines Eingabefenster. Taste gedrückt halten, um direkt zu diktieren.".into()),
+                    None,
+                    Some(
+                        div()
+                            .flex()
+                            .h_5()
+                            .items_center()
+                            .rounded(px(4.))
+                            .border_1()
+                            .border_color(t.border)
+                            .bg(t.background)
+                            .px_1()
+                            .text_size(rems(0.6875))
+                            .medium()
+                            .text_color(t.muted_foreground)
+                            .child(label)
+                            .into_any_element(),
+                    ),
+                    &t,
+                ));
+            }
+            out.push(section("Bedienung", rows, &t).into_any_element());
+        }
+        out
+    }
+
     pub fn render_settings(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
         let tab = self.settings_tab;
@@ -402,6 +563,7 @@ impl Workspace {
                 ]
             }
             SettingsTab::Appearance => self.appearance_page(cx),
+            SettingsTab::Dictation => self.dictation_page(cx),
             SettingsTab::Updates => {
                 let s = &self.settings;
                 vec![section(

@@ -119,6 +119,29 @@ impl Settings {
         (g("light"), g("dark"))
     }
 
+    /// dictation.engine: "off" | "server" | "local"
+    pub fn dictation_engine(&self) -> &str {
+        let e = self.str("/dictation/engine");
+        if e.is_empty() { "local" } else { e }
+    }
+    pub fn dictation_language(&self) -> &str {
+        let l = self.str("/dictation/language");
+        if l.is_empty() { "de" } else { l }
+    }
+    pub fn dictation_local_model(&self) -> &str {
+        let m = self.str("/dictation/localModel");
+        if m.is_empty() { "parakeet_v3" } else { m }
+    }
+    pub fn dictation_hold_key(&self) -> &str {
+        self.str("/dictation/holdKey")
+    }
+    pub fn dictation_auto_formulate(&self) -> bool {
+        self.raw.pointer("/dictation/autoFormulate").and_then(Value::as_bool).unwrap_or(false)
+    }
+    pub fn global_hotkey(&self) -> &str {
+        self.str("/globalHotkey")
+    }
+
     pub fn auto_check_updates(&self) -> bool {
         self.raw.pointer("/autoCheckUpdates").and_then(Value::as_bool).unwrap_or(true)
     }
