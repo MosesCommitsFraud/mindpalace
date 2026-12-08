@@ -55,6 +55,7 @@ impl Workspace {
 
     /// actions.ts toggleDone: a recurring task checked off creates its next occurrence.
     pub fn toggle_done(&mut self, id: &str, cx: &mut Context<Self>) {
+        crate::ui::note_toggle(&format!("done:{id}"));
         let Some(e) = self.data.entries.iter().find(|e| e.id == id) else { return };
         let repeat = !e.done && e.is_task() && e.recurrence.is_some();
         let label = if e.done {
@@ -100,6 +101,7 @@ impl Workspace {
     }
 
     pub fn toggle_subtask(&mut self, entry_id: &str, sub_id: &str, cx: &mut Context<Self>) {
+        crate::ui::note_toggle(&format!("sub:{sub_id}"));
         let (entry_id, sub_id) = (entry_id.to_string(), sub_id.to_string());
         self.commit(
             "Unteraufgabe abgehakt",

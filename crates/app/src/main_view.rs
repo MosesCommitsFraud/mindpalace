@@ -243,26 +243,31 @@ impl Workspace {
         let surface = t.card;
         let show_labels = self.page_width.get() >= 32. * crate::REM;
         let select = |id: &'static str, icon: &str, label: &str, cx: &App| {
-            // ghost chips (Linear): no border until hovered
+            // ComposerSelect: h-7 px-2 gap-1.5, medium text-sm in foreground/80, faint border and fill, icons 3.5
             let tk = cx.tokens();
-            let (hover_bg, hover_fg) = (tk.accent, tk.foreground);
+            let (hover_bg, hover_fg, hover_border) = (tk.accent, tk.foreground, tk.border);
             div()
                 .id(id)
                 .flex()
-                .h(px(28.))
+                .h_7()
                 .min_w_0()
+                .max_w(rems(13.))
                 .flex_shrink_0()
                 .cursor_pointer()
                 .items_center()
                 .gap_1p5()
                 .px_2()
                 .rounded_control()
+                .border_1()
+                .border_color(a(tk.border, 0.6))
+                .bg(a(tk.muted, 0.4))
                 .t_sm()
-                .text_color(tk.muted_foreground)
-                .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-                .child(lucide(icon).size_3p5())
+                .medium()
+                .text_color(a(tk.foreground, 0.8))
+                .hover(move |s| s.bg(hover_bg).text_color(hover_fg).border_color(hover_border))
+                .child(lucide(icon).size_3p5().flex_shrink_0().text_color(tk.muted_foreground))
                 .when(show_labels, |d| d.child(div().min_w_0().truncate().child(label.to_string())))
-                .child(lucide("chevron-down").size_3().opacity(0.7))
+                .child(lucide("chevron-down").size_3p5().flex_shrink_0().text_color(a(tk.foreground, 0.7)))
         };
         div()
             .flex()

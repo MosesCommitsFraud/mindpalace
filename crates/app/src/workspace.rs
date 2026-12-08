@@ -46,6 +46,10 @@ pub struct Workspace {
     pub people_toggled: std::collections::HashSet<String>,
     /// Width of the main area (window minus sidebar), for the Electron app's container-query breakpoints.
     pub main_width: f32,
+    /// Window size in px (settings modal and other viewport-sized layouts).
+    pub viewport: (f32, f32),
+    /// The window's rem size in px (interface size setting).
+    pub rem_px: f32,
     /// Window narrower than 760px: the sidebar becomes an overlay (lib/view.ts useNarrow).
     pub narrow: bool,
     /// Overlay sidebar shown (narrow windows).
@@ -202,6 +206,8 @@ impl Workspace {
             menu_open: None,
             people_toggled: Default::default(),
             main_width: 919.,
+            viewport: (1200., 800.),
+            rem_px: crate::REM,
             narrow: false,
             sidebar_open: false,
             row_width: std::cell::Cell::new(800.),
@@ -409,6 +415,7 @@ impl Workspace {
             self.sidebar_open = !self.sidebar_open;
             cx.notify();
         } else {
+            crate::ui::note_toggle("sidebar");
             self.update_ui(|u| u.sidebar_collapsed = !u.sidebar_collapsed, cx);
         }
     }
@@ -420,6 +427,7 @@ impl Workspace {
     }
 
     pub fn toggle_tree(&mut self, key: &str, cx: &mut Context<Self>) {
+        crate::ui::note_toggle(&format!("tree:{key}"));
         if !self.ui.tree_open.remove(key) {
             self.ui.tree_open.insert(key.to_string());
         }
@@ -633,6 +641,8 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.tokens().clone();
         let vw = f32::from(window.viewport_size().width);
+        self.viewport = (vw, f32::from(window.viewport_size().height));
+        self.rem_px = f32::from(window.rem_size());
         self.narrow = vw < 760.;
         if !self.narrow {
             self.sidebar_open = false;
@@ -712,7 +722,23 @@ impl Render for Workspace {
                 cx.stop_propagation();
             }))
             .when(self.needs_onboarding(), |d| d.child(self.render_onboarding(cx)).child(div().absolute().top_0().right_0().h(px(40.)).child(window_controls(false, &t))))
-            .when(docked && !self.needs_onboarding(), |d| d.child(self.render_sidebar(cx)))
+            .when(!self.narrow && !self.needs_onboarding(), |d| {
+                // folding the docked sidebar (Ctrl+B, the toggle) slides it in or out over 200ms: a clip whose width
+                // runs between 0 and the sidebar's, the sidebar itself keeps its width
+                let w = self.ui.sidebar_width;
+                if crate::ui::just_toggled("sidebar") {
+                    let opening = docked;
+                    d.child(div().h_full().flex_shrink_0().overflow_hidden().child(self.render_sidebar(cx)).with_animation(
+                        ("sidebar-fold", opening as usize),
+                        Animation::new(std::time::Duration::from_millis(200)).with_easing(ease_out_quint()),
+                        move |el, t| el.w(px(w * if opening { t } else { 1. - t })),
+                    ))
+                } else if docked {
+                    d.child(self.render_sidebar(cx))
+                } else {
+                    d
+                }
+            })
             .map(|d| {
                 if self.needs_onboarding() {
                     d
@@ -729,18 +755,28 @@ impl Render for Workspace {
                         .absolute()
                         .inset_0()
                         .flex()
+                        // App.tsx: animate-in slide-in-from-left-4 fade-in duration-150
                         .child(
                             div()
                                 .h_full()
                                 .max_w(relative(0.85))
                                 .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.25), offset: point(px(0.), px(25.)), blur_radius: px(50.), spread_radius: px(-12.), inset: false }])
-                                .child(self.render_sidebar(cx)),
+                                .child(self.render_sidebar(cx))
+                                .with_animation("sidebar-overlay", Animation::new(std::time::Duration::from_millis(150)).with_easing(ease_out_quint()), |el, d| {
+                                    el.opacity(d).relative().left(px(-16. * (1. - d)))
+                                }),
                         )
                         .child(
-                            div().id("sidebar-dim").flex_1().h_full().bg(hsla(0., 0., 0., 0.25)).on_click(cx.listener(|this, _, _, cx| {
-                                this.sidebar_open = false;
-                                cx.notify();
-                            })),
+                            div()
+                                .id("sidebar-dim")
+                                .flex_1()
+                                .h_full()
+                                .bg(hsla(0., 0., 0., 0.25))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.sidebar_open = false;
+                                    cx.notify();
+                                }))
+                                .with_animation("sidebar-dim", Animation::new(std::time::Duration::from_millis(150)), |el, d| el.opacity(d)),
                         ),
                 )
             })
