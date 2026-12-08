@@ -526,6 +526,35 @@ impl Workspace {
     }
 
     fn summary_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        /// The stored summary text (ai::summary_text): "Wer · Wann · Was" rows "- who | when | what", then
+        /// "Festgehalten" with "- fact" lines; anything else as plain lines.
+        fn summary_body(text: &str, t: &crate::theme::Tokens) -> Div {
+            let mut col = div().flex().flex_col().gap_1().px(r(0.625)).pt_1().pb_2().t_px(13., 19.5).text_color(a(t.foreground, 0.86));
+            for line in text.lines() {
+                let l = line.trim();
+                if l.is_empty() {
+                    col = col.child(div().h_2());
+                } else if l == "Wer · Wann · Was" || l == "Festgehalten" {
+                    col = col.child(div().pt_1().child(caps(l, t)));
+                } else if let Some(rest) = l.strip_prefix("- ") {
+                    let parts: Vec<&str> = rest.split(" | ").collect();
+                    col = col.child(if parts.len() == 3 {
+                        div()
+                            .flex()
+                            .gap_3()
+                            .items_baseline()
+                            .child(div().w(rems(3.5)).flex_shrink_0().mono().t_px(12., 16.).text_color(t.muted_foreground).child(parts[0].trim().to_string()))
+                            .child(div().w(rems(6.)).flex_shrink_0().mono().t_px(12., 16.).text_color(t.faint).child(parts[1].trim().to_string()))
+                            .child(div().min_w_0().flex_1().child(parts[2].trim().to_string()))
+                    } else {
+                        div().flex().gap_2().child(div().text_color(t.faint).child("–")).child(div().min_w_0().flex_1().child(rest.to_string()))
+                    });
+                } else {
+                    col = col.child(div().child(l.to_string()));
+                }
+            }
+            col
+        }
         let t = cx.tokens().clone();
         if !self.search.trim().is_empty() {
             return None;
@@ -537,8 +566,11 @@ impl Workspace {
             _ => None,
         }?;
         let row_hover = if t.dark { hsla(0., 0., 1., 0.08) } else { hsla(0., 0., 0., 0.035) };
+        let open_key = format!("sum:{}", self.summary_key().unwrap_or_default());
+        let open = self.ui.group_open.contains(&open_key);
+        let toggle_key = open_key.clone();
         Some(
-            div().p_1p5().child(
+            div().p_1p5().flex().flex_col().child(
                 div()
                     .flex()
                     .items_center()
@@ -546,6 +578,15 @@ impl Workspace {
                     .child(
                         div()
                             .id("summary-row")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let k = toggle_key.clone();
+                                note_toggle(&k);
+                                this.update_ui(|u| {
+                                    if !u.group_open.remove(&k) {
+                                        u.group_open.insert(k);
+                                    }
+                                }, cx);
+                            }))
                             .flex()
                             .flex_1()
                             .h_8()
@@ -561,7 +602,7 @@ impl Workspace {
                             .child(lucide("file-text").size_4().flex_shrink_0().text_color(t.faint))
                             .child(div().min_w_0().flex_1().truncate().child("Zusammenfassung"))
                             .child(div().mono().t_px(12., 16.).text_color(t.faint).child(time::format_date_time(s.at)))
-                            .child(lucide("chevron-right").size_4().flex_shrink_0().text_color(t.muted_foreground)),
+                            .child(turning_chevron(lucide("chevron-down").size_4().flex_shrink_0().text_color(t.muted_foreground), &open_key, open)),
                     )
                     .child({
                         use crate::select::MenuEntry;
@@ -579,7 +620,8 @@ impl Workspace {
                             cx,
                         )
                     }),
-            ),
+            )
+            .when(open, |d| d.child(reveal_part(summary_body(&s.text, &t), &open_key, "body"))),
         )
     }
 
