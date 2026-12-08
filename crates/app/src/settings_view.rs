@@ -401,6 +401,126 @@ impl Workspace {
                     .into_any_element(),
                 ]
             }
+            SettingsTab::Updates => {
+                let s = &self.settings;
+                vec![section(
+                    "Über",
+                    vec![
+                        setting_row(
+                            div().flex().items_center().gap_2().child("Mindpalace").child(
+                                div().font_family("Cascadia Mono").t_xs().font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(env!("CARGO_PKG_VERSION")),
+                            ),
+                            Some("Noch nicht geprüft".into()),
+                            None,
+                            Some(button("check-updates", BtnVariant::Outline, BtnSize::Default, cx).h_7().child("Nach Updates suchen").into_any_element()),
+                            &t,
+                        ),
+                        setting_row(
+                            "Update-Kanal",
+                            Some("Beta enthält Vorabversionen.".into()),
+                            None,
+                            Some(select_trigger("update-channel", None, if s.update_channel() == "beta" { "Beta".into() } else { "Stabil".into() }, rems(10.), cx).into_any_element()),
+                            &t,
+                        ),
+                        setting_row("Automatisch prüfen", Some("Beim Start und alle 4 Stunden.".into()), None, Some(switch("auto-updates", s.auto_check_updates(), cx).into_any_element()), &t),
+                    ],
+                    &t,
+                )
+                .into_any_element()]
+            }
+            SettingsTab::Notifications => {
+                let s = &self.settings;
+                let now = mindpalace_core::time::now_ms();
+                let time = s.default_reminder_time();
+                let time_label = if time.is_empty() { "Aus".to_string() } else { format!("{} Uhr am Fälligkeitstag", time.trim_start_matches('0')) };
+                let menu: Vec<String> = mindpalace_core::reminders::snooze_options(now).into_iter().map(|(l, _)| l).collect();
+                let mut upcoming: Vec<&mindpalace_core::model::Entry> =
+                    self.data.entries.iter().filter(|e| e.remind_at.is_some_and(|r| r > now) && !e.archived && !(e.is_task() && e.done)).collect();
+                upcoming.sort_by_key(|e| e.remind_at);
+                let planned_title = if upcoming.is_empty() {
+                    "Keine Erinnerungen geplant".to_string()
+                } else {
+                    format!("{} {}", upcoming.len(), if upcoming.len() == 1 { "Erinnerung" } else { "Erinnerungen" })
+                };
+                let planned_status = (!upcoming.is_empty()).then(|| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_0p5()
+                        .children(upcoming.iter().take(5).map(|e| {
+                            div()
+                                .flex()
+                                .min_w_0()
+                                .gap_2()
+                                .child(div().flex_shrink_0().text_color(a(t.foreground, 0.7)).child(mindpalace_core::reminders::format_reminder(e.remind_at.unwrap_or(0), now)))
+                                .child(div().truncate().child(e.title.clone()))
+                        }))
+                        .into_any_element()
+                });
+                vec![
+                    section(
+                        "Erinnerungen",
+                        vec![
+                            setting_row(
+                                "Benachrichtigungen",
+                                Some("Windows-Benachrichtigung zur Erinnerungszeit, mit „Erledigt“ und „Später“. Funktioniert, solange Mindpalace läuft – verpasste Erinnerungen kommen beim nächsten Start oder nach dem Aufwachen.".into()),
+                                None,
+                                Some(switch("notif-enabled", s.notifications_enabled(), cx).into_any_element()),
+                                &t,
+                            ),
+                            setting_row(
+                                "Standard-Erinnerung",
+                                Some("Neue Aufgaben mit Fälligkeitsdatum bekommen automatisch eine Erinnerung. Pro Eintrag änderbar.".into()),
+                                None,
+                                Some(select_trigger("default-reminder", None, time_label, rems(14.), cx).into_any_element()),
+                                &t,
+                            ),
+                            setting_row(
+                                "Test-Benachrichtigung",
+                                Some("Zeigt eine Beispiel-Benachrichtigung. Erscheint nichts, prüfe „Benachrichtigungen“ und „Nicht stören“ in den Windows-Einstellungen.".into()),
+                                None,
+                                Some(button("notif-test", BtnVariant::Outline, BtnSize::Default, cx).h_7().child("Testen").into_any_element()),
+                                &t,
+                            ),
+                        ],
+                        &t,
+                    )
+                    .into_any_element(),
+                    section(
+                        "Später-Optionen",
+                        vec![
+                            setting_row(
+                                "Im Erinnerungsmenü",
+                                Some("Auswahl im Menü „Erinnerung …“ eines Eintrags, die früheste zuerst. Bereits vergangene Zeiten (z. B. „Heute 18:00“ am Abend) werden ausgeblendet.".into()),
+                                Some(div().child(format!("Menü jetzt: {}, Benutzerdefiniert …", menu.join(", "))).into_any_element()),
+                                None,
+                                &t,
+                            ),
+                            setting_row(
+                                "In der Benachrichtigung",
+                                Some("„Später“ in der Windows-Benachrichtigung bietet eine kürzere Auswahl.".into()),
+                                Some(div().child(mindpalace_core::reminders::NOTIFICATION_SNOOZE.join(", ")).into_any_element()),
+                                None,
+                                &t,
+                            ),
+                        ],
+                        &t,
+                    )
+                    .into_any_element(),
+                    section(
+                        "Geplant",
+                        vec![setting_row(
+                            planned_title,
+                            upcoming.is_empty().then(|| "Setze eine Erinnerung über das Menü eines Eintrags oder gib einer Aufgabe ein Fälligkeitsdatum.".to_string()),
+                            planned_status,
+                            None,
+                            &t,
+                        )],
+                        &t,
+                    )
+                    .into_any_element(),
+                ]
+            }
             _ => vec![div().t_sm().text_color(t.muted_foreground).child("Diese Seite folgt.").into_any_element()],
         }
     }

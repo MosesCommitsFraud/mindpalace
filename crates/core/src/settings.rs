@@ -104,6 +104,25 @@ impl Settings {
         self.str("/fallbackModel")
     }
 
+    pub fn auto_check_updates(&self) -> bool {
+        self.raw.pointer("/autoCheckUpdates").and_then(Value::as_bool).unwrap_or(true)
+    }
+
+    /// "latest" | "beta"
+    pub fn update_channel(&self) -> &str {
+        let c = self.str("/updateChannel");
+        if c.is_empty() { "latest" } else { c }
+    }
+
+    pub fn notifications_enabled(&self) -> bool {
+        self.raw.pointer("/notifications/enabled").and_then(Value::as_bool).unwrap_or(true)
+    }
+
+    /// "HH:MM" default reminder on the due day, "" = off.
+    pub fn default_reminder_time(&self) -> &str {
+        self.str("/notifications/defaultReminderTime")
+    }
+
     pub fn markdown_mirror(&self) -> bool {
         self.raw.pointer("/markdownMirror").and_then(Value::as_bool).unwrap_or(true)
     }

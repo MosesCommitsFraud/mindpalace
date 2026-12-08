@@ -115,6 +115,30 @@ impl Workspace {
             "@archive" => self.selection = Selection::Archive(None),
             "@chat" => self.chat_open = true,
             "@settings" => self.settings_open = true,
+            "@settings-updates" => {
+                self.settings_open = true;
+                self.settings_tab = crate::settings_view::SettingsTab::Updates;
+            }
+            "@settings-notifications" => {
+                self.settings_open = true;
+                self.settings_tab = crate::settings_view::SettingsTab::Notifications;
+            }
+            "@settings-appearance" => {
+                self.settings_open = true;
+                self.settings_tab = crate::settings_view::SettingsTab::Appearance;
+            }
+            "@settings-providers" => {
+                self.settings_open = true;
+                self.settings_tab = crate::settings_view::SettingsTab::Providers;
+            }
+            "@settings-usage" => {
+                self.settings_open = true;
+                self.settings_tab = crate::settings_view::SettingsTab::Usage;
+            }
+            "@settings-dictation" => {
+                self.settings_open = true;
+                self.settings_tab = crate::settings_view::SettingsTab::Dictation;
+            }
             name => {
                 if let Some(t) = self.data.topics.iter().find(|t| t.name == name) {
                     self.selection = Selection::Topic(t.id.clone());
