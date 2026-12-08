@@ -133,8 +133,10 @@ fn strip_fx(key: String, frac: f32, rows: usize, pitch_pt: f32, fx: Fx, marker: 
             let time = now();
             STRIPS.with(|m| {
                 let mut m = m.borrow_mut();
+                // a new bar starts at its value: no fill-in on first show, so a page that glides in does not
+                // re-rasterize its bars every frame
                 let st = m.entry(key.clone()).or_insert_with(|| StripState {
-                    shown: 0.0,
+                    shown: frac,
                     last: time,
                     img: None,
                     sig: (0, 0, 0, 0, 0),

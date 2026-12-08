@@ -310,6 +310,12 @@ impl Workspace {
             .on_hover(self.hover_listener(hover_key, cx))
             .pl(row_inset() + px(depth as f32 * LEVEL))
             .on_click(cx.listener(move |this, _, _, cx| this.select(Selection::Topic(id.clone()), cx)));
+        let ctx_id = topic.id.clone();
+        r = r.on_mouse_down(MouseButton::Right, cx.listener(move |ws, ev: &MouseDownEvent, _, cx| {
+            cx.stop_propagation();
+            let items = ws.topic_menu_entries(&ctx_id);
+            ws.open_ctx_menu(ev.position, items, Some(format!("topic:{ctx_id}")), cx);
+        }));
         r = crate::dnd::drag_topic(r, &topic.id, &topic.name);
         r = self.drop_target(r, Some(topic.id.clone()), true, cx);
         if !selected {
