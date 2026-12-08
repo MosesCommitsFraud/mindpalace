@@ -190,24 +190,14 @@ impl Workspace {
         let summarize = !searching && matches!(self.selection, Selection::All | Selection::Topic(_) | Selection::Unsorted);
         let is_topic = matches!(self.selection, Selection::Topic(_));
         let label = format!("Mit {} zusammenfassen", self.ai_label());
-        // one mono meta line under the title: what this is and how much is in it
-        let n = self.base_entries(d).len();
-        let entries = if n == 1 { "1 Eintrag".to_string() } else { format!("{n} Einträge") };
+        // a meta line under the title only where it says something: the parent of a subtopic, the hits of a search
         let meta = if searching {
+            let n = self.base_entries(d).len();
             Some(format!("{n} Treffer"))
         } else {
             match &self.selection {
-                Selection::Topic(id) => {
-                    let subs = self.data.child_topics(Some(id)).len();
-                    let parent = self.data.topic(id).and_then(|t| t.parent_id.clone()).map(|p| self.data.topic_path(&p));
-                    let mut parts = vec![parent.unwrap_or_else(|| "Thema".into()), entries];
-                    if subs > 0 {
-                        parts.push(if subs == 1 { "1 Unterthema".into() } else { format!("{subs} Unterthemen") });
-                    }
-                    Some(parts.join(" · "))
-                }
-                Selection::People => None,
-                _ => Some(entries),
+                Selection::Topic(id) => self.data.topic(id).and_then(|t| t.parent_id.clone()).map(|p| self.data.topic_path(&p)),
+                _ => None,
             }
         };
         div()
@@ -442,10 +432,6 @@ impl Workspace {
                         ),
                     ),
             )
-            .when(busy, |d| {
-                // the dots run in the send button; here only what is happening
-                d.child(div().px_1().mono().t_px(12., 16.).text_color(t.faint).child(format!("{} formuliert …", self.ai_label())))
-            })
             .when_some(self.proposals(cx), |d, p| d.child(p))
     }
 

@@ -140,21 +140,6 @@ impl Workspace {
                 .border_color(t.border)
                 .bg(t.card)
                 .shadow(plate_shadow(&t))
-                .child(
-                    div()
-                        .flex()
-                        .h_10()
-                        .items_center()
-                        .gap_2()
-                        .pl_4()
-                        .pr_2()
-                        .border_b_1()
-                        .border_color(a(t.border, 0.5))
-                        .child(div().t_sm().medium().child("Vorschlag"))
-                        .child(div().t_xs().text_color(t.muted_foreground).child(if n == 1 { "1 Eintrag".to_string() } else { format!("{n} Einträge") }))
-                        .child(div().flex_1())
-                        .child(button("drafts-close", BtnVariant::GhostMuted, BtnSize::IconXs, cx).tip("Verwerfen").child(lucide("x").size_3p5()).on_click(cx.listener(|this, _, _, cx| this.discard_drafts(cx)))),
-                )
                 .children(rows)
                 .child(
                     div()
@@ -167,6 +152,7 @@ impl Workspace {
                         .border_t_1()
                         .border_color(a(t.border, 0.5))
                         .child(div().flex_1().mono().t_px(11.5, 16.).text_color(t.faint).child(meta))
+                        .child(button("drafts-discard", BtnVariant::Ghost, BtnSize::Sm, cx).child("Verwerfen").on_click(cx.listener(|this, _, _, cx| this.discard_drafts(cx))))
                         .when(self.import_source.is_none(), |d| {
                             d.child(
                                 button("drafts-again", BtnVariant::Ghost, BtnSize::Sm, cx)

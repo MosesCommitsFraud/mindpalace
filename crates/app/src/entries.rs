@@ -159,24 +159,10 @@ impl Workspace {
         // @container/toolbar: the bar is the page column plus -mx-1/px-1
         let bar_w = (self.page_width.get() + 8.5) / crate::REM;
         let (seg_labels, toggle_label, sort_label) = (bar_w >= 36., bar_w >= 42., bar_w >= 48.);
-        // mono counts beside the filter labels
-        let seg_count = |f: Filter| -> usize {
-            base.iter()
-                .filter(|e| match f {
-                    Filter::All => true,
-                    Filter::Thoughts => !e.is_task(),
-                    Filter::Open => e.is_task() && !e.done,
-                    Filter::Done => e.is_task() && e.done,
-                })
-                .count()
-        };
         let segment = |id: &'static str, label: &'static str, f: Filter, cx: &mut Context<Self>| {
-            let n = seg_count(f);
             let tk = cx.tokens().clone();
             let on = self.filter == f;
-            // segmented toggle: pressed = background (dark: input/72), hover = background/55 (dark: input/32)
-            let hover_bg = a(tk.foreground, 0.04);
-            let on_bg = tk.card;
+            // plain text tabs (Linear / Hex): the active one in full colour with a lit dot, no boxes
             let fg = tk.foreground;
             div()
                 .id(id)
@@ -184,25 +170,10 @@ impl Workspace {
                 .h_6()
                 .items_center()
                 .justify_center()
-                .px(r(0.625) - px(1.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(transparent_black())
+                .px_1p5()
                 .cursor_pointer()
                 .t_sm()
-                .map(|d| {
-                    if on {
-                        d.bg(on_bg).text_color(tk.foreground).border_color(tk.border).shadow(vec![BoxShadow {
-                            color: tk.plate_edge,
-                            offset: point(px(0.), px(1.)),
-                            blur_radius: px(0.),
-                            spread_radius: px(0.),
-                            inset: true,
-                        }])
-                    } else {
-                        d.text_color(tk.muted_foreground).hover(move |s| s.bg(hover_bg).text_color(fg))
-                    }
-                })
+                .map(|d| if on { d.text_color(fg) } else { d.text_color(tk.faint).hover(move |s| s.text_color(fg)) })
                 .gap_1p5()
                 // the active tab carries a lit Hex dot
                 .when(on, |d| {
@@ -215,7 +186,7 @@ impl Workspace {
                 })
                 .map(|d| {
                     if seg_labels {
-                        d.child(label).child(div().mono().t_px(11., 14.).text_color(if on { tk.muted_foreground } else { tk.faint }).child(n.to_string()))
+                        d.child(label)
                     } else {
                         let icon = match f {
                             Filter::All => "layers",
@@ -333,12 +304,7 @@ impl Workspace {
                             .child(
                                 div()
                                     .flex()
-                                    .gap_0p5()
-                                    .rounded(px(8.))
-                                    .border_1()
-                                    .border_color(a(t.border, 0.6))
-                                    .bg(a(t.foreground, if t.dark { 0.025 } else { 0.035 }))
-                                    .p(px(2.))
+                                    .gap_1()
                                     .child(segment("f-all", "Alle", Filter::All, cx))
                                     .child(segment("f-thoughts", "Gedanken", Filter::Thoughts, cx))
                                     .child(segment("f-open", "Offen", Filter::Open, cx))

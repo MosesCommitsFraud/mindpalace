@@ -348,20 +348,6 @@ impl MenuEntry {
     }
 }
 
-/// The menus' dot cursor: a small lit dot in the row's left gutter, visible while the row is hovered.
-fn dot_cursor(group: SharedString, t: &crate::theme::Tokens) -> Div {
-    div()
-        .absolute()
-        .left(px(3.))
-        .top_0()
-        .bottom_0()
-        .flex()
-        .items_center()
-        .opacity(0.)
-        .group_hover(group, |s| s.opacity(1.))
-        .child(lit_dot(true, 3., t))
-}
-
 /// An open right-click menu: where, which rows, and an opened submenu.
 pub struct CtxMenu {
     pub pos: Point<Pixels>,
@@ -462,7 +448,6 @@ impl Workspace {
                         .rounded_control()
                         .pl(px(12.))
                         .pr_2()
-                        .child(dot_cursor(grp, &t))
                         .t_sm()
                         .text_color(fg)
                         .hover(move |s| s.bg(hover))
@@ -640,7 +625,6 @@ fn menu_rows(entries: &[MenuEntry], id: &'static str, ws: &WeakEntity<Workspace>
                     .rounded(rems(0.25))
                     .pl(px(12.))
                     .pr_2()
-                    .child(dot_cursor(grp, t))
                     .py_1()
                     .t_sm()
                     .text_color(fg)
