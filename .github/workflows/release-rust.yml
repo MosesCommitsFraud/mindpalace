@@ -1,0 +1,169 @@
+# Publishes a GitHub release of the Rust app (0.2.0+) that installed apps update from.
+#
+# - Only by hand: "Run workflow" on the rust-rewrite branch (or later master) with a version. It builds the
+#   selected commit and creates tag v<version> on it. With "dry run" it only builds and keeps the installer
+#   as a workflow artifact.
+# - The release carries Mindpalace-Setup-<version>.exe and latest.yml in electron-builder's format, so both
+#   the Rust updater and Electron 0.1.x installs (electron-updater, GitHub provider) find and install it.
+# - Files go to a *draft* release first; it is published only when both are uploaded.
+# - Versions with a hyphen (0.3.0-beta.1) become prereleases (update channel "Beta").
+#
+# Not triggered by tag pushes on purpose: the Electron release.yml reacts to v*.*.* tags.
+# See docs/RELEASE.md.
+name: Release (Rust)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, z. B. 0.2.0 oder 0.3.0-beta.1. Erstellt Tag v<version> auf dem gewählten Commit."
+        required: true
+        type: string
+      dry_run:
+        description: "Dry run: nur bauen und als Workflow-Artefakt ablegen, ohne Tag und Release."
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-v${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  meta:
+    name: Resolve version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      dry_run: ${{ steps.meta.outputs.dry_run }}
+    steps:
+      - id: meta
+        name: Validate version
+        env:
+          RAW_VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+        run: |
+          version="${RAW_VERSION#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$RAW_VERSION' is not a release version like 1.2.3 or 1.2.3-beta.1."
+            exit 1
+          fi
+          prerelease=false
+          if [[ "$version" == *-* ]]; then prerelease=true; fi
+          {
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "prerelease=$prerelease"
+            echo "dry_run=$DRY_RUN"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Refuse a tag that names another commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          existing=""
+          if sha="$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha 2> /dev/null)"; then existing="$sha"; fi
+          if [[ -n "$existing" && "$existing" != "$GITHUB_SHA" ]]; then
+            echo "::error::$TAG already exists on $existing, not on the selected commit $GITHUB_SHA."
+            exit 1
+          fi
+
+      # The updaters only install a higher version.
+      - name: Refuse a version below an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          core="${VERSION%%-*}"
+          highest="$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref' |
+            sed -n 's|^refs/tags/v\([0-9]*\.[0-9]*\.[0-9]*\)$|\1|p' |
+            grep -vxF "$VERSION" | sort -V | tail -n 1 || true)"
+          if [[ -n "$highest" ]] &&
+            [[ "$core" == "$highest" || "$(printf '%s\n%s\n' "$highest" "$core" | sort -V | tail -n 1)" != "$core" ]]; then
+            echo "::error::$VERSION is not above v$highest, the highest released version."
+            exit 1
+          fi
+
+  windows:
+    name: Windows installer
+    needs: meta
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      TAG: ${{ needs.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Tests
+        shell: bash
+        run: cargo test -p mindpalace-core -p mindpalace-dotscope
+
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+          }
+
+      # Sets the workspace version, builds the release exe, the installer and latest.yml.
+      - name: Build installer
+        shell: pwsh
+        run: .\installer\build.ps1 -Version $env:VERSION
+
+      - uses: actions/upload-artifact@v4
+        if: needs.meta.outputs.dry_run == 'true'
+        with:
+          name: mindpalace-${{ needs.meta.outputs.version }}
+          path: |
+            installer/out/Mindpalace-Setup-*.exe
+            installer/out/latest.yml
+          if-no-files-found: error
+
+      - name: Create the tag
+        if: needs.meta.outputs.dry_run != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            echo "$TAG already exists on this commit."
+          else
+            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" > /dev/null
+          fi
+
+      - name: Upload to a draft release and publish
+        if: needs.meta.outputs.dry_run != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PRERELEASE: ${{ needs.meta.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            flags=(--draft --verify-tag --title "$VERSION" --notes "Mindpalace $VERSION")
+            if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); fi
+            gh release create "$TAG" "${flags[@]}"
+          fi
+          gh release upload "$TAG" "installer/out/Mindpalace-Setup-$VERSION.exe" installer/out/latest.yml --clobber
+          assets="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+          for required in "Mindpalace-Setup-$VERSION.exe" "latest.yml"; do
+            grep -qxF "$required" <<< "$assets" || { echo "::error::$required is missing; not publishing."; exit 1; }
+          done
+          flags=(--draft=false)
+          if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); else flags+=(--latest); fi
+          gh release edit "$TAG" "${flags[@]}"

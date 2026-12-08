@@ -22,4 +22,5 @@ pub mod settings;
 pub mod speech_models;
 pub mod storage;
 pub mod time;
+pub mod updater;
 pub mod usage_limits;

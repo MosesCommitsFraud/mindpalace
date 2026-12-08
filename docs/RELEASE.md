@@ -61,3 +61,59 @@ Der Release-Workflow reicht beide bereits an electron-builder weiter; ohne Secre
 npm ci
 npm run dist      # Installer nach release/, ohne Veröffentlichung
 ```
+
+---
+
+# Rust-App (ab 0.2.0)
+
+Ab 0.2.0 ist Mindpalace eine native Rust-App (GPUI, Branch `rust-rewrite`). Sie wird über **dieselben GitHub
+Releases** verteilt; bestehende Electron-Installationen (0.1.x) aktualisieren sich automatisch in die Rust-App.
+
+## Veröffentlichen
+
+*Actions → Release (Rust) → Run workflow* (`.github/workflows/release-rust.yml`), Branch `rust-rewrite` wählen,
+Version eintragen (z. B. `0.2.0`), optional *Dry run*. Der Workflow
+
+- prüft Versionsformat, Tag und dass die Version über dem höchsten Release liegt,
+- führt die Tests von `mindpalace-core` und `mindpalace-dotscope` aus,
+- setzt die Version in `Cargo.toml` (`[workspace.package] version`) und baut mit `installer/build.ps1`
+  `Mindpalace-Setup-<version>.exe` und `latest.yml`,
+- lädt beide in ein Entwurfs-Release und veröffentlicht es erst, wenn beide da sind.
+
+Kein Tag-Trigger: ein `v*.*.*`-Tag startet weiterhin den Electron-Workflow `release.yml`. Im Repo steht die
+Version auf `0.2.0-dev`; nur der Release-Workflow setzt die echte Version.
+
+## Lokal bauen
+
+```powershell
+.\installer\build.ps1 -Version 0.2.0      # oder ohne -Version: Version aus Cargo.toml
+```
+
+Braucht NSIS 3 (`winget install NSIS.NSIS` oder `choco install nsis`; der electron-builder-Cache wird auch
+gefunden). Die NSIS-Plugins INetC und WinShell kommen aus electron-builders `nsis-resources` (Cache oder
+Download). Ergebnis in `installer/out/`.
+
+## Der Installer (`installer/mindpalace.nsi`)
+
+- Pro Benutzer nach `%LOCALAPPDATA%\Programs\mindpalace`, `Mindpalace.exe`, Verknüpfungen „Mindpalace“ mit
+  AppUserModelID `app.mindpalace.desktop`.
+- Dieselben Registry-Schlüssel wie electron-builder (GUID `e051c1ac-87a4-5396-b298-866c4f44232a` = UUID v5 der appId):
+  `HKCU\Software\<GUID>` und `HKCU\…\Uninstall\<GUID>` – in „Apps & Features“ bleibt es ein Eintrag.
+- Liegt dort noch die Electron-App (`resources\app.asar`), ruft er deren Deinstallationsprogramm wie
+  electron-builder auf (`/S /KEEP_APP_DATA --keep-shortcuts --updated`) – Einstellungen (`%APPDATA%\Mindpalace`),
+  Datenordner und Verknüpfungen/Taskleisten-Pins bleiben.
+- Parameter wie bei electron-builder: `/S` still, `--updated` (Update: Desktop-Verknüpfung nicht neu anlegen),
+  `--force-run` (nach stiller Installation starten), `/D=<Ordner>`.
+- Installiert bei Bedarf die Visual-C++-Runtime (wie bisher fürs Diktieren).
+- Das Deinstallationsprogramm löscht nur die eigenen Dateien, nie Einstellungen oder Daten.
+
+## Wie Installationen aktualisieren
+
+- **Electron 0.1.x:** electron-updater liest `latest.yml` des neuesten Releases, lädt
+  `Mindpalace-Setup-<version>.exe` (SHA-512 aus `latest.yml`, ohne `.blockmap` voller Download; keine
+  Signaturprüfung, da `app-update.yml` kein `publisherName` hat) und startet ihn mit `--updated /S --force-run`
+  („Neu starten & installieren“) bzw. `--updated /S` beim Beenden.
+- **Rust-App:** prüft 10 s nach dem Start und alle 4 h (abschaltbar), Kanal „Stabil“ = neuestes Release ohne
+  Vorabversion, „Beta“ mit Vorabversionen. Einstellungen › Über & Updates: Herunterladen (SHA-512-Prüfung, nach
+  `%LOCALAPPDATA%\mindpalace-updater\pending`), dann „Neu starten und installieren“ startet den Installer mit
+  `--updated /S --force-run` und beendet die App. In Debug-Builds aus, außer mit `MINDPALACE_UPDATER_TEST=1`.

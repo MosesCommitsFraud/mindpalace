@@ -639,11 +639,19 @@ impl Workspace {
                             div().flex().items_center().gap_2().child("Mindpalace").child(
                                 div().font_family("Cascadia Mono").t_xs().font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(env!("CARGO_PKG_VERSION")),
                             ),
-                            Some("Noch nicht geprüft".into()),
+                            // updater wiring (updater_ui.rs): status line and the button for the current state
+                            Some(crate::updater_ui::status_text(cx)),
                             None,
-                            Some(button("check-updates", BtnVariant::Outline, BtnSize::Default, cx).h_7().child("Nach Updates suchen").into_any_element()),
+                            crate::updater_ui::action(cx).map(|(label, act)| {
+                                button("check-updates", BtnVariant::Outline, BtnSize::Default, cx).h_7().child(label).on_click(move |_, _, cx| act(cx)).into_any_element()
+                            }),
                             &t,
                         ),
+                        if let Some(notes) = crate::updater_ui::notes(cx) {
+                            setting_row("Neu in dieser Version", Some(notes), None, None, &t)
+                        } else {
+                            div().into_any_element()
+                        },
                         setting_row(
                             "Update-Kanal",
                             Some("Beta enthält Vorabversionen.".into()),

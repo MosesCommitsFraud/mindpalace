@@ -32,6 +32,7 @@ mod state;
 mod theme;
 mod topics;
 mod ui;
+mod updater_ui;
 mod usage_page;
 mod workspace;
 
@@ -65,6 +66,7 @@ fn main() {
             settings.set("/theme", serde_json::json!(m)); // in memory only
         }
         cx.set_global(theme::Tokens::for_settings(&settings, cx.window_appearance()));
+        updater_ui::init(cx);
         // gpui-kit's Root sets the window's rem size from its theme on every frame.
         {
             let kit = gpui_kit::component::Theme::global_mut(cx);
