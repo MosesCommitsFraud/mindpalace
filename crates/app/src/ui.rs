@@ -43,6 +43,12 @@ pub trait Tw: Styled + Sized {
     fn mono(self) -> Self {
         self.font_family(MONO)
     }
+    /// Text beside an icon in a small chip. Funnel Sans centres ascent+descent (1.0 / 0.25 em) in the line box, so
+    /// capitals sit ~0.04 em and lowercase ~0.12 em below the box centre; next to a centred Lucide icon that reads as
+    /// "text too low" (measured on screen: ~1.2px at 12–13px). Lift it by 1px so ink centres coincide.
+    fn cap_lift(self) -> Self {
+        self.relative().top(px(-1.))
+    }
     /// Control radius (Hex/OpenCode `radius.md`): buttons, inputs, selects, menu rows.
     fn rounded_control(self) -> Self {
         self.rounded(px(6.))
@@ -554,9 +560,14 @@ pub fn page_title(lead: impl IntoElement, title: &str, meta: Option<String>, t: 
                 .text_color(t.foreground)
                 .gap_3()
                 .child(div().flex().flex_shrink_0().items_center().child(lead))
-                .child(div().min_w_0().overflow_hidden().text_size(px(22.)).line_height(px(28.)).semibold().child(tracked(title, px(-0.45)))),
+                .child(page_heading(title)),
         )
         .when_some(meta, |d, m| d.child(div().pl(px(48.)).mono().t_px(11.5, 15.).text_color(t.faint).child(m.to_uppercase())))
+}
+
+/// The page title text alone (settings pages: no dot-matrix icon in front, the nav already shows it).
+pub fn page_heading(title: &str) -> Div {
+    div().min_w_0().overflow_hidden().text_size(px(22.)).line_height(px(28.)).semibold().child(tracked(title, px(-0.45)))
 }
 
 /// A Hex plate: the raised surface for cards, the composer and popovers. Hairline border, 10px radius, a lit

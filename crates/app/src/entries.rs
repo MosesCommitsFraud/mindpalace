@@ -343,7 +343,7 @@ impl Workspace {
                         .flex()
                         .flex_col()
                         .gap_1p5()
-                        .child(section_label(&t).child(lucide("folder").size_3p5()).child(label(k)))
+                        .child(section_label(&t).child(lucide("folder").size_3p5()).child(div().cap_lift().child(label(k))))
                         .child(group(&t).child(self.entry_section(items, (!k.is_empty()).then_some(k.as_str()), cx))),
                 );
             }
@@ -624,7 +624,7 @@ impl Workspace {
                             .t_xs()
                             .text_color(a(t.foreground, 0.8))
                             .child(icon)
-                            .child(div().truncate().child(e.title.clone()))
+                            .child(div().truncate().cap_lift().child(e.title.clone()))
                     }))
                     .when(f.sub.len() > preview.len(), |d| d.child(div().flex_shrink_0().pl_0p5().t_xs().text_color(t.muted_foreground).child(format!("+{}", f.sub.len() - preview.len()))))
                     .when(!f.children.is_empty(), |d| {
@@ -911,6 +911,15 @@ impl Workspace {
             .px_4()
             .py_2p5()
             .hover(move |s| s.bg(hover))
+            // double-click anywhere on the row (outside its buttons) edits it, like "Bearbeiten"
+            .on_click({
+                let id = e.id.clone();
+                cx.listener(move |this, ev: &ClickEvent, w, cx| {
+                    if ev.click_count() == 2 {
+                        this.start_edit(&id, w, cx);
+                    }
+                })
+            })
             .child(div().flex().h_5().flex_shrink_0().items_center().child(if is_task {
                 let id = e.id.clone();
                 div()
@@ -961,10 +970,17 @@ impl Workspace {
                                     .line_height(rems(1.25))
                                     .map(|d| if e.done { d.line_through().text_color(t.muted_foreground) } else { d.medium().text_color(t.foreground) })
                                     .child(if e.title.is_empty() { "Ohne Titel".to_string() } else { e.title.clone() })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        note_toggle(&format!("entry:{id}"));
+                                    .on_click(cx.listener(move |this, ev: &ClickEvent, w, cx| {
                                         if !this.expanded.remove(&id) {
                                             this.expanded.insert(id.clone());
+                                        }
+                                        if ev.click_count() >= 2 {
+                                            // double-click: the second toggle undoes the first, so the row keeps its
+                                            // state, and the editor takes its place right away (no visible flip)
+                                            cx.stop_propagation();
+                                            this.start_edit(&id, w, cx);
+                                        } else {
+                                            note_toggle(&format!("entry:{id}"));
                                         }
                                         cx.notify();
                                     })),
@@ -982,7 +998,7 @@ impl Workspace {
                                             div()
                                                 .id(SharedString::from(format!("path-{}", e.id)))
                                                 .tip(full_path.clone())
-                                                // text exactly as tall as the 12px icon, both centred, the same 3px all round (20px like the other chips)
+                                                // text box as tall as the text (no leading), ink lifted onto the icon centre (cap_lift); 3px all round = 20px like the other chips
                                                 .flex()
                                                 .max_w(rems(11.))
                                                 .flex_shrink_0()
@@ -997,7 +1013,7 @@ impl Workspace {
                                                 .line_height(px(12.))
                                                 .text_color(fg)
                                                 .child(lucide("folder").size_3().flex_shrink_0())
-                                                .child(div().truncate().child(p)),
+                                                .child(div().truncate().cap_lift().child(p)),
                                         )
                                     })
                                     .when(!e.subtasks.is_empty(), |d| d.child(div().id(SharedString::from(format!("meter-{}", e.id))).tip(format!("{sub_done} von {} Unteraufgaben erledigt{}", e.subtasks.len(), if expanded { "" } else { " – anzeigen" })).flex().h_5().items_center().px_1().rounded_sm().child(progress_count(format!("subtasks-{}", e.id), sub_done, e.subtasks.len(), if lg { rems(3.) } else { rems(1.75) }, &t))))
