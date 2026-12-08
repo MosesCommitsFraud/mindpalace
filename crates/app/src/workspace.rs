@@ -748,7 +748,7 @@ impl Render for Workspace {
                     let opening = docked;
                     d.child(div().h_full().flex_shrink_0().overflow_hidden().child(self.render_sidebar(cx)).with_animation(
                         ("sidebar-fold", opening as usize),
-                        Animation::new(std::time::Duration::from_millis(200)).with_easing(ease_out_quint()),
+                        Animation::new(crate::ui::anim_ms(200)).with_easing(ease_out_quint()),
                         move |el, t| el.w(px(w * if opening { t } else { 1. - t })),
                     ))
                 } else if docked {
@@ -780,7 +780,7 @@ impl Render for Workspace {
                                 .max_w(relative(0.85))
                                 .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.25), offset: point(px(0.), px(25.)), blur_radius: px(50.), spread_radius: px(-12.), inset: false }])
                                 .child(self.render_sidebar(cx))
-                                .with_animation("sidebar-overlay", Animation::new(std::time::Duration::from_millis(150)).with_easing(ease_out_quint()), |el, d| {
+                                .with_animation("sidebar-overlay", Animation::new(crate::ui::anim_ms(150)).with_easing(ease_out_quint()), |el, d| {
                                     el.opacity(d).relative().left(px(-16. * (1. - d)))
                                 }),
                         )
@@ -794,7 +794,7 @@ impl Render for Workspace {
                                     this.sidebar_open = false;
                                     cx.notify();
                                 }))
-                                .with_animation("sidebar-dim", Animation::new(std::time::Duration::from_millis(150)), |el, d| el.opacity(d)),
+                                .with_animation("sidebar-dim", Animation::new(crate::ui::anim_ms(150)), |el, d| el.opacity(d)),
                         ),
                 )
             })

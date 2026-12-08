@@ -392,7 +392,7 @@ impl Workspace {
 
 /// The drawer slides out from under (or, in the chat, above) its composer.
 fn slide(el: Div, up: bool) -> impl IntoElement {
-    el.with_animation(if up { "mention-up" } else { "mention-in" }, Animation::new(std::time::Duration::from_millis(140)).with_easing(ease_out_quint()), move |el, d| {
+    el.with_animation(if up { "mention-up" } else { "mention-in" }, Animation::new(crate::ui::anim_ms(140)).with_easing(ease_out_quint()), move |el, d| {
         if up { el.opacity(d).mb(px(8. * (1. - d) - 1.)) } else { el.opacity(d).mt(px(-8. * (1. - d))) }
     })
 }

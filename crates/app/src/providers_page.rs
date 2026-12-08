@@ -273,7 +273,7 @@ impl Workspace {
         let fade = |el: Div| {
             el.with_animation(
                 SharedString::from(format!("prov-fade-{selected}")),
-                Animation::new(std::time::Duration::from_millis(160)).with_easing(ease_out_quint()),
+                Animation::new(crate::ui::anim_ms(160)).with_easing(ease_out_quint()),
                 |el, d| el.opacity(d),
             )
         };

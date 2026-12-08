@@ -180,7 +180,7 @@ impl Workspace {
             .child(
                 div().absolute().left_0().bottom_0().h(px(1.5)).w_full().bg(line).with_animation(
                     ("toast-life", toast.id as usize),
-                    Animation::new(Duration::from_millis(6000)),
+                    Animation::new(crate::ui::anim_ms(6000)),
                     |el, d| el.w(relative(1. - d)).opacity(1. - 0.6 * d),
                 ),
             )
@@ -232,7 +232,7 @@ impl Workspace {
             );
         let id = toast.id;
         Some(
-            el.with_animation(("toast", id as usize), Animation::new(Duration::from_millis(180)).with_easing(ease_out_quint()), |el, d| {
+            el.with_animation(("toast", id as usize), Animation::new(crate::ui::anim_ms(180)).with_easing(ease_out_quint()), |el, d| {
                 el.opacity(d).bottom(px(16. - 8. * (1. - d)))
             })
             .into_any_element(),

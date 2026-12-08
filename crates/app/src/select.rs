@@ -122,7 +122,7 @@ fn popup_max_h(window: &Window) -> Pixels {
 fn popped<E: IntoElement + Styled + 'static>(el: E, id: &'static str) -> impl IntoElement {
     el.with_animation(
         id,
-        Animation::new(std::time::Duration::from_millis(120)).with_easing(ease_out_quint()),
+        Animation::new(crate::ui::anim_ms(120)).with_easing(ease_out_quint()),
         |el, d| el.opacity(d).mt(px(-3. * (1. - d))),
     )
 }
@@ -389,7 +389,7 @@ pub fn menu_keyed(id: impl Into<ElementId>, key: Option<String>, trigger: impl I
         };
         dropdown_surface(&t).id("menu-scroll").min_w(min_w).max_h(popup_max_h(window)).overflow_y_scroll().with_animation(
             "menu-pop",
-            Animation::new(std::time::Duration::from_millis(120)).with_easing(ease_out_quint()),
+            Animation::new(crate::ui::anim_ms(120)).with_easing(ease_out_quint()),
             |el, d| el.opacity(d),
         ).children(rows)
     })

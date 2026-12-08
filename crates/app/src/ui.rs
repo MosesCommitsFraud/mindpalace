@@ -75,7 +75,7 @@ pub fn dot_loader(id: impl Into<ElementId>, size: f32, t: &Tokens) -> impl IntoE
     div().flex().flex_shrink_0().items_center().gap(px(size * 0.7)).children((0..3).map(move |i| {
         div().size(px(size)).rounded_full().bg(fg).with_animation(
             ("dl", i as usize),
-            Animation::new(std::time::Duration::from_millis(1050)).repeat(),
+            Animation::new(crate::ui::anim_ms(1050)).repeat(),
             move |el, d| {
                 // each dot peaks a third of the cycle after the one before
                 let p = (d - i as f32 / 3.).rem_euclid(1.);
@@ -237,13 +237,24 @@ thread_local! {
 }
 
 /// How long a toggle counts as fresh: longer than every transition below.
-const TOGGLE_FRESH: std::time::Duration = std::time::Duration::from_millis(450);
+fn toggle_fresh() -> std::time::Duration {
+    anim_ms(450)
+}
+
+/// A transition's duration. `MINDPALACE_DEBUG_SLOWMO=<factor>` stretches every animation, to check in screenshots
+/// that it plays.
+pub fn anim_ms(ms: u64) -> std::time::Duration {
+    thread_local! {
+        static SLOWMO: f64 = std::env::var("MINDPALACE_DEBUG_SLOWMO").ok().and_then(|v| v.parse().ok()).filter(|f: &f64| *f > 0.).unwrap_or(1.);
+    }
+    std::time::Duration::from_millis((ms as f64 * SLOWMO.with(|f| *f)) as u64)
+}
 
 /// Records that `key` (a folder, an entry, a checkbox, the sidebar) was toggled just now.
 pub fn note_toggle(key: &str) {
     TOGGLED.with(|m| {
         let mut m = m.borrow_mut();
-        m.retain(|_, at| at.elapsed() < TOGGLE_FRESH);
+        m.retain(|_, at| at.elapsed() < toggle_fresh());
         m.insert(key.to_string(), std::time::Instant::now());
     });
 }
@@ -251,7 +262,7 @@ pub fn note_toggle(key: &str) {
 /// True while `key`'s last toggle is fresh: elements that appear or change because of it animate, everything else
 /// (first paint, view switches) shows up at once.
 pub fn just_toggled(key: &str) -> bool {
-    TOGGLED.with(|m| m.borrow().get(key).is_some_and(|at| at.elapsed() < TOGGLE_FRESH))
+    TOGGLED.with(|m| m.borrow().get(key).is_some_and(|at| at.elapsed() < toggle_fresh()))
 }
 
 /// Content that opens below a header (folder sections, entry bodies, subtasks, sidebar children): fades in and drops
@@ -265,7 +276,7 @@ pub fn reveal_part<E: IntoElement + Styled + 'static>(el: E, key: &str, part: &s
     if !just_toggled(key) {
         return el.into_any_element();
     }
-    el.with_animation(SharedString::from(format!("reveal-{key}-{part}")), Animation::new(std::time::Duration::from_millis(180)).with_easing(ease_out_quint()), |el, d| {
+    el.with_animation(SharedString::from(format!("reveal-{key}-{part}")), Animation::new(crate::ui::anim_ms(180)).with_easing(ease_out_quint()), |el, d| {
         el.opacity(d).relative().top(px(-4. * (1. - d)))
     })
     .into_any_element()
@@ -277,7 +288,7 @@ pub fn turning_chevron(icon: Icon, key: &str, open: bool) -> AnyElement {
     if !just_toggled(key) {
         return icon.when(!open, |i| i.rotate(radians(closed))).into_any_element();
     }
-    icon.with_animation(SharedString::from(format!("chev-{key}-{open}")), Animation::new(std::time::Duration::from_millis(160)).with_easing(ease_out_quint()), move |i, d| {
+    icon.with_animation(SharedString::from(format!("chev-{key}-{open}")), Animation::new(crate::ui::anim_ms(160)).with_easing(ease_out_quint()), move |i, d| {
         i.rotate(radians(if open { closed * (1. - d) } else { closed * d }))
     })
     .into_any_element()
@@ -296,7 +307,7 @@ pub fn checkbox_anim(checked: bool, urgent: bool, size: f32, key: &str, cx: &App
     let px_size = size * crate::REM;
     if checked {
         let glow = a(t.foreground, if t.dark { 0.5 } else { 0.25 });
-        base.with_animation(id, Animation::new(std::time::Duration::from_millis(220)).with_easing(ease_out_quint()), move |el, d| {
+        base.with_animation(id, Animation::new(crate::ui::anim_ms(220)).with_easing(ease_out_quint()), move |el, d| {
             el.border_color(over_a(t.primary, rest, d))
                 .bg(a(t.primary, d))
                 .shadow(vec![BoxShadow { color: a(glow, 1. - d), offset: point(px(0.), px(0.)), blur_radius: px(px_size * 0.9), spread_radius: px(0.), inset: false }])
@@ -305,7 +316,7 @@ pub fn checkbox_anim(checked: bool, urgent: bool, size: f32, key: &str, cx: &App
         .into_any_element()
     } else {
         let empty = if t.dark { a(t.foreground, 0.03) } else { t.card };
-        base.with_animation(id, Animation::new(std::time::Duration::from_millis(160)).with_easing(ease_out_quint()), move |el, d| {
+        base.with_animation(id, Animation::new(crate::ui::anim_ms(160)).with_easing(ease_out_quint()), move |el, d| {
             el.border_color(over_a(rest, t.primary, d)).bg(over_a(empty, t.primary, d)).when(d < 0.6, |el| {
                 el.child(lucide("check").size(rems(size * 0.72)).text_color(a(t.primary_foreground, 1. - d / 0.6)))
             })
@@ -473,7 +484,7 @@ pub fn hover_slot() -> Div {
 /// Slides hover actions in: width grows from 0 and they fade in over 200ms (Electron: max-width/opacity
 /// transition, ease-out). The animation plays each time the slot appears.
 pub fn slide_in(slot: Div, id: impl Into<ElementId>, max: Pixels) -> impl IntoElement {
-    slot.overflow_hidden().with_animation(id, Animation::new(std::time::Duration::from_millis(200)).with_easing(ease_out_quint()), move |el, delta| {
+    slot.overflow_hidden().with_animation(id, Animation::new(crate::ui::anim_ms(200)).with_easing(ease_out_quint()), move |el, delta| {
         el.max_w(max * delta).opacity(delta)
     })
 }
@@ -482,7 +493,7 @@ pub fn slide_in(slot: Div, id: impl Into<ElementId>, max: Pixels) -> impl IntoEl
 /// no transform on divs, so the card grows from 98.5% of its width (`width`, at most `max_frac` of the parent) and
 /// settles the last 2px into place.
 pub fn pop_in<E: IntoElement + Styled + 'static>(el: E, id: impl Into<ElementId>, width: f32, max_frac: f32) -> impl IntoElement {
-    el.with_animation(id, Animation::new(std::time::Duration::from_millis(150)).with_easing(ease_out_quint()), move |el, d| {
+    el.with_animation(id, Animation::new(crate::ui::anim_ms(150)).with_easing(ease_out_quint()), move |el, d| {
         let k = 0.985 + 0.015 * d;
         el.opacity(d).w(rems(width * k)).max_w(relative(max_frac * k)).mt(px(4. * (1. - d)))
     })
@@ -567,7 +578,7 @@ mod tests {
         note_toggle("test:a");
         assert!(just_toggled("test:a"));
         assert!(!just_toggled("test:b"));
-        std::thread::sleep(TOGGLE_FRESH + std::time::Duration::from_millis(20));
+        std::thread::sleep(toggle_fresh() + std::time::Duration::from_millis(20));
         assert!(!just_toggled("test:a"));
     }
 

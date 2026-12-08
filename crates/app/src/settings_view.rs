@@ -66,7 +66,7 @@ pub fn section_with(title: &str, description: Option<&str>, action: Option<AnyEl
     let card = match crate::settings_search::note_section(title) {
         Some(n) => {
             let (fg, base) = (t.foreground, t.border);
-            card.with_animation(SharedString::from(format!("section-glow-{title}-{n}")), Animation::new(std::time::Duration::from_millis(1600)).with_easing(ease_in_out), move |el, d| {
+            card.with_animation(SharedString::from(format!("section-glow-{title}-{n}")), Animation::new(crate::ui::anim_ms(1600)).with_easing(ease_in_out), move |el, d| {
                 let k = 1. - d;
                 el.border_color(over(a(fg, 0.55 * k), base)).shadow(vec![BoxShadow { color: a(fg, 0.18 * k), offset: point(px(0.), px(0.)), blur_radius: px(14.), spread_radius: px(0.), inset: false }])
             })
@@ -147,7 +147,7 @@ pub fn switch(id: impl Into<ElementId>, checked: bool, cx: &App) -> Stateful<Div
                 .rounded_full()
                 .bg(if checked { t.primary_foreground } else if t.dark { hsla(0., 0., 0.92, 1.) } else { t.card })
                 .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.18), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false }])
-                .with_animation((id, if checked { "on" } else { "off" }), Animation::new(std::time::Duration::from_millis(140)).with_easing(ease_out_quint()), move |el, d| {
+                .with_animation((id, if checked { "on" } else { "off" }), Animation::new(crate::ui::anim_ms(140)).with_easing(ease_out_quint()), move |el, d| {
                     let (from, to) = if checked { (2., w - k - 2.) } else { (w - k - 2., 2.) };
                     el.left(px(from + (to - from) * d))
                 }),
@@ -700,7 +700,7 @@ impl Workspace {
                                     .children(page.into_iter().enumerate().map(|(i, el)| {
                                         div().w_full().max_w(rems(56.)).flex_shrink_0().child(el).with_animation(
                                             SharedString::from(format!("settings-tab-{tab:?}-{i}")),
-                                            Animation::new(std::time::Duration::from_millis(180)).with_easing(ease_out_quint()),
+                                            Animation::new(crate::ui::anim_ms(180)).with_easing(ease_out_quint()),
                                             |el, d| el.opacity(d).mt(px(6. * (1. - d))),
                                         )
                                     }))
@@ -708,7 +708,7 @@ impl Workspace {
                     )
                 // AppModal: opacity + scale .985 → 1 over 150ms ease-out (GPUI has no transform on divs, so the
                 // modal grows from 98.5% of its size)
-                .with_animation("settings-open", Animation::new(std::time::Duration::from_millis(150)).with_easing(ease_out_quint()), move |el, d| {
+                .with_animation("settings-open", Animation::new(crate::ui::anim_ms(150)).with_easing(ease_out_quint()), move |el, d| {
                     let k = 0.985 + 0.015 * d;
                     el.opacity(d).w(px(f.modal_w * k)).h(px(f.modal_h * k))
                 }),

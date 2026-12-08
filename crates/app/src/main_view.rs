@@ -400,7 +400,7 @@ impl Workspace {
                                         .on_click(cx.listener(|this, _, window, cx| this.formulate(window, cx)));
                                     if enabled {
                                         // lights up once when it becomes available
-                                        btn.with_animation("send-on", Animation::new(std::time::Duration::from_millis(220)).with_easing(ease_out_quint()), |el, d| el.opacity(0.4 + 0.6 * d)).into_any_element()
+                                        btn.with_animation("send-on", Animation::new(crate::ui::anim_ms(220)).with_easing(ease_out_quint()), |el, d| el.opacity(0.4 + 0.6 * d)).into_any_element()
                                     } else {
                                         btn.into_any_element()
                                     }
