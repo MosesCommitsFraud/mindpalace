@@ -266,10 +266,10 @@ pub fn summary_schema() -> Value {
     serde_json::json!({
         "type": "object",
         "additionalProperties": false,
-        "required": ["items", "facts"],
+        "required": ["text", "items"],
         "properties": {
-            "items": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["who", "when", "what"], "properties": { "who": s, "when": s, "what": s } } },
-            "facts": { "type": "array", "items": s }
+            "text": s,
+            "items": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["who", "when", "what"], "properties": { "who": s, "when": s, "what": s } } }
         }
     })
 }
@@ -300,12 +300,12 @@ pub fn build_entries_summary_prompt(data: &MindpalaceData, what: &str, list: &[&
     };
     let entries = list.iter().map(|e| fmt(e)).collect::<Vec<_>>().join("\n");
     format!(
-        "Fasse {what} knallhart zusammen: wer macht was bis wann. Unten stehen die Gedanken und Aufgaben dazu.
-- items: jede offene Aufgabe bzw. offene Unteraufgabe als eine Zeile, die zusammengehöriges bündelt. Erledigtes weglassen.
+        "Fasse {what} knapp zusammen. Unten stehen die Gedanken und Aufgaben dazu.
+- text: 2 bis 4 Sätze Fließtext: wo es steht, was entschieden oder festgehalten ist (Zahlen, Termine), was als Nächstes ansteht. Keine Aufzählung.
+- items: wer was zu tun hat: jede offene Aufgabe bzw. offene Unteraufgabe als eine Zeile, die zusammengehöriges bündelt. Erledigtes weglassen.
   - who: Kürzel des Bearbeiters genau wie in [ ] angegeben, sonst leerer String.
   - when: Fälligkeit als JJJJ-MM-TT, sonst leerer String. Nichts erfinden.
   - what: was konkret zu tun ist, im Infinitiv, max. ~70 Zeichen.
-- facts: höchstens 4 harte Fakten aus den Gedanken (Entscheidungen, Zahlen, Termine), je ein kurzer Satz. Leer lassen, wenn es keine gibt.
 VERBOTEN: Einleitungen, Beschreibungen worum es im Thema geht oder was für Aufgaben das sind (also nicht „X bündelt Aufgaben rund um …“), Bewertungen, allgemeine Ratschläge.
 Reiner Text ohne Markdown-Zeichen.
 {STYLE_RULES}
@@ -325,7 +325,8 @@ pub fn build_summary_prompt(data: &MindpalaceData, topic_id: &str) -> String {
     build_entries_summary_prompt(data, &format!("das Thema „{}“", data.topic_path(topic_id)), &list)
 }
 
-/// MainView.tsx summarize: the stored text ("Wer · Wann · Was" rows "who | YYYY-MM-DD | what", then facts).
+/// The stored summary text: the prose block, an empty line, then one "- who | YYYY-MM-DD | what" line per task.
+/// (Older summaries had a "Wer · Wann · Was" header and a "Festgehalten" list; the view still reads those.)
 pub fn summary_text(result: &Value) -> String {
     let clean = |x: &str| x.replace(['|', '\n'], " ").split_whitespace().collect::<Vec<_>>().join(" ");
     let get = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
@@ -344,13 +345,21 @@ pub fn summary_text(result: &Value) -> String {
         })
         .unwrap_or_default();
     items.sort_by(|a, b| (if a.1.is_empty() { "9999" } else { &a.1 }).cmp(if b.1.is_empty() { "9999" } else { &b.1 }));
-    let facts: Vec<String> = result.get("facts").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(clean).filter(|f| !f.is_empty()).collect()).unwrap_or_default();
-    let mut lines = vec!["Wer · Wann · Was".to_string()];
-    lines.extend(items.into_iter().map(|(who, when, what)| format!("- {who} | {when} | {what}")));
-    if !facts.is_empty() {
-        lines.push(String::new());
-        lines.push("Festgehalten".into());
-        lines.extend(facts.into_iter().map(|f| format!("- {f}")));
+    // the prose; an answer in the older shape gets its facts as sentences
+    let mut prose = result.get("text").and_then(Value::as_str).map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
+    if prose.is_empty() {
+        let facts: Vec<String> = result.get("facts").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(clean).filter(|f| !f.is_empty()).collect()).unwrap_or_default();
+        prose = facts.join(" ");
+    }
+    let mut lines = vec![];
+    if !prose.is_empty() {
+        lines.push(prose);
+    }
+    if !items.is_empty() {
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.extend(items.into_iter().map(|(who, when, what)| format!("- {who} | {when} | {what}")));
     }
     lines.join("\n")
 }
@@ -359,13 +368,16 @@ pub fn summary_text(result: &Value) -> String {
 mod summary_tests {
     #[test]
     fn summary_text_sorts_by_date_and_drops_bad_dates() {
-        let v = serde_json::json!({ "items": [
+        let v = serde_json::json!({ "text": "Die Spesen  sind fast fertig.", "items": [
             { "who": "MS", "when": "", "what": "Später" },
             { "who": "MH", "when": "2026-12-09", "what": "Spesen | erstellen" },
             { "who": "", "when": "morgen", "what": "X" }
-        ], "facts": ["Budget 5k"] });
+        ] });
         let t = super::summary_text(&v);
-        assert_eq!(t, "Wer · Wann · Was\n- MH | 2026-12-09 | Spesen erstellen\n- MS |  | Später\n-  |  | X\n\nFesthalten".replace("Festhalten", "Festgehalten\n- Budget 5k"));
+        assert_eq!(t, "Die Spesen sind fast fertig.\n\n- MH | 2026-12-09 | Spesen erstellen\n- MS |  | Später\n-  |  | X");
+        // an answer in the older shape keeps its facts as prose
+        let old = serde_json::json!({ "items": [], "facts": ["Budget 5k."] });
+        assert_eq!(super::summary_text(&old), "Budget 5k.");
     }
 }
 

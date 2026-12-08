@@ -65,6 +65,45 @@ pub fn pick_icon_key(available: &BTreeSet<String>, model: &str, root: Option<&st
     })
 }
 
+/// The model family's display name from a model id or path ("qwen4-35b-a3b" → "Qwen", "gpt-oss-20b" → "GPT-OSS"),
+/// for labels like "Mit Qwen zusammenfassen". None for unknown families.
+pub fn family_name(model: &str) -> Option<&'static str> {
+    let base = model.trim().trim_end_matches('/').rsplit('/').next().unwrap_or("").to_lowercase();
+    const FAMILIES: [(&str, &str); 14] = [
+        ("gpt-oss", "GPT-OSS"),
+        ("deepseek", "DeepSeek"),
+        ("qwen", "Qwen"),
+        ("qwq", "Qwen"),
+        ("llama", "Llama"),
+        ("gemma", "Gemma"),
+        ("mistral", "Mistral"),
+        ("mixtral", "Mixtral"),
+        ("ministral", "Mistral"),
+        ("phi", "Phi"),
+        ("granite", "Granite"),
+        ("glm", "GLM"),
+        ("kimi", "Kimi"),
+        ("nemotron", "Nemotron"),
+    ];
+    {
+        let keys = name_keys(&base);
+        FAMILIES.iter().find(|(k, _)| base.starts_with(k) || keys.iter().any(|s| s == k)).map(|(_, n)| *n)
+    }
+}
+
+#[cfg(test)]
+mod family_tests {
+    #[test]
+    fn family_names() {
+        assert_eq!(super::family_name("qwen4-35b-a3b"), Some("Qwen"));
+        assert_eq!(super::family_name("/models/Meta-Llama-3.1-8B"), Some("Llama"));
+        assert_eq!(super::family_name("llama-3.1-8b-instruct"), Some("Llama"));
+        assert_eq!(super::family_name("openai/gpt-oss-20b"), Some("GPT-OSS"));
+        assert_eq!(super::family_name("DeepSeek-R1"), Some("DeepSeek"));
+        assert_eq!(super::family_name("mystery-7b"), None);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

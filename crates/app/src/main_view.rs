@@ -189,7 +189,7 @@ impl Workspace {
         };
         let summarize = !searching && matches!(self.selection, Selection::All | Selection::Topic(_) | Selection::Unsorted);
         let is_topic = matches!(self.selection, Selection::Topic(_));
-        let label = format!("Mit {} zusammenfassen", self.ai_label());
+        let label = format!("{} zusammenfassen", self.with_ai());
         // a meta line under the title only where it says something: the parent of a subtopic, the hits of a search
         let meta = if searching {
             let n = self.base_entries(d).len();
@@ -252,8 +252,20 @@ impl Workspace {
     pub fn ai_label(&self) -> String {
         match self.settings.active_provider() {
             "codex" => "Codex".into(),
-            "local" => "Lokales Modell".into(),
+            "local" => {
+                let model = self.settings.local_model().to_string();
+                let model = if model.is_empty() { self.local_caps.first().map(|c| c.id.clone()).unwrap_or_default() } else { model };
+                mindpalace_core::model_icons::family_name(&model).map(str::to_string).unwrap_or_else(|| "Lokales Modell".into())
+            }
             _ => "Claude".into(),
+        }
+    }
+
+    /// "Mit … " in correct German: a name as is ("Mit Qwen"), the generic local model in the dative.
+    pub fn with_ai(&self) -> String {
+        match self.ai_label().as_str() {
+            "Lokales Modell" => "Mit lokalem Modell".into(),
+            name => format!("Mit {name}"),
         }
     }
 
@@ -526,32 +538,45 @@ impl Workspace {
     }
 
     fn summary_row(&self, cx: &mut Context<Self>) -> Option<Div> {
-        /// The stored summary text (ai::summary_text): "Wer · Wann · Was" rows "- who | when | what", then
-        /// "Festgehalten" with "- fact" lines; anything else as plain lines.
+        /// The stored summary text (ai::summary_text): a prose block, then "- who | YYYY-MM-DD | what" tasks.
+        /// Older summaries carried "Wer · Wann · Was" / "Festgehalten" headers and "- fact" lines: the headers
+        /// are dropped and the facts join the prose.
         fn summary_body(text: &str, t: &crate::theme::Tokens) -> Div {
-            let mut col = div().flex().flex_col().gap_1().px(r(0.625)).pt_1().pb_2().t_px(13., 19.5).text_color(a(t.foreground, 0.86));
-            for line in text.lines() {
-                let l = line.trim();
-                if l.is_empty() {
-                    col = col.child(div().h_2());
-                } else if l == "Wer · Wann · Was" || l == "Festgehalten" {
-                    col = col.child(div().pt_1().child(caps(l, t)));
-                } else if let Some(rest) = l.strip_prefix("- ") {
-                    let parts: Vec<&str> = rest.split(" | ").collect();
-                    col = col.child(if parts.len() == 3 {
-                        div()
-                            .flex()
-                            .gap_3()
-                            .items_baseline()
-                            .child(div().w(rems(3.5)).flex_shrink_0().mono().t_px(12., 16.).text_color(t.muted_foreground).child(parts[0].trim().to_string()))
-                            .child(div().w(rems(6.)).flex_shrink_0().mono().t_px(12., 16.).text_color(t.faint).child(parts[1].trim().to_string()))
-                            .child(div().min_w_0().flex_1().child(parts[2].trim().to_string()))
-                    } else {
-                        div().flex().gap_2().child(div().text_color(t.faint).child("–")).child(div().min_w_0().flex_1().child(rest.to_string()))
-                    });
-                } else {
-                    col = col.child(div().child(l.to_string()));
+            let mut prose: Vec<String> = vec![];
+            let mut tasks: Vec<(String, String, String)> = vec![];
+            for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && *l != "Wer · Wann · Was" && *l != "Festgehalten") {
+                match line.strip_prefix("- ").map(|rest| rest.split(" | ").map(str::trim).collect::<Vec<_>>()) {
+                    Some(p) if p.len() == 3 => tasks.push((p[0].to_string(), p[1].to_string(), p[2].to_string())),
+                    Some(p) => prose.push(p.join(" | ")),
+                    None => prose.push(line.to_string()),
                 }
+            }
+            let mut col = div().flex().flex_col().gap_2p5().px(r(0.625)).pt_1().pb_2().t_px(13., 19.5).text_color(a(t.foreground, 0.86));
+            if !prose.is_empty() {
+                col = col.child(div().child(prose.join(" ")));
+            }
+            if !tasks.is_empty() {
+                col = col.child(div().flex().flex_col().gap_1().children(tasks.into_iter().map(|(who, when, what)| {
+                    // "bis morgen", "bis 18. Dez."; past dates read as they are ("gestern", "3 T. überfällig")
+                    let due = match mindpalace_core::time::days_until(&when) {
+                        None => String::new(),
+                        Some(d) if d < 0 => mindpalace_core::time::format_due(&when),
+                        Some(_) => format!("bis {}", mindpalace_core::time::format_due(&when)),
+                    };
+                    let anon = who.is_empty();
+                    div()
+                        .flex()
+                        .gap_2()
+                        .items_baseline()
+                        .when(!anon, |d| {
+                            d.child(div().flex_shrink_0().mono().t_px(12., 16.).text_color(t.muted_foreground).child(who))
+                                .child(div().flex_shrink_0().text_color(t.faint).child("→"))
+                        })
+                        .when(anon, |d| d.child(div().flex_shrink_0().text_color(t.faint).child("–")))
+                        .child(div().min_w_0().flex_1().flex().flex_wrap().items_baseline().gap_x_2().child(div().child(what)).when(!due.is_empty(), |d| {
+                            d.child(div().flex_shrink_0().mono().t_px(12., 16.).text_color(t.faint).child(due))
+                        }))
+                })));
             }
             col
         }
