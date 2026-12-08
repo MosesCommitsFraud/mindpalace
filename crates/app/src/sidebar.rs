@@ -59,11 +59,18 @@ fn count(n: usize, cx: &App) -> Div {
     div().ml_auto().flex_shrink_0().mono().t_px(11., 14.).text_color(cx.tokens().faint).child(n.to_string())
 }
 
-fn chevron(open: bool, cx: &App) -> Div {
+/// Disclosure chevron of a tree row; `key` is the row's `tree_open` key (it turns when just toggled).
+fn chevron(open: bool, key: &str, cx: &App) -> Div {
     let t = cx.tokens();
-    div().flex().flex_shrink_0().size_4().items_center().justify_center().rounded_sm().text_color(t.sidebar_muted_foreground).child(
-        lucide("chevron-down").size_3().when(!open, |i| i.rotate(radians(-std::f32::consts::FRAC_PI_2))),
-    )
+    div()
+        .flex()
+        .flex_shrink_0()
+        .size_4()
+        .items_center()
+        .justify_center()
+        .rounded_sm()
+        .text_color(t.sidebar_muted_foreground)
+        .child(turning_chevron(lucide("chevron-down").size_3(), &format!("tree:{key}"), open))
 }
 
 impl Workspace {
@@ -129,20 +136,25 @@ impl Workspace {
             .text_color(t.sidebar_foreground)
             // Title row: logo + wordmark (go home).
             .child(
-                div().flex().h(px(40.)).flex_shrink_0().items_center().gap_2p5().px(rems(1.125)).child(
+                div().flex().h(px(40.)).flex_shrink_0().items_center().px(rems(1.125)).child(
+                    // Logo and wordmark are one unit (Logo.tsx + wordmark, gap-2): the mark and the capitals share a
+                    // 16px line box and are centred on it, so the caps sit on the mark's optical middle
                     div()
                         .id("home")
                         .flex()
+                        .h(px(24.))
                         .items_center()
-                        .gap_2p5()
+                        .gap(px(7.))
+                        .ml(px(-4.))
+                        .px(px(4.))
+                        .rounded_control()
                         .cursor_pointer()
                         .hover(|s| s.opacity(0.8))
                         .on_click(cx.listener(|this, _, _, cx| this.select(Selection::All, cx)))
                         .child(img(logo).size(px(16.)).flex_shrink_0())
-                        // wordmark: Outfit 600 with kerning and tracking -0.025em, outlined to SVG (20.92px font size); its baseline
-                        // sits on the logo's bottom edge
-                        // Hex's wordmark: small, heavy, widely tracked capitals
-                        .child(tracked("MINDPALACE", px(2.)).t_px(12.5, 16.).font_weight(FontWeight(640.)).text_color(t.foreground)),
+                        // Hex's wordmark: small, heavy, tracked capitals; the last letter's tracking is not added, so the
+                        // unit ends at the "E"
+                        .child(tracked("MINDPALACE", px(1.6)).h(px(16.)).items_center().t_px(13., 16.).font_weight(FontWeight(650.)).text_color(t.foreground)),
                 ),
             )
             // Search, new note, undo/redo.
@@ -355,7 +367,7 @@ impl Workspace {
                 r.child(
                     div()
                         .id(SharedString::from(format!("toggle-{}", topic.id)))
-                        .child(chevron(open, cx))
+                        .child(chevron(open, &topic.id, cx))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             this.toggle_tree(&toggle_id, cx);
@@ -366,15 +378,18 @@ impl Workspace {
         let mut out = vec![r.into_any_element()];
         let adding_here = matches!(&self.inline, Some(crate::topics::Inline::NewTopic { parent: Some(p) }) | Some(crate::topics::Inline::NewTask { topic: p }) if *p == topic.id);
         if (open && has_kids) || adding_here {
+            let mut kids: Vec<AnyElement> = vec![];
             if adding_here {
-                out.push(self.inline_row(depth + 1, cx));
+                kids.push(self.inline_row(depth + 1, cx));
             }
             for c in &children {
-                out.extend(self.topic_node(c, depth + 1, d, cx));
+                kids.extend(self.topic_node(c, depth + 1, d, cx));
             }
             for e in &tasks {
-                out.extend(self.task_node(e, depth + 1, cx));
+                kids.extend(self.task_node(e, depth + 1, cx));
             }
+            // the children fade in below their row when it was just unfolded
+            out.push(reveal(div().children(kids), &format!("tree:{}", topic.id)));
         }
         out
     }
@@ -391,7 +406,7 @@ impl Workspace {
             .t_px(13., 18.)
             .text_color(t.sidebar_muted_foreground)
             .pl(pad(depth))
-            .child(checkbox(false, e.priority == 4, 0.875, cx))
+            .child(checkbox_anim(false, e.priority == 4, 0.875, &format!("done:{}", e.id), cx))
             .when(e.priority > 0, |r| r.child(priority_icon(e.priority, 12., cx)))
             .child(div().min_w_0().flex_1().truncate().child(e.title.clone()))
             .when(!e.subtasks.is_empty(), |r| {
@@ -401,7 +416,7 @@ impl Workspace {
                 div()
                     .id(SharedString::from(format!("ttoggle-{}", e.id)))
                     .when(e.subtasks.is_empty(), |d| d.invisible())
-                    .child(chevron(open, cx))
+                    .child(chevron(open, &key, cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.toggle_tree(&toggle_key, cx);
@@ -409,19 +424,21 @@ impl Workspace {
             );
         let mut out = vec![r.into_any_element()];
         if open {
+            let mut subs: Vec<AnyElement> = vec![];
             for s in &e.subtasks {
-                out.push(
+                subs.push(
                     row(SharedString::from(format!("sub-{}", s.id)), false, cx)
                         .h_6()
                         .cursor_default()
                         .t_xs()
                         .text_color(a(t.sidebar_muted_foreground, 0.8))
                         .pl(pad(depth + 1))
-                        .child(checkbox(s.done, false, 0.75, cx))
+                        .child(checkbox_anim(s.done, false, 0.75, &format!("sub:{}", s.id), cx))
                         .child(div().min_w_0().flex_1().truncate().when(s.done, |d| d.line_through()).child(s.text.clone()))
                         .into_any_element(),
                 );
             }
+            out.push(reveal(div().children(subs), &format!("tree:{key}")));
         }
         out
     }

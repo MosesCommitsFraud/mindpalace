@@ -229,6 +229,97 @@ pub fn checkbox(checked: bool, urgent: bool, size: f32, cx: &App) -> Div {
     }
 }
 
+// ---------------------------------------------------------------- state transitions
+
+thread_local! {
+    /// Keys of things the user just opened, closed or ticked, with the time: their next renders animate the change.
+    static TOGGLED: std::cell::RefCell<std::collections::HashMap<String, std::time::Instant>> = Default::default();
+}
+
+/// How long a toggle counts as fresh: longer than every transition below.
+const TOGGLE_FRESH: std::time::Duration = std::time::Duration::from_millis(450);
+
+/// Records that `key` (a folder, an entry, a checkbox, the sidebar) was toggled just now.
+pub fn note_toggle(key: &str) {
+    TOGGLED.with(|m| {
+        let mut m = m.borrow_mut();
+        m.retain(|_, at| at.elapsed() < TOGGLE_FRESH);
+        m.insert(key.to_string(), std::time::Instant::now());
+    });
+}
+
+/// True while `key`'s last toggle is fresh: elements that appear or change because of it animate, everything else
+/// (first paint, view switches) shows up at once.
+pub fn just_toggled(key: &str) -> bool {
+    TOGGLED.with(|m| m.borrow().get(key).is_some_and(|at| at.elapsed() < TOGGLE_FRESH))
+}
+
+/// Content that opens below a header (folder sections, entry bodies, subtasks, sidebar children): fades in and drops
+/// 4px into place over 180ms when `key` was just toggled.
+pub fn reveal<E: IntoElement + Styled + 'static>(el: E, key: &str) -> AnyElement {
+    reveal_part(el, key, "")
+}
+
+/// `reveal` for one of several parts opened by the same toggle (`part` keeps their animation ids apart).
+pub fn reveal_part<E: IntoElement + Styled + 'static>(el: E, key: &str, part: &str) -> AnyElement {
+    if !just_toggled(key) {
+        return el.into_any_element();
+    }
+    el.with_animation(SharedString::from(format!("reveal-{key}-{part}")), Animation::new(std::time::Duration::from_millis(180)).with_easing(ease_out_quint()), |el, d| {
+        el.opacity(d).relative().top(px(-4. * (1. - d)))
+    })
+    .into_any_element()
+}
+
+/// A disclosure chevron (chevron-down, turned -90° while closed) that turns over 160ms when `key` was just toggled.
+pub fn turning_chevron(icon: Icon, key: &str, open: bool) -> AnyElement {
+    let closed = -std::f32::consts::FRAC_PI_2;
+    if !just_toggled(key) {
+        return icon.when(!open, |i| i.rotate(radians(closed))).into_any_element();
+    }
+    icon.with_animation(SharedString::from(format!("chev-{key}-{open}")), Animation::new(std::time::Duration::from_millis(160)).with_easing(ease_out_quint()), move |i, d| {
+        i.rotate(radians(if open { closed * (1. - d) } else { closed * d }))
+    })
+    .into_any_element()
+}
+
+/// `checkbox` that animates ticking (`key` just toggled): the fill fades in, the check grows from 40% and a short
+/// halo glows like a lit Hex dot; unticking fades the fill out.
+pub fn checkbox_anim(checked: bool, urgent: bool, size: f32, key: &str, cx: &App) -> AnyElement {
+    if !just_toggled(key) {
+        return checkbox(checked, urgent, size, cx).into_any_element();
+    }
+    let t = cx.tokens().clone();
+    let id = SharedString::from(format!("tick-{key}-{checked}"));
+    let rest = if urgent { a(t.destructive, 0.75) } else { a(t.foreground, if t.dark { 0.28 } else { 0.24 }) };
+    let base = div().flex().flex_shrink_0().items_center().justify_center().size(rems(size)).rounded(px(4.)).border_1();
+    let px_size = size * crate::REM;
+    if checked {
+        let glow = a(t.foreground, if t.dark { 0.5 } else { 0.25 });
+        base.with_animation(id, Animation::new(std::time::Duration::from_millis(220)).with_easing(ease_out_quint()), move |el, d| {
+            el.border_color(over_a(t.primary, rest, d))
+                .bg(a(t.primary, d))
+                .shadow(vec![BoxShadow { color: a(glow, 1. - d), offset: point(px(0.), px(0.)), blur_radius: px(px_size * 0.9), spread_radius: px(0.), inset: false }])
+                .child(lucide("check").size(rems(size * 0.72 * (0.4 + 0.6 * d))).text_color(t.primary_foreground))
+        })
+        .into_any_element()
+    } else {
+        let empty = if t.dark { a(t.foreground, 0.03) } else { t.card };
+        base.with_animation(id, Animation::new(std::time::Duration::from_millis(160)).with_easing(ease_out_quint()), move |el, d| {
+            el.border_color(over_a(rest, t.primary, d)).bg(over_a(empty, t.primary, d)).when(d < 0.6, |el| {
+                el.child(lucide("check").size(rems(size * 0.72)).text_color(a(t.primary_foreground, 1. - d / 0.6)))
+            })
+        })
+        .into_any_element()
+    }
+}
+
+/// Linear mix of two colours (`k` = 0 → `from`, 1 → `to`), alpha included.
+fn over_a(to: Hsla, from: Hsla, k: f32) -> Hsla {
+    let (f, t) = (Rgba::from(from), Rgba::from(to));
+    Rgba { r: f.r + (t.r - f.r) * k, g: f.g + (t.g - f.g) * k, b: f.b + (t.b - f.b) * k, a: f.a + (t.a - f.a) * k }.into()
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum BtnVariant {
     GhostMuted,
@@ -450,6 +541,16 @@ impl<E: StatefulInteractiveElement + Sized> Tip for E {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn toggles_are_fresh_only_briefly() {
+        assert!(!just_toggled("test:a"));
+        note_toggle("test:a");
+        assert!(just_toggled("test:a"));
+        assert!(!just_toggled("test:b"));
+        std::thread::sleep(TOGGLE_FRESH + std::time::Duration::from_millis(20));
+        assert!(!just_toggled("test:a"));
+    }
 
     #[::core::prelude::v1::test]
     fn hue_matches_js_hash() {
