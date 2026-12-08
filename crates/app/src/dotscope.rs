@@ -1,19 +1,22 @@
-//! Hex's Dot scope in GPUI: the simulation (`sim`, ported from Hex), a CPU port of its shader (`raster`), and
-//! two elements: `strip` (progress as a dot matrix with light flowing through the lit part) and `bubble` (the
-//! recording plate, later the dictation indicator).
+//! Hex's Dot scope in GPUI: the simulation and a CPU port of its shader live in the `mindpalace-dotscope` crate;
+//! this module turns their frames into elements:
+//! - `strip`: progress as a dot matrix (long bars twinkle, short ones rest), `meter` a static one with a marker;
+//! - `working`: Hex's Processing look (the braid turning, light flowing through it) for AI pending states;
+//! - `glyph`: small static dot-matrix pictures for empty states;
+//! - `bubble`: the recording plate (later the dictation indicator).
 //!
 //! Every frame is shaded into a small BGRA image at device resolution and painted as an image sprite. Elements
-//! only animate while they are painted: each paint asks for the next frame, so a strip that is scrolled away or a
-//! closed bubble costs nothing, and with reduce motion (or nothing lit) the frame is static and reused.
+//! only animate while they are painted: each paint asks for the next frame, so anything scrolled away or closed
+//! costs nothing, and with reduce motion (or nothing to animate) the frame is static and reused.
 
 use crate::theme::Tokens;
 use gpui_kit::*;
+use mindpalace_dotscope::fx::{self, Fx, Glyph};
 use mindpalace_dotscope::raster::{self, Frame, Look, Rgb};
-use mindpalace_dotscope::sim::{self, Scope, Stage, Tuning};
+use mindpalace_dotscope::sim::{self, Processing, Scope, Stage, Tuning};
 use smallvec::SmallVec;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::f32::consts::TAU;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -21,7 +24,9 @@ thread_local! {
     static EPOCH: Instant = Instant::now();
     static TICK_PENDING: Cell<bool> = const { Cell::new(false) };
     static STRIPS: RefCell<HashMap<String, StripState>> = RefCell::new(HashMap::new());
-    static BUBBLE: RefCell<Option<BubbleState>> = const { RefCell::new(None) };
+    static FIELDS: RefCell<HashMap<String, FieldState>> = RefCell::new(HashMap::new());
+    static GLYPHS: RefCell<HashMap<(usize, usize, usize, bool), Arc<RenderImage>>> = RefCell::new(HashMap::new());
+    static BUBBLE: RefCell<Option<FieldState>> = const { RefCell::new(None) };
 }
 
 fn now() -> f32 {
@@ -60,37 +65,57 @@ fn paint(window: &mut Window, origin: Point<Pixels>, w: usize, h: usize, img: Ar
     window.paint_image(b, b, Corners::default(), img, 0, false).ok();
 }
 
-// ---------------------------------------------------------------- progress strip
-
-struct StripState {
-    shown: f32,
-    last: f32,
-    img: Option<Arc<RenderImage>>,
-    /// What `img` shows, so a still frame is reused instead of shaded again.
-    sig: (usize, usize, u32, u32, bool),
-    buf: Vec<u8>,
-    column: Vec<[f32; 2]>,
-    bloom: Vec<f32>,
-}
-
-/// The strip's colours: dots in the foreground colour on the card, dimmer base for the resting part.
-fn strip_look(t: &Tokens) -> Look {
+/// Dots in the foreground colour on the page, a dimmer base for resting dots.
+fn page_look(t: &Tokens) -> Look {
     let core = rgb(t.foreground);
     let muted = rgb(t.muted_foreground);
     let base = [0, 1, 2].map(|i| muted[i] + (core[i] - muted[i]) * if t.dark { 0.55 } else { 0.6 });
     Look { dark: t.dark, base, core, plate: [0.0; 4], rim: [0.0; 4], shadow: [0.0; 4] }
 }
 
-/// Progress `frac` as `rows` rows of dots, `pitch_pt` apart (rounded to whole device pixels). The lit part rests
-/// at a steady glow while slow bands of light flow through it left to right (Hex's Flow look, quieter); a new
-/// value eases in. `key` keys the eased value, so it must be stable for the same bar.
+/// The effect of long progress bars: `MINDPALACE_DEBUG_STRIP=twinkle|breathe|flicker|comet|wave|static`, else
+/// Twinkle.
+fn long_fx() -> Fx {
+    thread_local! {
+        static FX: Fx = std::env::var("MINDPALACE_DEBUG_STRIP").ok().and_then(|s| Fx::parse(&s)).unwrap_or_default();
+    }
+    FX.with(|f| *f)
+}
+
+// ---------------------------------------------------------------- strips
+
+struct StripState {
+    shown: f32,
+    last: f32,
+    img: Option<Arc<RenderImage>>,
+    /// What `img` shows, so a still frame is reused instead of shaded again.
+    sig: (usize, usize, u32, u32, u32),
+    buf: Vec<u8>,
+    dots: Vec<[f32; 2]>,
+    light: Vec<f32>,
+    bloom: Vec<f32>,
+}
+
+/// Progress `frac` as `rows` rows of dots, `pitch_pt` apart (rounded to whole device pixels). Bars of two or more
+/// rows (the long ones) twinkle calmly; one-row bars rest. A new value eases in. `key` keys the eased value, so it
+/// must be stable for the same bar.
 pub fn strip(key: impl Into<String>, frac: f32, rows: usize, pitch_pt: f32, t: &Tokens) -> impl IntoElement {
-    let key: String = key.into();
-    let look = strip_look(t);
+    let fx = if rows >= 2 { long_fx() } else { Fx::Static };
+    strip_fx(key.into(), frac, rows, pitch_pt, fx, None, t)
+}
+
+/// A static dot meter (settings: usage limits): `frac` lit, and an optional `marker` column (0..1) lit across all
+/// rows, e.g. where the pace says one should be.
+pub fn meter(key: impl Into<String>, frac: f32, marker: Option<f32>, t: &Tokens) -> impl IntoElement {
+    strip_fx(key.into(), frac, 3, 3.2, Fx::Static, marker, t)
+}
+
+fn strip_fx(key: String, frac: f32, rows: usize, pitch_pt: f32, fx: Fx, marker: Option<f32>, t: &Tokens) -> impl IntoElement {
+    let look = page_look(t);
     let frac = frac.clamp(0.0, 1.0);
     let floor = if t.dark { 0.12 } else { 0.09 };
     // light mode: a dark "glow" on white reads as a smudge, so almost none
-    let bloom_k = if t.dark { 0.14 } else { 0.025 };
+    let bloom_k = if t.dark { 0.12 } else { 0.02 };
     let pad_pt = pitch_pt * 1.2;
     canvas(
         |_, _, _| (),
@@ -112,9 +137,10 @@ pub fn strip(key: impl Into<String>, frac: f32, rows: usize, pitch_pt: f32, t: &
                     shown: 0.0,
                     last: time,
                     img: None,
-                    sig: (0, 0, 0, 0, false),
+                    sig: (0, 0, 0, 0, 0),
                     buf: Vec::new(),
-                    column: Vec::new(),
+                    dots: Vec::new(),
+                    light: Vec::new(),
                     bloom: Vec::new(),
                 });
                 let dt = (time - st.last).clamp(0.0, 0.25);
@@ -128,42 +154,38 @@ pub fn strip(key: impl Into<String>, frac: f32, rows: usize, pitch_pt: f32, t: &
                     st.shown = frac;
                 }
                 let lit_cols = st.shown * columns as f32;
-                let animating = motion && lit_cols > 0.05;
-                let sig = (w, h, st.shown.to_bits(), (look.core[0] * 1000.0) as u32 + if look.dark { 1 } else { 0 }, animating);
-                if animating || st.img.is_none() || st.sig != sig {
-                    // Flow: bands of light every `spacing` device px, moving right at one spacing per `period`.
-                    let k = p / 2.6;
-                    let spacing = (0.7 * w as f32).max(150.0 * k);
-                    let period = 2.6;
-                    let offset = (time / period).fract() * spacing;
-                    let band_w = 9.0 * k;
-                    let light = |x: f32| {
-                        if !animating {
-                            return 0.0;
+                let animating = motion && fx.animates() && lit_cols > 0.05;
+                let effect = if animating { fx } else { Fx::Static };
+                let sig = (
+                    w,
+                    h,
+                    st.shown.to_bits(),
+                    (look.core[0] * 1000.0) as u32 * 2 + look.dark as u32,
+                    if animating { time.to_bits() } else { marker.map_or(u32::MAX, f32::to_bits) },
+                );
+                if st.img.is_none() || st.sig != sig {
+                    fx::strip(effect, columns, rows, lit_cols, time, &mut st.dots, &mut st.light);
+                    if let Some(m) = marker {
+                        let i = ((m.clamp(0.0, 1.0) * columns as f32) as usize).min(columns.saturating_sub(1));
+                        for j in 0..rows {
+                            st.dots[j * columns + i] = [1.0, 1.0];
                         }
-                        let d = (x - offset + spacing / 2.0).rem_euclid(spacing) - spacing / 2.0;
-                        (-(d / band_w) * (d / band_w)).exp()
-                    };
-                    let breath = 0.5 + 0.5 * (time * TAU / 5.5).sin();
-                    st.column.clear();
-                    for i in 0..columns {
-                        let lit = raster::sstep(-0.6, 0.6, lit_cols - (i as f32 + 0.5));
-                        let l = light(x0 + i as f32 * p);
-                        let rest = 0.78 + if animating { 0.05 * breath } else { 0.0 };
-                        st.column.push([lit * (rest + (1.0 - rest) * l), 0.7 + 0.3 * l]);
                     }
-                    let edge = x0 + lit_cols * p;
                     st.bloom.clear();
+                    let light = &st.light;
                     st.bloom.extend((0..w).map(|x| {
-                        let x = x as f32 + 0.5;
-                        bloom_k * raster::sstep(edge + 0.5 * p, edge - 0.5 * p, x) * light(x)
+                        let c = (x as f32 + 0.5 - x0) / p;
+                        let i0 = c.floor().clamp(0.0, (columns - 1) as f32) as usize;
+                        let i1 = (i0 + 1).min(columns - 1);
+                        let k = (c - i0 as f32).clamp(0.0, 1.0);
+                        bloom_k * (light[i0] * (1.0 - k) + light[i1] * k)
                     }));
                     st.buf.resize(w * h * 4, 0);
-                    raster::strip(Frame { w, h, out: &mut st.buf }, columns, rows, pitch, x0, y0, &st.column, &st.bloom, floor, &look);
-                    if let Some(img) = bgra_image(w, h, st.buf.clone()) {
-                        if let Some(old) = st.img.replace(img) {
-                            window.drop_image(old).ok();
-                        }
+                    raster::strip(Frame { w, h, out: &mut st.buf }, columns, rows, pitch, x0, y0, &st.dots, &st.bloom, floor, &look);
+                    if let Some(img) = bgra_image(w, h, st.buf.clone())
+                        && let Some(old) = st.img.replace(img)
+                    {
+                        window.drop_image(old).ok();
                     }
                     st.sig = sig;
                 }
@@ -171,7 +193,9 @@ pub fn strip(key: impl Into<String>, frac: f32, rows: usize, pitch_pt: f32, t: &
                     paint(window, bounds.origin, w, h, img);
                 }
                 if animating || (st.shown - frac).abs() > 0.0 {
-                    tick(window, cx, 33);
+                    // the slow effects look the same at 20 fps and cost a third less
+                    let slow = animating && matches!(fx, Fx::Twinkle | Fx::Breathe) && st.shown == frac;
+                    tick(window, cx, if slow { 50 } else { 33 });
                 }
             });
         },
@@ -180,14 +204,94 @@ pub fn strip(key: impl Into<String>, frac: f32, rows: usize, pitch_pt: f32, t: &
     .h(px(rows as f32 * pitch_pt + 2.0 * pad_pt))
 }
 
-// ---------------------------------------------------------------- recording bubble
+// ---------------------------------------------------------------- live fields (processing, recording)
 
-struct BubbleState {
+struct FieldState {
     scope: Scope,
     last: f32,
     start: f32,
     buf: Vec<u8>,
     img: Option<Arc<RenderImage>>,
+}
+
+impl FieldState {
+    fn new(tuning: Tuning, time: f32) -> Self {
+        Self { scope: Scope::new(tuning), last: time, start: time, buf: Vec::new(), img: None }
+    }
+}
+
+/// Shades one frame of `st`'s scope into an image and paints it centred in `bounds` (odd device sizes, so the
+/// field's middle and with an odd number of columns and rows every dot centre sits on a pixel centre).
+#[allow(clippy::too_many_arguments)]
+fn paint_field(st: &mut FieldState, stage: Stage, loudness: f32, tuning: &Tuning, look: Look, k: f32, dots_only: bool, bounds: Bounds<Pixels>, window: &mut Window, cx: &App) {
+    let s = window.scale_factor();
+    let mut w = (f32::from(bounds.size.width) * s).round() as usize;
+    let mut h = (f32::from(bounds.size.height) * s).round() as usize;
+    w -= 1 - w % 2;
+    h -= 1 - h % 2;
+    let time = now();
+    let dt = (time - st.last).clamp(0.0, 0.1);
+    st.last = time;
+    st.scope.advance(dt, sim::Frame { stage, visible: true, loudness, reduce_motion: cx.reduce_motion() });
+    let pose = st.scope.pose();
+    st.buf.resize(w * h * 4, 0);
+    raster::plate(
+        Frame { w, h, out: &mut st.buf },
+        st.scope.dots(),
+        st.scope.columns(),
+        st.scope.rows(),
+        tuning.spacing,
+        &pose,
+        &look,
+        k,
+        w as f32 / 2.0,
+        h as f32 / 2.0,
+        dots_only,
+    );
+    if let Some(img) = bgra_image(w, h, st.buf.clone()) {
+        if let Some(old) = st.img.replace(img.clone()) {
+            window.drop_image(old).ok();
+        }
+        paint(window, bounds.origin, w, h, img);
+    }
+}
+
+/// The working field's tuning: a small Hex scope (25×5 dots) whose plate is only as wide as the field.
+fn working_tuning() -> Tuning {
+    Tuning { columns: 25.0, rows: 5.0, width: 66.0, processing_width: 66.0, height: 15.0, processing: Processing::Flow, ..Tuning::default() }
+}
+
+/// An AI request is running: Hex's Processing look on the page (no plate): the braid turns while light flows
+/// through it, and it grows in from the middle when it appears. `key` keeps its state while it stays on screen.
+pub fn working(key: impl Into<String>, t: &Tokens) -> impl IntoElement {
+    const PITCH_PT: f32 = 3.2;
+    let key: String = key.into();
+    let look = page_look(t);
+    let tuning = working_tuning();
+    let zoom = PITCH_PT / tuning.spacing;
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, cx| {
+            let s = window.scale_factor();
+            let k = (PITCH_PT * s).round().max(4.0) / tuning.spacing;
+            let time = now();
+            FIELDS.with(|m| {
+                let mut m = m.borrow_mut();
+                let st = m.entry(key.clone()).or_insert_with(|| FieldState::new(tuning, time));
+                // gone for a while: start over, so it grows in again
+                if time - st.last > 0.5 {
+                    *st = FieldState::new(tuning, time);
+                }
+                paint_field(st, Stage::Processing, -120.0, &tuning, look, k, true, bounds, window, cx);
+            });
+            if !cx.reduce_motion() {
+                window.request_animation_frame();
+            }
+        },
+    )
+    .flex_shrink_0()
+    .w(px((tuning.width + 4.0) * zoom))
+    .h(px((tuning.height + 2.0) * zoom))
 }
 
 /// The plate's size in points before the `zoom`: Hex's 112×26 plate plus room for its shadow.
@@ -199,55 +303,75 @@ pub fn bubble(zoom: f32) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, _, window, cx| {
-            let s = window.scale_factor();
             let tuning = Tuning::default();
             // whole device pixels per dot pitch, so all dots are the same pixels
-            let pitch_px = (tuning.spacing * zoom * s).round().max(3.0);
-            let k = pitch_px / tuning.spacing;
-            let mut w = (f32::from(bounds.size.width) * s).round() as usize;
-            let mut h = (f32::from(bounds.size.height) * s).round() as usize;
-            // odd sizes put the plate's middle (and with 43×9 dots every dot centre) on a pixel centre
-            w -= 1 - w % 2;
-            h -= 1 - h % 2;
+            let k = (tuning.spacing * zoom * window.scale_factor()).round().max(3.0) / tuning.spacing;
             let time = now();
-            let motion = !cx.reduce_motion();
             BUBBLE.with(|b| {
                 let mut b = b.borrow_mut();
-                let st = b.get_or_insert_with(|| BubbleState { scope: Scope::new(tuning), last: time, start: time, buf: Vec::new(), img: None });
-                let dt = (time - st.last).clamp(0.0, 0.1);
-                st.last = time;
-                let t = time - st.start;
-                st.scope.advance(
-                    dt,
-                    sim::Frame { stage: Stage::Recording, visible: true, loudness: sim::demo_loudness(t), reduce_motion: !motion },
-                );
-                let pose = st.scope.pose();
-                let look = Look::hud(pose.cool);
-                st.buf.resize(w * h * 4, 0);
-                raster::plate(
-                    Frame { w, h, out: &mut st.buf },
-                    st.scope.dots(),
-                    st.scope.columns(),
-                    st.scope.rows(),
-                    tuning.spacing,
-                    &pose,
-                    &look,
-                    k,
-                    w as f32 / 2.0,
-                    h as f32 / 2.0,
-                );
-                if let Some(img) = bgra_image(w, h, st.buf.clone()) {
-                    if let Some(old) = st.img.replace(img.clone()) {
-                        window.drop_image(old).ok();
-                    }
-                    paint(window, bounds.origin, w, h, img);
-                }
+                let st = b.get_or_insert_with(|| FieldState::new(tuning, time));
+                let loudness = sim::demo_loudness(time - st.start);
+                let look = Look::hud(st.scope.pose().cool);
+                paint_field(st, Stage::Recording, loudness, &tuning, look, k, false, bounds, window, cx);
             });
-            if motion {
+            if !cx.reduce_motion() {
                 window.request_animation_frame();
             }
         },
     )
     .w(px(PLATE_ROOM.0 * zoom))
     .h(px(PLATE_ROOM.1 * zoom))
+}
+
+// ---------------------------------------------------------------- glyphs
+
+/// Which picture an empty state shows.
+#[derive(Clone, Copy)]
+pub enum EmptyGlyph {
+    Note,
+    Search,
+    Trash,
+    Archive,
+}
+
+/// A small static dot-matrix picture for an empty state: dim lit dots over a faint grid.
+pub fn glyph(kind: EmptyGlyph, t: &Tokens) -> impl IntoElement {
+    const PITCH_PT: f32 = 4.8;
+    let g: &'static Glyph = match kind {
+        EmptyGlyph::Note => &Glyph::NOTE,
+        EmptyGlyph::Search => &Glyph::SEARCH,
+        EmptyGlyph::Trash => &Glyph::TRASH,
+        EmptyGlyph::Archive => &Glyph::ARCHIVE,
+    };
+    let look = page_look(t);
+    let floor = if t.dark { 0.1 } else { 0.08 };
+    let (cols, rows) = (g.columns(), g.rows());
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let s = window.scale_factor();
+            let w = (f32::from(bounds.size.width) * s).round().max(1.0) as usize;
+            let h = (f32::from(bounds.size.height) * s).round().max(1.0) as usize;
+            let pitch = (PITCH_PT * s).round().max(4.0) as usize;
+            let p = pitch as f32;
+            let key = (g as *const Glyph as usize, w, h, look.dark);
+            let img = GLYPHS.with(|m| {
+                m.borrow_mut()
+                    .entry(key)
+                    .or_insert_with(|| {
+                        let x0 = ((w as f32 - (cols as f32 - 1.0) * p) / 2.0).floor() + 0.5;
+                        let y0 = ((h as f32 - (rows as f32 - 1.0) * p) / 2.0).floor() + 0.5;
+                        let mut buf = vec![0u8; w * h * 4];
+                        raster::strip(Frame { w, h, out: &mut buf }, cols, rows, pitch, x0, y0, &g.dots(0.55), &[], floor, &look);
+                        bgra_image(w, h, buf).expect("buffer matches its size")
+                    })
+                    .clone()
+            });
+            paint(window, bounds.origin, w, h, img);
+        },
+    )
+    .flex_shrink_0()
+    .mb_2()
+    .w(px(cols as f32 * PITCH_PT + PITCH_PT))
+    .h(px(rows as f32 * PITCH_PT + PITCH_PT))
 }

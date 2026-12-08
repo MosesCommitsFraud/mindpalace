@@ -232,7 +232,8 @@ impl Workspace {
     fn capture(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
         let empty = self.composer.read(cx).value().trim().is_empty();
-        let busy = matches!(self.formulating, Formulating::Running);
+        // MINDPALACE_DEBUG_BUSY=1 shows the pending state without asking the AI (screenshots)
+        let busy = matches!(self.formulating, Formulating::Running) || std::env::var_os("MINDPALACE_DEBUG_BUSY").is_some();
         let outline = if t.dark { a(gpui_kit::white(), 0.05) } else { hsla(0., 0., 0., 0.08) };
         // --chat-composer-glass-surface: card (dark: --surface-raised = card) at --glass-opacity 80%.
         let surface = over(a(t.card, 0.8), t.background);
@@ -376,7 +377,20 @@ impl Workspace {
                         ),
                     ),
             )
-            .when(busy, |d| d.child(div().px_1().t_sm().text_color(t.muted_foreground).child(format!("{} formuliert …", self.ai_label()))))
+            .when(busy, |d| {
+                // Hex's Processing look while the AI works, instead of a spinner
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_1()
+                        .t_sm()
+                        .text_color(t.muted_foreground)
+                        .child(crate::dotscope::working("formulating", &t))
+                        .child(format!("{} formuliert …", self.ai_label())),
+                )
+            })
             .when_some(self.proposals(cx), |d, p| d.child(p))
     }
 
