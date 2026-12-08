@@ -259,11 +259,13 @@ impl Workspace {
             .child(div().min_w_0().flex_1().truncate().child(topic.name.clone()))
             .when(agg.urgent > 0, |r| r.child(priority_icon(4, 12., cx)))
             .when(agg.open > 0 && !hovered, |r| r.child(div().flex_shrink_0().t_xs().text_color(t.sidebar_muted_foreground).child(agg.open.to_string())))
-            .when(hovered, |r| r.child(
+            .when(hovered, |r| r.child(slide_in(
                 hover_slot()
                     .child(button(SharedString::from(format!("tset-{}", topic.id)), BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("settings-2").size(btn_icon_size(BtnSize::IconXs))))
                     .child(button(SharedString::from(format!("tadd-{}", topic.id)), BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("plus").size(btn_icon_size(BtnSize::IconXs)))),
-            ))
+                SharedString::from(format!("tacts-{}", topic.id)),
+                crate::ui::r(3.),
+            )))
             .when(has_kids, |r| {
                 r.child(
                     div()

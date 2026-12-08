@@ -965,7 +965,7 @@ impl Workspace {
                         })))
                     }),
             )
-            .when(hovered, |d| d.child(actions))
+            .when(hovered, |d| d.child(slide_in(actions, SharedString::from(format!("acts-{}", e.id)), r(8.))))
     }
 
     fn done_section(&self, done: &[&Entry], group_topic: Option<&str>, cx: &mut Context<Self>) -> Option<AnyElement> {

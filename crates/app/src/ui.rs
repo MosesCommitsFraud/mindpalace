@@ -281,6 +281,19 @@ pub fn hover_slot() -> Div {
     div().flex().flex_shrink_0().items_center().gap_0p5()
 }
 
+/// Slides hover actions in: width grows from 0 and they fade in over 200ms (Electron: max-width/opacity
+/// transition, ease-out). The animation plays each time the slot appears.
+pub fn slide_in(slot: Div, id: impl Into<ElementId>, max: Pixels) -> impl IntoElement {
+    slot.overflow_hidden().with_animation(id, Animation::new(std::time::Duration::from_millis(200)).with_easing(ease_out_quint()), move |el, delta| {
+        el.max_w(max * delta).opacity(delta)
+    })
+}
+
+/// Fades and scales a dialog in (AppModal: opacity + scale .985 → 1, 150ms).
+pub fn pop_in<E: IntoElement + Styled + 'static>(el: E, id: impl Into<ElementId>) -> impl IntoElement {
+    el.with_animation(id, Animation::new(std::time::Duration::from_millis(150)).with_easing(ease_out_quint()), |el, delta| el.opacity(delta))
+}
+
 /// The brand mark (Logo.tsx): three stacked cards, each cut out behind the one in front. currentColor = fill.
 pub fn logo_svg(dark: bool) -> String {
     let c = if dark { "#fff" } else { "#18181b" };
