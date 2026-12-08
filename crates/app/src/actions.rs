@@ -83,3 +83,60 @@ impl Workspace {
         );
     }
 }
+
+impl Workspace {
+    /// actions.ts trashEntry: the entry moves into data.trash (kept 30 days).
+    pub fn trash_entry(&mut self, id: &str, cx: &mut Context<Self>) {
+        let id = id.to_string();
+        self.commit(
+            move |d| {
+                if let Some(i) = d.entries.iter().position(|e| e.id == id) {
+                    let removed = d.entries.remove(i);
+                    d.trash.push(serde_json::json!({ "id": uid(), "deletedAt": time::now_ms(), "type": "entry", "entry": removed }));
+                }
+            },
+            cx,
+        );
+    }
+
+    pub fn archive_entries(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
+        self.commit(
+            move |d| {
+                let now = time::now_ms();
+                for e in d.entries.iter_mut().filter(|e| ids.contains(&e.id)) {
+                    e.archived = true;
+                    e.archived_at = Some(now);
+                    e.pinned = false;
+                }
+            },
+            cx,
+        );
+    }
+
+    pub fn set_pinned(&mut self, id: &str, pinned: bool, cx: &mut Context<Self>) {
+        let id = id.to_string();
+        self.commit(
+            move |d| {
+                if let Some(e) = d.entries.iter_mut().find(|e| e.id == id) {
+                    e.pinned = pinned;
+                    e.updated_at = time::now_ms();
+                }
+            },
+            cx,
+        );
+    }
+
+    pub fn set_priority(&mut self, id: &str, p: u8, cx: &mut Context<Self>) {
+        let id = id.to_string();
+        self.commit(
+            move |d| {
+                if let Some(e) = d.entries.iter_mut().find(|e| e.id == id) {
+                    e.priority = p;
+                    e.urgent = p == 4;
+                    e.updated_at = time::now_ms();
+                }
+            },
+            cx,
+        );
+    }
+}

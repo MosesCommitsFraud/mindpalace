@@ -39,6 +39,8 @@ pub struct Workspace {
     pub expanded: std::collections::HashSet<String>,
     /// The row under the pointer ("entry:<id>", "topic:<id>"): shows its hover actions.
     pub hovered: Option<String>,
+    /// Key of the row whose menu is open (keeps its hover actions visible).
+    pub menu_open: Option<String>,
     /// Person cards on the Bearbeiter page that were folded / unfolded by the user (this session).
     pub people_toggled: std::collections::HashSet<String>,
     /// Width of the main area (window minus sidebar), for the Electron app's container-query breakpoints.
@@ -96,6 +98,7 @@ impl Workspace {
             assignee_filter: None,
             expanded: Default::default(),
             hovered: None,
+            menu_open: None,
             people_toggled: Default::default(),
             main_width: 919.,
             row_width: std::cell::Cell::new(800.),
@@ -227,7 +230,7 @@ impl Workspace {
     }
 
     pub fn is_hovered(&self, key: &str) -> bool {
-        self.hovered.as_deref() == Some(key)
+        self.hovered.as_deref() == Some(key) || self.menu_open.as_deref() == Some(key)
     }
 
     /// Changes a value in settings.json (shared with the Electron app) and re-renders.

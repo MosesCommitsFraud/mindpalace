@@ -129,3 +129,90 @@ pub fn select(
         }))
     })
 }
+
+/// One row of a DevBench menu (db/menu.tsx MenuItem / MenuSeparator).
+pub enum MenuEntry {
+    Item { icon: Option<&'static str>, label: String, detail: Option<String>, destructive: bool, action: Option<Rc<dyn Fn(&mut Workspace, &mut Context<Workspace>)>> },
+    Separator,
+    Label(String),
+}
+
+impl MenuEntry {
+    pub fn item(icon: &'static str, label: impl Into<String>, action: impl Fn(&mut Workspace, &mut Context<Workspace>) + 'static) -> Self {
+        MenuEntry::Item { icon: Some(icon), label: label.into(), detail: None, destructive: false, action: Some(Rc::new(action)) }
+    }
+    pub fn detail(mut self, d: impl Into<String>) -> Self {
+        if let MenuEntry::Item { detail, .. } = &mut self {
+            *detail = Some(d.into());
+        }
+        self
+    }
+    pub fn destructive(mut self) -> Self {
+        if let MenuEntry::Item { destructive, .. } = &mut self {
+            *destructive = true;
+        }
+        self
+    }
+}
+
+/// A menu popup opened by `trigger` (rows min-h-7 px-2 text-sm, icons 4 muted, destructive in red).
+pub fn menu(id: impl Into<ElementId>, trigger: impl IntoElement, entries: Vec<MenuEntry>, min_w: Rems, cx: &mut Context<Workspace>) -> Popover {
+    menu_keyed(id, None, trigger, entries, min_w, cx)
+}
+
+/// Like `menu`; while open, `Workspace::menu_open` holds `key`, so hover-only actions stay on screen
+/// (Electron: `has-data-popup-open`).
+pub fn menu_keyed(id: impl Into<ElementId>, key: Option<String>, trigger: impl IntoElement, entries: Vec<MenuEntry>, min_w: Rems, cx: &mut Context<Workspace>) -> Popover {
+    let ws = cx.entity().downgrade();
+    let ws_open = ws.clone();
+    let entries = Rc::new(entries);
+    let tokens = cx.tokens().clone();
+    Popover::new(id)
+        .on_open_change(move |open, _, cx| {
+            let key = key.clone();
+            let open = *open;
+            ws_open
+                .update(cx, |ws, cx| {
+                    ws.menu_open = if open { key } else { None };
+                    cx.notify();
+                })
+                .ok();
+        })
+        .trigger(Trigger::new(trigger)).p_0().border_0().bg(transparent_black()).shadow(vec![]).content(move |_state, _window, cx| {
+        let t = tokens.clone();
+        let hover = t.accent;
+        dropdown_surface(&t).min_w(min_w).children(entries.iter().enumerate().map(|(i, e)| match e {
+            MenuEntry::Separator => div().mx_2().my_1().h_px().bg(t.border).into_any_element(),
+            MenuEntry::Label(l) => div().px_2().py_1p5().t_xs().medium().text_color(t.muted_foreground).child(l.clone()).into_any_element(),
+            MenuEntry::Item { icon, label, detail, destructive, action } => {
+                let fg = if *destructive { t.destructive_foreground } else { t.foreground };
+                let icon_fg = if *destructive { t.destructive_foreground } else { a(t.muted_foreground, 0.8) };
+                let ws = ws.clone();
+                let action = action.clone();
+                div()
+                    .id(("menu-item", i))
+                    .flex()
+                    .min_h_7()
+                    .cursor_pointer()
+                    .items_center()
+                    .gap_2()
+                    .rounded_sm()
+                    .px_2()
+                    .py_1()
+                    .t_sm()
+                    .text_color(fg)
+                    .hover(move |s| s.bg(hover))
+                    .when_some(*icon, |d, i| d.child(lucide(i).size_4().flex_shrink_0().text_color(icon_fg)))
+                    .child(div().min_w_0().flex_1().child(label.clone()))
+                    .when_some(detail.clone(), |d, x| d.child(div().ml_auto().pl_3().t_xs().text_color(t.muted_foreground).child(x)))
+                    .on_click(cx.listener(move |state, _, window, cx| {
+                        state.dismiss(window, cx);
+                        if let Some(action) = action.clone() {
+                            ws.update(cx, |ws, cx| action(ws, cx)).ok();
+                        }
+                    }))
+                    .into_any_element()
+            }
+        }))
+    })
+}

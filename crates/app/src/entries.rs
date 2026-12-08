@@ -701,6 +701,45 @@ impl Workspace {
         }))
     }
 
+    /// EntryRow.tsx "Mehr" menu.
+    fn entry_menu(&self, e: &Entry, trigger: impl IntoElement, cx: &mut Context<Self>) -> gpui_kit::component::popover::Popover {
+        use crate::select::{MenuEntry, menu_keyed};
+        let is_task = e.is_task();
+        let id = e.id.clone();
+        let copy_text = format!("{}{}", e.title, if e.body.is_empty() { String::new() } else { format!("\n{}", e.body) });
+        let mut items = vec![
+            MenuEntry::item("copy", "Kopieren", move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()))).detail("für Teams"),
+            MenuEntry::Separator,
+        ];
+        if is_task && !e.done {
+            let label = ["Keine Priorität", "Niedrig", "Mittel", "Hoch", "Dringend"][e.priority.min(4) as usize];
+            items.push(MenuEntry::Label("Priorität".into()));
+            for (p, name) in [(4u8, "Dringend"), (3, "Hoch"), (2, "Mittel"), (1, "Niedrig"), (0, "Keine Priorität")] {
+                let id = id.clone();
+                let mut it = MenuEntry::item("chevron-right", name, move |ws, cx| ws.set_priority(&id, p, cx));
+                if let MenuEntry::Item { icon, .. } = &mut it {
+                    *icon = None;
+                }
+                items.push(if name == label { it.detail("✓") } else { it });
+            }
+            items.push(MenuEntry::Separator);
+        }
+        if is_task && !e.done {
+            items.push(MenuEntry::item("corner-down-right", "Unteraufgabe", |_, _| {}));
+        }
+        items.push(MenuEntry::item("pencil", "Bearbeiten", |_, _| {}));
+        items.push(MenuEntry::item("arrow-right-left", "Thema ändern …", |_, _| {}));
+        items.push(MenuEntry::item("link-2", "Verknüpfen …", |_, _| {}));
+        items.push(MenuEntry::Separator);
+        if !is_task || e.done {
+            let id = id.clone();
+            items.push(MenuEntry::item("archive", "Archivieren", move |ws, cx| ws.archive_entries(vec![id.clone()], cx)));
+        }
+        let tid = id.clone();
+        items.push(MenuEntry::item("trash", "In den Papierkorb", move |ws, cx| ws.trash_entry(&tid, cx)).destructive());
+        menu_keyed(SharedString::from(format!("menu-{}", e.id)), Some(format!("entry:{}", e.id)), trigger, items, rems(14.), cx)
+    }
+
     pub fn entry_row_public(&self, e: &Entry, group_topic: Option<&str>, cx: &mut Context<Self>) -> Stateful<Div> {
         self.entry_row(e, group_topic, cx)
     }
@@ -744,12 +783,17 @@ impl Workspace {
             actions = actions.child(act(format!("addsub-{}", e.id), "corner-down-right", cx));
         }
         if md && !is_task {
-            actions = actions.child(act(format!("pin-{}", e.id), "pin", cx).when(e.pinned, |b| b.text_color(t.primary)));
+            let (id, pinned) = (e.id.clone(), e.pinned);
+            actions = actions.child(
+                act(format!("pin-{}", e.id), "pin", cx)
+                    .when(e.pinned, |b| b.text_color(t.primary))
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_pinned(&id, !pinned, cx))),
+            );
         }
         if md {
             actions = actions.child(act(format!("edit-{}", e.id), "pencil", cx));
         }
-        actions = actions.child(act(format!("more-{}", e.id), "ellipsis", cx));
+        actions = actions.child(self.entry_menu(e, act(format!("more-{}", e.id), "ellipsis", cx), cx));
         div()
             .id(SharedString::from(format!("entry-{}", e.id)))
             .on_hover(self.hover_listener(hover_key, cx))
