@@ -417,26 +417,47 @@ pub enum EmptyGlyph {
     Search,
     Trash,
     Archive,
+    Folder,
+    Layers,
+    Inbox,
+    Person,
 }
 
 /// A small static dot-matrix picture for an empty state: dim lit dots over a faint grid.
 pub fn glyph(kind: EmptyGlyph, t: &Tokens) -> impl IntoElement {
     // plays the reveal once when the glyph appears; the id is per picture
     let t = t.clone();
-    div().with_animation(
+    div().mb_2().with_animation(
         ("glyph-reveal", kind as usize),
         Animation::new(crate::ui::anim_ms(950)).with_easing(ease_out_quint()),
-        move |el, d| el.child(glyph_at(kind, d, &t)),
+        move |el, d| el.child(glyph_at(kind, d, 4.8, 0.55, &t)),
     )
 }
 
-fn glyph_at(kind: EmptyGlyph, reveal: f32, t: &Tokens) -> impl IntoElement {
-    const PITCH_PT: f32 = 4.8;
+/// The glyph beside a page title: title-sized (2.6pt pitch), brighter, lit once along the scan when the page
+/// appears (`key` changes with the page), then a cached still picture.
+pub fn heading_glyph(kind: EmptyGlyph, key: impl Into<SharedString>, t: &Tokens) -> impl IntoElement {
+    let t = t.clone();
+    let key: SharedString = key.into();
+    div().with_animation(
+        SharedString::from(format!("head-glyph-{key}")),
+        Animation::new(crate::ui::anim_ms(700)).with_easing(ease_out_quint()),
+        move |el, d| el.child(glyph_at(kind, d, 3.2, 0.9, &t)),
+    )
+}
+
+fn glyph_at(kind: EmptyGlyph, reveal: f32, pitch_pt: f32, level: f32, t: &Tokens) -> impl IntoElement {
+    #[allow(non_snake_case)]
+    let PITCH_PT: f32 = pitch_pt;
     let g: &'static Glyph = match kind {
         EmptyGlyph::Note => &Glyph::NOTE,
         EmptyGlyph::Search => &Glyph::SEARCH,
         EmptyGlyph::Trash => &Glyph::TRASH,
         EmptyGlyph::Archive => &Glyph::ARCHIVE,
+        EmptyGlyph::Folder => &Glyph::FOLDER,
+        EmptyGlyph::Layers => &Glyph::LAYERS,
+        EmptyGlyph::Inbox => &Glyph::INBOX,
+        EmptyGlyph::Person => &Glyph::PERSON,
     };
     let look = page_look(t);
     let floor = if t.dark { 0.1 } else { 0.08 };
@@ -447,7 +468,7 @@ fn glyph_at(kind: EmptyGlyph, reveal: f32, t: &Tokens) -> impl IntoElement {
             let s = window.scale_factor();
             let w = (f32::from(bounds.size.width) * s).round().max(1.0) as usize;
             let h = (f32::from(bounds.size.height) * s).round().max(1.0) as usize;
-            let pitch = (PITCH_PT * s).round().max(4.0) as usize;
+            let pitch = (PITCH_PT * s).round().max(3.0) as usize;
             let p = pitch as f32;
             let key = (g as *const Glyph as usize, w, h, look.dark);
             // a scan reveal while the glyph appears (`reveal` < 1, driven by the element's animation): cells light up
@@ -457,7 +478,7 @@ fn glyph_at(kind: EmptyGlyph, reveal: f32, t: &Tokens) -> impl IntoElement {
                 let y0 = ((h as f32 - (rows as f32 - 1.0) * p) / 2.0).floor() + 0.5;
                 let front = reveal * 1.35;
                 let span = (cols + rows) as f32;
-                let mut dots = g.dots(0.55);
+                let mut dots = g.dots(level);
                 for j in 0..rows {
                     for i in 0..cols {
                         let at = (i + j) as f32 / span;
@@ -484,7 +505,7 @@ fn glyph_at(kind: EmptyGlyph, reveal: f32, t: &Tokens) -> impl IntoElement {
                         let x0 = ((w as f32 - (cols as f32 - 1.0) * p) / 2.0).floor() + 0.5;
                         let y0 = ((h as f32 - (rows as f32 - 1.0) * p) / 2.0).floor() + 0.5;
                         let mut buf = vec![0u8; w * h * 4];
-                        raster::strip(Frame { w, h, out: &mut buf }, cols, rows, pitch, x0, y0, &g.dots(0.55), &[], floor, &look);
+                        raster::strip(Frame { w, h, out: &mut buf }, cols, rows, pitch, x0, y0, &g.dots(level), &[], floor, &look);
                         bgra_image(w, h, buf).expect("buffer matches its size")
                     })
                     .clone()
@@ -493,7 +514,6 @@ fn glyph_at(kind: EmptyGlyph, reveal: f32, t: &Tokens) -> impl IntoElement {
         },
     )
     .flex_shrink_0()
-    .mb_2()
     .w(px(cols as f32 * PITCH_PT + PITCH_PT))
     .h(px(rows as f32 * PITCH_PT + PITCH_PT))
 }
