@@ -107,6 +107,12 @@ pub struct Workspace {
     pub person_edit: Option<crate::person_editor::PersonEdit>,
     /// Folder picked in the onboarding.
     pub onboarding_dir: Option<std::path::PathBuf>,
+    /// Running / last CLI install per provider id (cli_ui.rs).
+    pub cli_install: std::collections::HashMap<String, mindpalace_core::cli_manager::Progress>,
+    /// The import dialog (import_dialog.rs).
+    pub import: Option<crate::import_dialog::ImportState>,
+    /// entry.source for the proposals of an imported message ("outlook", "mail", "teams", "text", "web").
+    pub import_source: Option<String>,
     /// @-drawer state: tab, highlighted row, "@" position the user closed it at.
     pub mention_kind: crate::mention::MentionKind,
     pub mention_index: usize,
@@ -233,6 +239,9 @@ impl Workspace {
             summarizing: None,
             person_edit: None,
             onboarding_dir: None,
+            cli_install: Default::default(),
+            import: None,
+            import_source: None,
             mention_kind: Default::default(),
             mention_index: 0,
             mention_dismissed: None,
@@ -244,6 +253,8 @@ impl Workspace {
         // Capture.tsx autoFocus: the composer has the keyboard at startup
         this.composer.update(cx, |s, cx| s.focus(window, cx));
         this.refresh_provider_status(cx);
+        this.auto_update_clis(cx);
+        this.apply_debug_import(cx);
         this.refresh_usage(cx);
         this.apply_debug_view();
         this
@@ -454,11 +465,18 @@ impl Workspace {
         let Formulating::Done { drafts, note, .. } = std::mem::replace(&mut self.formulating, Formulating::Idle) else { return };
         let time = self.settings.default_reminder_time().to_string();
         let label = if drafts.len() == 1 { format!("„{}“ angelegt", drafts[0].title) } else { format!("{} Einträge angelegt", drafts.len()) };
-        self.commit_toast(label, move |d| { mindpalace_core::capture::add_drafts(d, &drafts, &note, &time); }, cx);
+        let source = self.import_source.take();
+        self.commit_toast(label, move |d| {
+            let ids = mindpalace_core::capture::add_drafts(d, &drafts, &note, &time);
+            for e in d.entries.iter_mut().filter(|e| source.is_some() && ids.contains(&e.id)) {
+                e.source = source.clone();
+            }
+        }, cx);
         self.composer.update(cx, |s, cx| s.set_value("", window, cx));
     }
 
     pub fn discard_drafts(&mut self, cx: &mut Context<Self>) {
+        self.import_source = None;
         self.formulating = Formulating::Idle;
         cx.notify();
     }
@@ -623,6 +641,8 @@ impl Render for Workspace {
             .font_family("Funnel Sans")
             .t_base()
             .track_focus(&self.focus)
+            // Outlook / Explorer files dropped on the window are imported (importer.ts importFromDrop)
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.import_files(paths.paths().to_vec(), cx)))
             // like a browser: pressing anywhere takes the keyboard away from a text field (a field that was hit
             // focuses itself again afterwards, in the bubble phase)
             .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
@@ -634,6 +654,11 @@ impl Render for Workspace {
                 let in_text = this.text_focused(window, cx);
                 if this.mention_key(k, window, cx) {
                     // the @-drawer used the key
+                } else if this.import.is_some() && k.key == "escape" {
+                    this.import = None;
+                    cx.notify();
+                } else if m.control && m.shift && k.key == "v" {
+                    this.import_from_clipboard(cx);
                 } else if this.person_edit.is_some() && k.key == "escape" {
                     this.close_person_editor(window, cx);
                 } else if this.person_edit.is_some() && k.key == "enter" {
@@ -710,6 +735,7 @@ impl Render for Workspace {
             })
             .children(self.render_palette(cx))
             .children(self.render_person_editor(cx))
+            .children(self.render_import_dialog(cx))
             .children(self.render_toast(cx))
             .when(self.settings_open, |d| {
                 // Caption buttons stay on top of modals (Electron renders WindowControls last, above everything).

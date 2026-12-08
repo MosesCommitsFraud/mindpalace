@@ -5,6 +5,8 @@ mod appearance;
 mod assets;
 mod backup_ui;
 mod chat;
+mod cli_ui;
+mod import_dialog;
 mod datepicker;
 mod dotscope;
 mod dnd;

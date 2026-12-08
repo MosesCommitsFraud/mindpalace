@@ -490,9 +490,13 @@ impl Workspace {
                     icon_btn("backup", "archive", cx),
                     vec![
                         crate::select::MenuEntry::item("download", "Sicherung exportieren …", |ws, cx| ws.export_backup(cx)),
+                        crate::select::MenuEntry::item("upload", "Sicherung oder Gedankenbuch importieren …", |ws, cx| ws.import_backup(cx)),
+                        crate::select::MenuEntry::item("mail", "Nachricht importieren (.msg, .eml) …", |ws, cx| ws.pick_import_file(cx)),
+                        crate::select::MenuEntry::item("clipboard-paste", "Aus der Zwischenablage importieren", |ws, cx| ws.import_from_clipboard(cx)).detail("Strg+Umschalt+V"),
+                        crate::select::MenuEntry::Separator,
                         crate::select::MenuEntry::item("folder-open", "Datenordner öffnen", |ws, cx| ws.open_data_folder(cx)),
                     ],
-                    rems(14.),
+                    rems(21.),
                     cx,
                 ))
                 .child(icon_btn("settings", "settings", cx).on_click(cx.listener(|this, _, _, cx| {

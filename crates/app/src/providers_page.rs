@@ -245,6 +245,7 @@ impl Workspace {
                 .pb_1()
                 .child(provider_icon_for(id, s).size(px(18.)))
                 .child(div().flex_1().t_base().semibold().child(label.clone()))
+                .children(self.cli_install_control(id, cx))
                 .when_some(st.as_ref().and_then(|p| p.version.clone()), |d, v| d.child(div().font_family("Cascadia Mono").t_xs().text_color(t.muted_foreground).child(v))),
         );
         let (headline, _) = summary(st.as_ref(), s.provider(id).enabled);
