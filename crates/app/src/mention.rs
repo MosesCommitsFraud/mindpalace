@@ -308,13 +308,13 @@ impl Workspace {
                 .id(label)
                 .px_2()
                 .py_0p5()
-                .rounded_md()
+                .rounded(px(4.))
                 .cursor_pointer()
-                .t_xs()
-                .medium()
-                .text_color(if on { t.foreground } else { t.muted_foreground })
+                .mono()
+                .t_px(10.5, 14.)
+                .text_color(if on { t.foreground } else { t.faint })
                 .when(on, |d| d.bg(t.accent))
-                .child(label)
+                .child(label.to_uppercase())
                 .on_click(cx.listener(move |ws, _, _, cx| {
                     ws.mention_kind = k;
                     ws.mention_index = 0;
@@ -340,7 +340,7 @@ impl Workspace {
                     .items_center()
                     .gap_2p5()
                     .px_2p5()
-                    .rounded_md()
+                    .rounded_control()
                     .cursor_pointer()
                     .t_sm()
                     .when(i == sel, |d| d.bg(hover))
