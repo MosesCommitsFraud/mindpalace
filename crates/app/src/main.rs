@@ -12,6 +12,7 @@ mod history;
 mod main_view;
 mod palette;
 mod people;
+mod person_editor;
 mod providers_page;
 mod settings_view;
 mod select;

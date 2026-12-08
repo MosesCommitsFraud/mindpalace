@@ -157,6 +157,9 @@ impl Workspace {
             || self.search_input.read(cx).focus_handle(cx).is_focused(window)
             || self.inline_input.read(cx).focus_handle(cx).is_focused(window)
             || self.palette_input.read(cx).focus_handle(cx).is_focused(window)
+            || self.person_edit.as_ref().is_some_and(|p| {
+                p.code_input.read(cx).focus_handle(cx).is_focused(window) || p.name_input.read(cx).focus_handle(cx).is_focused(window) || p.alias_input.read(cx).focus_handle(cx).is_focused(window)
+            })
             || self.edit.as_ref().is_some_and(|e| {
                 e.title.read(cx).focus_handle(cx).is_focused(window) || e.body.read(cx).focus_handle(cx).is_focused(window) || e.bullets.read(cx).focus_handle(cx).is_focused(window)
             })

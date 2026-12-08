@@ -103,6 +103,8 @@ pub struct Workspace {
     pub palette_index: usize,
     /// Summary key being generated ("all", "unsorted" or a topic id).
     pub summarizing: Option<String>,
+    /// The person editor modal.
+    pub person_edit: Option<crate::person_editor::PersonEdit>,
     _subs: Vec<Subscription>,
 }
 
@@ -218,6 +220,7 @@ impl Workspace {
             palette_input,
             palette_index: 0,
             summarizing: None,
+            person_edit: None,
             _subs: vec![sub, search_sub, inline_sub, palette_sub],
         };
         // Capture.tsx autoFocus: the composer has the keyboard at startup
@@ -611,7 +614,11 @@ impl Render for Workspace {
                 let k = &ev.keystroke;
                 let m = &k.modifiers;
                 let in_text = this.text_focused(window, cx);
-                if this.palette.is_some() && k.key == "escape" {
+                if this.person_edit.is_some() && k.key == "escape" {
+                    this.close_person_editor(window, cx);
+                } else if this.person_edit.is_some() && k.key == "enter" {
+                    this.save_person(window, cx);
+                } else if this.palette.is_some() && k.key == "escape" {
                     this.close_palette(window, cx);
                 } else if this.palette.is_some() && (k.key == "down" || k.key == "up") {
                     this.palette_move(if k.key == "down" { 1 } else { -1 }, cx);
@@ -679,6 +686,7 @@ impl Render for Workspace {
                 )
             })
             .children(self.render_palette(cx))
+            .children(self.render_person_editor(cx))
             .children(self.render_toast(cx))
             .when(self.settings_open, |d| {
                 // Caption buttons stay on top of modals (Electron renders WindowControls last, above everything).
