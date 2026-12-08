@@ -113,6 +113,11 @@ fn topic_archived(data: &MindpalaceData, id: &str) -> bool {
 }
 
 pub fn build_formulate_prompt(note: &str, data: &MindpalaceData, topic_id: Option<&str>) -> String {
+    build_formulate_prompt_with(note, data, topic_id, None, None)
+}
+
+/// ai.ts buildFormulatePrompt with `importIntro` (replaces the intro) and `noteLabel` (imports: "Nachricht").
+pub fn build_formulate_prompt_with(note: &str, data: &MindpalaceData, topic_id: Option<&str>, intro: Option<&str>, note_label: Option<&str>) -> String {
     let live: Vec<_> = data.topics.iter().filter(|t| !topic_archived(data, &t.id)).collect();
     let live_ids: HashSet<&str> = live.iter().map(|t| t.id.as_str()).collect();
 
@@ -193,7 +198,7 @@ pub fn build_formulate_prompt(note: &str, data: &MindpalaceData, topic_id: Optio
     let list = |v: &[String], empty: &str| if v.is_empty() { format!("- {empty}") } else { v.iter().map(|x| format!("- {x}")).collect::<Vec<_>>().join("\n") };
 
     format!(
-        "Du bist der Assistent einer persönlichen Notiz-App („Mindpalace“). Der Nutzer tippt schnelle Stichworte oder diktiert. Deine Aufgabe: die Notiz ausformulieren und als Einträge strukturieren.
+        "{intro}
 
 Heute ist {weekday}, der {today}.
 
@@ -225,10 +230,12 @@ Vorhandene Themen (in Klammern: Titel der letzten Einträge darin):
 Bekannte Personen (Kürzel = Name, weitere Namen; in Klammern: Themen, in denen sie arbeiten):
 {people}
 {context}
-Notiz des Nutzers:
+{label}:
 \"\"\"
 {note}
 \"\"\"",
+        intro = intro.unwrap_or("Du bist der Assistent einer persönlichen Notiz-App („Mindpalace“). Der Nutzer tippt schnelle Stichworte oder diktiert. Deine Aufgabe: die Notiz ausformulieren und als Einträge strukturieren."),
+        label = note_label.unwrap_or("Notiz des Nutzers"),
         weekday = crate::time::weekday_today(),
         today = crate::time::local_date_stamp(),
         topics = list(&topics, "(noch keine)"),

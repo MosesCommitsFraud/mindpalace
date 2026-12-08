@@ -78,6 +78,7 @@ impl Workspace {
                 .child(provider_icon_for(id, &self.settings).size_4())
                 .child(div().min_w_0().flex_1().child(div().t_sm().medium().child(label)).child(div().t_xs().text_color(t.muted_foreground).child(status)))
                 .when(ready, |d| d.child(lucide("circle-check").size_4().text_color(t.muted_foreground)))
+                .when(st.is_some_and(|s| !s.installed) || self.cli_install.get(id).is_some_and(|p| p.busy()), |d| d.children(self.cli_install_control(id, cx)))
                 .when(can_login, |d| {
                     d.child(
                         button(SharedString::from(format!("login-{id}")), BtnVariant::Outline, BtnSize::Xs, cx)

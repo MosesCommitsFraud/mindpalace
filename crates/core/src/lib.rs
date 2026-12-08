@@ -1,6 +1,8 @@
 //! Mindpalace core: data model, storage, settings and AI providers, without any UI.
 pub mod ai;
 pub mod capture;
+pub mod cli_manager;
+pub mod import;
 pub mod chat;
 pub mod http;
 pub mod local_caps;
