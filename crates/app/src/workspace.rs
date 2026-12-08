@@ -113,6 +113,12 @@ pub struct Workspace {
     pub import: Option<crate::import_dialog::ImportState>,
     /// entry.source for the proposals of an imported message ("outlook", "mail", "teams", "text", "web").
     pub import_source: Option<String>,
+    /// @-drawer state: tab, highlighted row, "@" position the user closed it at.
+    pub mention_kind: crate::mention::MentionKind,
+    pub mention_index: usize,
+    pub mention_dismissed: Option<usize>,
+    /// Reminder scheduler state (reminders_ui.rs).
+    pub reminders: crate::reminders_ui::ReminderState,
     _subs: Vec<Subscription>,
 }
 
@@ -129,7 +135,10 @@ impl Workspace {
         let composer = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 8).placeholder("Gedanke oder Aufgabe notieren … @ für Bearbeiter oder Thema"));
         let sub = cx.subscribe_in(&composer, window, |this, _, ev: &InputEvent, window, cx| {
             if let InputEvent::PressEnter { shift: false, .. } = ev {
-                this.formulate(window, cx);
+                // Enter with the @-drawer open picks the highlighted row instead of sending
+                if !this.mention_enter(window, cx) {
+                    this.formulate(window, cx);
+                }
             }
         });
         let chats = settings.data_dir().map(|d| storage::load_chats(&d)).unwrap_or_default();
@@ -233,8 +242,14 @@ impl Workspace {
             cli_install: Default::default(),
             import: None,
             import_source: None,
+            mention_kind: Default::default(),
+            mention_index: 0,
+            mention_dismissed: None,
+            reminders: Default::default(),
             _subs: vec![sub, search_sub, inline_sub, palette_sub],
         };
+        this.start_reminders(window, cx);
+        crate::quick_capture::register_main(window, cx);
         // Capture.tsx autoFocus: the composer has the keyboard at startup
         this.composer.update(cx, |s, cx| s.focus(window, cx));
         this.refresh_provider_status(cx);
@@ -637,10 +652,12 @@ impl Render for Workspace {
                 let k = &ev.keystroke;
                 let m = &k.modifiers;
                 let in_text = this.text_focused(window, cx);
-                if this.import.is_some() && k.key == "escape" {
+                if this.mention_key(k, window, cx) {
+                    // the @-drawer used the key
+                } else if this.import.is_some() && k.key == "escape" {
                     this.import = None;
                     cx.notify();
-                } else if m.control && m.shift && k.key == "v" && !in_text {
+                } else if m.control && m.shift && k.key == "v" {
                     this.import_from_clipboard(cx);
                 } else if this.person_edit.is_some() && k.key == "escape" {
                     this.close_person_editor(window, cx);

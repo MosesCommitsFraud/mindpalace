@@ -482,8 +482,21 @@ impl Workspace {
                         .child(lucide("messages-square").size_4().flex_shrink_0().text_color(t.sidebar_icon))
                         .child(div().truncate().child("Fragen")),
                 )
-                .child(icon_btn("save-state", "folder-check", cx))
-                .child(self.import_menu(icon_btn("backup", "archive", cx), cx))
+                .child(icon_btn("save-state", if self.save_error.is_some() { "folder-x" } else { "folder-check" }, cx).on_click(cx.listener(|this, _, _, cx| this.open_data_folder(cx))))
+                .child(crate::select::menu(
+                    "backup-menu",
+                    icon_btn("backup", "archive", cx),
+                    vec![
+                        crate::select::MenuEntry::item("download", "Sicherung exportieren …", |ws, cx| ws.export_backup(cx)),
+                        crate::select::MenuEntry::item("upload", "Sicherung oder Gedankenbuch importieren …", |ws, cx| ws.import_backup(cx)),
+                        crate::select::MenuEntry::item("mail", "Nachricht importieren (.msg, .eml) …", |ws, cx| ws.pick_import_file(cx)),
+                        crate::select::MenuEntry::item("clipboard-paste", "Aus der Zwischenablage importieren", |ws, cx| ws.import_from_clipboard(cx)).detail("Strg+Umschalt+V"),
+                        crate::select::MenuEntry::Separator,
+                        crate::select::MenuEntry::item("folder-open", "Datenordner öffnen", |ws, cx| ws.open_data_folder(cx)),
+                    ],
+                    rems(21.),
+                    cx,
+                ))
                 .child(icon_btn("settings", "settings", cx).on_click(cx.listener(|this, _, _, cx| {
                     this.settings_open = true;
                     cx.notify();

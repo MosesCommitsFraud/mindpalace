@@ -3,7 +3,6 @@
 //! - messages (Outlook .msg, .eml, text files, clipboard incl. Teams / Outlook copies, links): dropped on the
 //!   window, picked or pasted (Ctrl+Shift+V), then formulated like a note and shown as proposals.
 
-use crate::select::{MenuEntry, menu};
 use crate::state::Selection;
 use crate::theme::ActiveTokens as _;
 use crate::ui::*;
@@ -319,21 +318,5 @@ impl Workspace {
             .ok();
         })
         .detach();
-    }
-
-    /// SidebarFooter.tsx backup menu (the import part): wraps the footer's backup button.
-    pub fn import_menu(&self, trigger: impl IntoElement, cx: &mut Context<Self>) -> gpui_kit::component::popover::Popover {
-        menu(
-            "import-menu",
-            trigger,
-            vec![
-                MenuEntry::item("upload", "Sicherung oder Gedankenbuch importieren …", |ws, cx| ws.import_backup(cx)),
-                MenuEntry::Separator,
-                MenuEntry::item("mail", "Nachricht importieren (.msg, .eml) …", |ws, cx| ws.pick_import_file(cx)),
-                MenuEntry::item("clipboard-paste", "Aus der Zwischenablage", |ws, cx| ws.import_from_clipboard(cx)).detail("Strg+Umschalt+V"),
-            ],
-            rems(19.),
-            cx,
-        )
     }
 }

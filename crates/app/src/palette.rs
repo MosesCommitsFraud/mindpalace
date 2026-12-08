@@ -18,6 +18,8 @@ pub enum Palette {
     MoveEntry(String),
     LinkEntry(String),
     AddSubtask(String),
+    /// Pick the icon of a topic.
+    IconPick(String),
 }
 
 type Action = Rc<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
@@ -46,6 +48,7 @@ impl Workspace {
             Palette::MoveEntry(_) => "Thema suchen …",
             Palette::LinkEntry(_) => "Eintrag suchen …",
             Palette::AddSubtask(_) => "Neue Unteraufgabe, Enter fügt hinzu",
+            Palette::IconPick(_) => "Symbol suchen, z. B. Geld, Auto, Haus …",
         };
         self.palette = Some(p);
         self.palette_index = 0;
@@ -141,6 +144,7 @@ impl Workspace {
                     out.push(it);
                 }
             }
+            Palette::IconPick(_) => {}
             Palette::AddSubtask(eid) => {
                 if let Some(e) = self.data.entries.iter().find(|e| &e.id == eid) {
                     for s in &e.subtasks {
@@ -156,6 +160,13 @@ impl Workspace {
     /// Enter in the palette field.
     pub fn palette_enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let q = self.palette_input.read(cx).value().to_string();
+        if let Some(Palette::IconPick(tid)) = self.palette.clone() {
+            if let Some(first) = mindpalace_core::icons::search_icons(&q).first() {
+                self.set_topic_icon(&tid, Some(first), cx);
+                self.close_palette(window, cx);
+            }
+            return;
+        }
         if let Some(Palette::AddSubtask(eid)) = self.palette.clone() {
             let text = q.trim().to_string();
             if !text.is_empty() {
@@ -190,12 +201,14 @@ impl Workspace {
         let title = match p {
             Palette::Jump => None,
             Palette::MoveEntry(id) | Palette::LinkEntry(id) | Palette::AddSubtask(id) => self.data.entries.iter().find(|e| &e.id == id).map(|e| e.title.clone()),
+            Palette::IconPick(id) => self.data.topic(id).map(|t| t.name.clone()),
         };
         let verb = match p {
             Palette::Jump => "",
             Palette::MoveEntry(_) => "Thema ändern",
             Palette::LinkEntry(_) => "Verknüpfen",
             Palette::AddSubtask(_) => "Unteraufgaben",
+            Palette::IconPick(_) => "Symbol",
         };
         let hover = t.accent;
         let list = div().id("palette-list").flex().flex_col().max_h(rems(24.)).overflow_y_scroll().p_1().children(items.into_iter().enumerate().map(|(i, it)| {
@@ -247,7 +260,10 @@ impl Workspace {
                     .child(lucide(if matches!(p, Palette::AddSubtask(_)) { "plus" } else { "search" }).size_4().text_color(t.muted_foreground))
                     .child(div().flex_1().min_w_0().child(Input::new(&self.palette_input).appearance(false).px_0().t_base())),
             )
-            .child(list);
+            .map(|d| match p {
+                Palette::IconPick(tid) => d.child(self.icon_grid(tid, &q, cx)),
+                _ => d.child(list),
+            });
         Some(
             div()
                 .id("palette-dim")

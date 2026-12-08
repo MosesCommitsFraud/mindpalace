@@ -196,3 +196,122 @@ pub fn recurrence_options(current: &str) -> Vec<(String, String)> {
         })
         .collect()
 }
+
+/* ---------------- scheduling (reminders.ts selectDueReminders, electron/reminders.ts) ---------------- */
+
+const DAY_MS: i64 = 24 * HOUR;
+/// Reminders older than this when first seen (app was off for a week) are marked shown without a notification.
+pub const MAX_LATE_MS: i64 = 7 * DAY_MS;
+
+/// One scheduled reminder (api.ts ReminderItem).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReminderItem {
+    pub entry_id: String,
+    pub topic_id: Option<String>,
+    pub at: i64,
+    pub title: String,
+    pub body: String,
+}
+
+pub fn reminder_key(entry_id: &str, at: i64) -> String {
+    format!("{entry_id}@{at}")
+}
+
+/// Reminders.tsx buildSchedule: entries with a reminder that still matters (not archived, tasks not done).
+pub fn build_schedule(data: &crate::model::MindpalaceData) -> Vec<ReminderItem> {
+    let idx = crate::markdown::TopicIndex::new(&data.topics);
+    data.entries
+        .iter()
+        .filter(|e| e.remind_at.is_some() && !e.archived && !(e.is_task() && e.done))
+        .map(|e| {
+            let due = e.due.as_deref().and_then(parse).map(|d| format!("fällig {}", crate::time::picker_label(d, None))).unwrap_or_default();
+            let rec = e.recurrence.as_ref().map(|r| recurrence_label(Some(r))).unwrap_or_default();
+            let path = idx.path_label(e.topic_id.as_deref());
+            ReminderItem {
+                entry_id: e.id.clone(),
+                topic_id: e.topic_id.clone(),
+                at: e.remind_at.unwrap_or(0),
+                title: if e.title.is_empty() { "Erinnerung".into() } else { e.title.chars().take(200).collect() },
+                body: [path, due, rec].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n"),
+            }
+        })
+        .collect()
+}
+
+/// Picks the reminders to show now: due and not shown before. Missed ones within `max_late` are caught up;
+/// older ones come back as `silent` (to be marked shown without a notification).
+pub fn select_due_reminders(items: &[ReminderItem], fired: &std::collections::HashMap<String, i64>, now: i64, max_late: i64) -> (Vec<ReminderItem>, Vec<ReminderItem>) {
+    let mut sorted: Vec<&ReminderItem> = items.iter().collect();
+    sorted.sort_by_key(|i| i.at);
+    let mut seen = std::collections::HashSet::new();
+    let (mut fire, mut silent) = (vec![], vec![]);
+    for it in sorted {
+        let key = reminder_key(&it.entry_id, it.at);
+        if it.at > now || fired.contains_key(&key) || !seen.insert(key) {
+            continue;
+        }
+        if now - it.at > max_late { silent.push(it.clone()) } else { fire.push(it.clone()) }
+    }
+    (fire, silent)
+}
+
+/// Drops "shown" markers older than 60 days.
+pub fn prune_fired(fired: &mut std::collections::HashMap<String, i64>, now: i64) {
+    fired.retain(|_, at| now - *at < 60 * DAY_MS);
+}
+
+/// "Später" choice on the notification → time (index into NOTIFICATION_SNOOZE).
+pub fn notification_snooze_until(index: usize, now: i64) -> i64 {
+    match index {
+        1 => now + HOUR,
+        2 => {
+            let today = Local.timestamp_millis_opt(now).single().map(|t| t.date_naive()).unwrap_or_default();
+            at(today + Duration::days(1), 9, 0)
+        }
+        _ => now + 10 * MINUTE,
+    }
+}
+
+/// %APPDATA%\Mindpalace\reminders.json {"fired": {key: shownAt}}, shared with the Electron app.
+pub fn load_fired() -> std::collections::HashMap<String, i64> {
+    let path = crate::settings::user_data_dir().join("reminders.json");
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v.get("fired").cloned())
+        .and_then(|f| serde_json::from_value(f).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_fired(fired: &mut std::collections::HashMap<String, i64>, now: i64) {
+    prune_fired(fired, now);
+    let dir = crate::settings::user_data_dir();
+    let tmp = dir.join("reminders.json.tmp");
+    let json = serde_json::json!({ "fired": fired }).to_string();
+    if std::fs::create_dir_all(&dir).is_ok() && std::fs::write(&tmp, json).is_ok() {
+        let _ = std::fs::rename(&tmp, dir.join("reminders.json"));
+    }
+}
+
+#[cfg(test)]
+mod schedule_tests {
+    use super::*;
+
+    fn item(id: &str, at: i64) -> ReminderItem {
+        ReminderItem { entry_id: id.into(), topic_id: None, at, title: id.into(), body: String::new() }
+    }
+
+    #[test]
+    fn due_reminders_fire_once_and_old_ones_go_silent() {
+        let now = 10 * DAY_MS;
+        let items = vec![item("a", now - 1000), item("b", now + 1000), item("c", now - 8 * DAY_MS), item("a", now - 1000)];
+        let mut fired = std::collections::HashMap::new();
+        let (fire, silent) = select_due_reminders(&items, &fired, now, MAX_LATE_MS);
+        assert_eq!(fire.iter().map(|i| i.entry_id.as_str()).collect::<Vec<_>>(), vec!["a"]);
+        assert_eq!(silent.len(), 1);
+        fired.insert(reminder_key("a", now - 1000), now);
+        let (fire, _) = select_due_reminders(&items, &fired, now, MAX_LATE_MS);
+        assert!(fire.is_empty());
+        assert_eq!(notification_snooze_until(1, now), now + HOUR);
+    }
+}
