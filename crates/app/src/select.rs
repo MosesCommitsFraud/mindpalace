@@ -81,6 +81,7 @@ pub fn dropdown_surface(t: &crate::theme::Tokens) -> Div {
 pub fn select(
     id: impl Into<ElementId>,
     trigger: impl IntoElement,
+    width: Rems,
     options: Vec<SelectOption>,
     current: &str,
     on_pick: impl Fn(&mut Workspace, &str, &mut Context<Workspace>) + 'static,
@@ -96,7 +97,8 @@ pub fn select(
         let t = tokens.clone();
         let hover = t.accent;
         let sel_bg = a(t.foreground, 0.08);
-        dropdown_surface(&t).children(options.iter().enumerate().map(|(i, o)| {
+        // SelectPopup matches the trigger width; items min-h-8, 16px text and icons (base-ui select item)
+        dropdown_surface(&t).w(width).children(options.iter().enumerate().map(|(i, o)| {
             let ws = ws.clone();
             let on_pick = on_pick.clone();
             let value = o.value.clone();
@@ -104,17 +106,17 @@ pub fn select(
             div()
                 .id(("opt", i))
                 .flex()
-                .min_h_7()
+                .min_h_8()
                 .cursor_pointer()
                 .items_center()
                 .gap_2()
                 .rounded_sm()
                 .px_2()
                 .py_1()
-                .t_sm()
+                .t_px(16., 22.)
                 .when(selected, |d| d.bg(sel_bg))
                 .hover(move |s| s.bg(hover))
-                .when_some(o.icon.clone(), |d, f| d.child(f().size(px(14.)).flex_shrink_0()))
+                .when_some(o.icon.clone(), |d, f| d.child(f().size_4().flex_shrink_0()))
                 .child(div().min_w_0().flex_1().child(o.label.clone()))
                 .on_click(cx.listener(move |state, _, window, cx| {
                     state.dismiss(window, cx);

@@ -187,7 +187,7 @@ impl Workspace {
                     Some(
                         select(
                             "dict-engine",
-                            select_trigger("dict-engine-t", None, engine_label.into(), rems(14.), cx),
+                            select_trigger("dict-engine-t", None, engine_label.into(), rems(14.), cx), rems(14.),
                             vec![SelectOption::new("off", "Aus"), SelectOption::new("server", "Server (OpenAI-kompatibel)"), SelectOption::new("local", "Lokal (eingebaut)")],
                             engine,
                             |ws, v, cx| ws.set_setting("/dictation/engine", json!(v), cx),
@@ -204,7 +204,7 @@ impl Workspace {
                     Some(
                         select(
                             "dict-lang",
-                            select_trigger("dict-lang-t", None, lang_label.into(), rems(14.), cx),
+                            select_trigger("dict-lang-t", None, lang_label.into(), rems(14.), cx), rems(14.),
                             vec![SelectOption::new("de", "Deutsch"), SelectOption::new("en", "Englisch"), SelectOption::new("auto", "Automatisch erkennen")],
                             language,
                             |ws, v, cx| ws.set_setting("/dictation/language", json!(v), cx),
@@ -373,8 +373,11 @@ impl Workspace {
                         div()
                             .flex()
                             .flex_col()
-                            .w(rems(15.))
+                            // max-[759px]:w-12 – icons only on narrow windows
+                            .w(if self.narrow { rems(3.) } else { rems(15.) })
                             .flex_shrink_0()
+                            .rounded_tl_2xl()
+                            .rounded_bl_2xl()
                             .border_r_1()
                             .border_color(t.border)
                             .bg(t.sidebar)
@@ -385,7 +388,7 @@ impl Workspace {
                                     .flex_col()
                                     .gap_2()
                                     .p_2()
-                                    .child(
+                                    .when(!self.narrow, |d| d.child(
                                         div()
                                             .flex()
                                             .h_8()
@@ -398,7 +401,7 @@ impl Workspace {
                                             .text_color(t.sidebar_muted_foreground)
                                             .child(lucide("search").size_4().flex_shrink_0().text_color(a(t.sidebar_muted_foreground, 0.8)))
                                             .child("Suchen"),
-                                    )
+                                    ))
                                     .child(div().flex().flex_col().gap_1().children(NAV.iter().map(|(id, label, icon)| {
                                         let active = *id == tab;
                                         let target = *id;
@@ -415,8 +418,9 @@ impl Workspace {
                                             .t_sm()
                                             .medium()
                                             .map(|d| if active { d.bg(t.sidebar_row_active).text_color(t.sidebar_foreground) } else { d.text_color(a(t.sidebar_muted_foreground, 0.8)).hover(move |s| s.bg(hover)) })
+                                            .when(self.narrow, |d| d.justify_center().px_0())
                                             .child(lucide(icon).size_4().flex_shrink_0().text_color(t.sidebar_icon))
-                                            .child(div().truncate().child(*label))
+                                            .when(!self.narrow, |d| d.child(div().truncate().child(*label)))
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.settings_tab = target;
                                                 cx.notify();
@@ -521,7 +525,7 @@ impl Workspace {
                                     SelectOption::new(id, label_of(id)).icon(move || provider_icon_for(id, &st))
                                 })
                                 .collect();
-                            select("set-provider", select_trigger("set-provider-t", Some(provider_icon_for(&active, s)), label_of(&active), rems(12.), cx), opts, &active, |ws, v, cx| {
+                            select("set-provider", select_trigger("set-provider-t", Some(provider_icon_for(&active, s)), label_of(&active), rems(12.), cx), rems(12.), opts, &active, |ws, v, cx| {
                                 ws.set_setting("/activeProvider", json!(v), cx);
                                 ws.set_setting("/fallbackModel", json!(""), cx);
                             }, cx)
@@ -564,7 +568,7 @@ impl Workspace {
                                 ),
                             };
                             let prov = active.clone();
-                            select("set-model", select_trigger("set-model-t", None, model_label, rems(12.), cx), opts, &current, move |ws, v, cx| match prov.as_str() {
+                            select("set-model", select_trigger("set-model-t", None, model_label, rems(12.), cx), rems(12.), opts, &current, move |ws, v, cx| match prov.as_str() {
                                 "local" => ws.set_setting("/providers/local/model", json!(v), cx),
                                 "claude" => {
                                     let (q, d) = if v == "auto" { ("haiku", "sonnet") } else { (v, v) };
@@ -601,6 +605,7 @@ impl Workspace {
                                     rems(12.),
                                     cx,
                                 ),
+                                rems(12.),
                                 opts,
                                 fallback.as_deref().unwrap_or("none"),
                                 |ws, v, cx| {
@@ -694,7 +699,7 @@ impl Workspace {
                             Some(
                                 select(
                                     "update-channel",
-                                    select_trigger("update-channel-t", None, if s.update_channel() == "beta" { "Beta".into() } else { "Stabil".into() }, rems(10.), cx),
+                                    select_trigger("update-channel-t", None, if s.update_channel() == "beta" { "Beta".into() } else { "Stabil".into() }, rems(10.), cx), rems(10.),
                                     vec![SelectOption::new("latest", "Stabil"), SelectOption::new("beta", "Beta")],
                                     s.update_channel(),
                                     |ws, v, cx| ws.set_setting("/updateChannel", json!(v), cx),
@@ -778,7 +783,7 @@ impl Workspace {
                                             SelectOption::new(x, l)
                                         }))
                                         .collect();
-                                    select("default-reminder", select_trigger("default-reminder-t", None, time_label, rems(14.), cx), opts, time, |ws, v, cx| {
+                                    select("default-reminder", select_trigger("default-reminder-t", None, time_label, rems(14.), cx), rems(14.), opts, time, |ws, v, cx| {
                                         ws.set_setting("/notifications/defaultReminderTime", json!(v), cx)
                                     }, cx)
                                     .into_any_element()

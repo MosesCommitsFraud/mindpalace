@@ -122,7 +122,16 @@ impl Workspace {
                         .hover(|s| s.opacity(0.8))
                         .on_click(cx.listener(|this, _, _, cx| this.select(Selection::All, cx)))
                         .child(img(logo).size(px(16.)).flex_shrink_0())
-                        .child(div().font_family("Outfit").t_px(20.92, 16.).semibold().text_color(t.foreground).mb(px(-3.)).child("mindpalace")),
+                        // wordmark: Outfit 600 with kerning and tracking -0.025em, outlined to SVG (20.92px font size); its baseline
+                        // sits on the logo's bottom edge
+                        .child(
+                            gpui_kit::component::Icon::empty()
+                                .path("brand/wordmark.svg")
+                                .w(px(5048. / 1000. * 20.92))
+                                .h(px(1.26 * 20.92))
+                                .mb(px(-0.26 * 20.92 + 3.2))
+                                .text_color(t.foreground),
+                        ),
                 ),
             )
             // Search, new note, undo/redo.

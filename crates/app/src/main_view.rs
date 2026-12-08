@@ -159,7 +159,7 @@ impl Workspace {
             .items_center()
             .gap_2p5()
             .child(div().flex().flex_shrink_0().items_center().child(lucide(&icon).size_5().text_color(icon_color)))
-            .child(div().min_w_0().truncate().t_xl().semibold().text_color(t.foreground).child(title))
+            .child(div().min_w_0().overflow_hidden().t_xl().semibold().text_color(t.foreground).child(tracked(&title, px(-0.53))))
             .child(
                 div()
                     .ml_auto()

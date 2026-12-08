@@ -3,6 +3,7 @@
 
 use crate::theme::{ActiveTokens as _, Tokens};
 use gpui_kit::component::Icon;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 /// Tailwind font sizes with their line heights (`text-xs` = .75rem/1rem, ...).
@@ -117,6 +118,12 @@ pub fn tile_tint(hue: f32, t: &Tokens) -> (Hsla, Hsla, Hsla) {
 /// TOPIC_ICON_TINT.
 pub fn icon_tint(hue: f32, t: &Tokens) -> Hsla {
     if t.dark { okl(0.76, 0.12, hue) } else { okl(0.62, 0.14, hue) }
+}
+
+/// Text with CSS letter-spacing (`tracking-tight` = -0.025em): GPUI has no letter spacing, so each character is its
+/// own run with a negative gap. Only for short, non-wrapping texts (wordmark, page titles).
+pub fn tracked(text: &str, spacing: Pixels) -> Div {
+    div().flex().flex_shrink_0().children(text.chars().enumerate().map(|(i, c)| div().when(i > 0, |d| d.ml(spacing)).child(c.to_string())))
 }
 
 /// Lucide name of a topic icon (`Topic.icon`, with the old keys of the fixed set).
