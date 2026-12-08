@@ -45,8 +45,14 @@ pub struct Workspace {
     pub people_toggled: std::collections::HashSet<String>,
     /// Width of the main area (window minus sidebar), for the Electron app's container-query breakpoints.
     pub main_width: f32,
+    /// Window narrower than 760px: the sidebar becomes an overlay (lib/view.ts useNarrow).
+    pub narrow: bool,
+    /// Overlay sidebar shown (narrow windows).
+    pub sidebar_open: bool,
     /// Width of the entry rows being rendered (their `@container/entry` breakpoints).
     pub row_width: std::cell::Cell<f32>,
+    /// Width of the page column (the `@container/page`, toolbar, stats and composer breakpoints).
+    pub page_width: std::cell::Cell<f32>,
     /// "Fragen" is open instead of the entry view.
     pub chat_open: bool,
     pub chats: ChatsFile,
@@ -101,7 +107,10 @@ impl Workspace {
             menu_open: None,
             people_toggled: Default::default(),
             main_width: 919.,
+            narrow: false,
+            sidebar_open: false,
             row_width: std::cell::Cell::new(800.),
+            page_width: std::cell::Cell::new(800.),
             chat_open: false,
             chats,
             current_chat: None,
@@ -210,6 +219,7 @@ impl Workspace {
     pub fn select(&mut self, sel: Selection, cx: &mut Context<Self>) {
         self.selection = sel;
         self.chat_open = false;
+        self.sidebar_open = false;
         self.assignee_filter = None;
         cx.notify();
     }
@@ -240,6 +250,16 @@ impl Workspace {
             eprintln!("[settings] save failed: {e:#}");
         }
         cx.notify();
+    }
+
+    /// NavControls toggleSidebar: overlay on narrow windows, fold/unfold otherwise.
+    pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        if self.narrow {
+            self.sidebar_open = !self.sidebar_open;
+            cx.notify();
+        } else {
+            self.update_ui(|u| u.sidebar_collapsed = !u.sidebar_collapsed, cx);
+        }
     }
 
     pub fn update_ui(&mut self, f: impl FnOnce(&mut UiPrefs), cx: &mut Context<Self>) {
@@ -329,7 +349,7 @@ impl Workspace {
             .flex_shrink_0()
             .items_center()
             .gap_0p5()
-            .child(nav_btn("nav-sidebar", "panel-left", true, cx))
+            .child(nav_btn("nav-sidebar", "panel-left", true, cx).on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))))
             .child(nav_btn("nav-back", "arrow-left", false, cx))
             .child(nav_btn("nav-forward", "arrow-right", false, cx))
     }
@@ -430,7 +450,13 @@ pub fn window_controls(maximized: bool, t: &crate::theme::Tokens) -> impl IntoEl
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.tokens().clone();
-        self.main_width = f32::from(window.viewport_size().width) - self.ui.sidebar_width;
+        let vw = f32::from(window.viewport_size().width);
+        self.narrow = vw < 760.;
+        if !self.narrow {
+            self.sidebar_open = false;
+        }
+        let docked = !self.narrow && !self.ui.sidebar_collapsed;
+        self.main_width = vw - if docked { self.ui.sidebar_width } else { 0. };
         div()
             .relative()
             .flex()
@@ -439,13 +465,44 @@ impl Render for Workspace {
             .text_color(t.foreground)
             .font_family("Funnel Sans")
             .t_base()
-            .child(self.render_sidebar(cx))
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+                let k = &ev.keystroke;
+                if k.modifiers.control && !k.modifiers.shift && k.key == "b" {
+                    this.toggle_sidebar(cx);
+                } else if k.key == "escape" && this.sidebar_open {
+                    this.sidebar_open = false;
+                    cx.notify();
+                }
+            }))
+            .when(docked, |d| d.child(self.render_sidebar(cx)))
             .map(|d| {
                 if self.chat_open {
                     d.child(self.render_chat(window, cx))
                 } else {
                     d.child(div().flex().flex_col().min_w_0().flex_1().bg(t.background).child(self.top_bar(cx)).child(self.render_main(window, cx)))
                 }
+            })
+            .when(self.sidebar_open, |d| {
+                // narrow window: the sidebar slides over the page, a dim layer closes it
+                d.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .child(
+                            div()
+                                .h_full()
+                                .max_w(relative(0.85))
+                                .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.25), offset: point(px(0.), px(25.)), blur_radius: px(50.), spread_radius: px(-12.), inset: false }])
+                                .child(self.render_sidebar(cx)),
+                        )
+                        .child(
+                            div().id("sidebar-dim").flex_1().h_full().bg(hsla(0., 0., 0., 0.25)).on_click(cx.listener(|this, _, _, cx| {
+                                this.sidebar_open = false;
+                                cx.notify();
+                            })),
+                        ),
+                )
             })
             .when(self.settings_open, |d| {
                 // Caption buttons stay on top of modals (Electron renders WindowControls last, above everything).

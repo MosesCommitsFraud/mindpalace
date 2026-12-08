@@ -197,6 +197,9 @@ impl Workspace {
                 })
                 .count()
         };
+        // @container/toolbar: the bar is the page column plus -mx-1/px-1
+        let bar_w = (self.page_width.get() + 8.5) / crate::REM;
+        let (seg_labels, toggle_label, sort_label) = (bar_w >= 36., bar_w >= 42., bar_w >= 48.);
         let segment = |id: &'static str, label: &'static str, f: Filter, cx: &mut Context<Self>| {
             let tk = cx.tokens().clone();
             let on = self.filter == f;
@@ -231,7 +234,19 @@ impl Workspace {
                         d.text_color(tk.muted_foreground).hover(move |s| s.bg(hover_bg).text_color(fg))
                     }
                 })
-                .child(label)
+                .map(|d| {
+                    if seg_labels {
+                        d.child(label)
+                    } else {
+                        let icon = match f {
+                            Filter::All => "layers",
+                            Filter::Thoughts => "lightbulb",
+                            Filter::Open => "circle",
+                            Filter::Done => "circle-check",
+                        };
+                        d.child(lucide(icon).size_4().opacity(0.8))
+                    }
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.filter = f;
                     cx.notify();
@@ -278,7 +293,7 @@ impl Workspace {
                     .child(
                         button("toggle-all", BtnVariant::GhostMuted, BtnSize::Xs, cx)
                             .child(lucide(if any_open { "chevrons-down-up" } else { "chevrons-up-down" }).size_3p5())
-                            .child(if any_open { "Alle zuklappen" } else { "Alle aufklappen" })
+                            .when(toggle_label, |b| b.child(if any_open { "Alle zuklappen" } else { "Alle aufklappen" }))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if any_open {
                                     this.expanded.clear();
@@ -296,7 +311,7 @@ impl Workspace {
                             .min_w_0()
                             .items_center()
                             .gap_1()
-                            .child(button("sort", BtnVariant::GhostMuted, BtnSize::Xs, cx).child(lucide("arrow-up-down").size_3p5()).child("Fälligkeit"))
+                            .child(button("sort", BtnVariant::GhostMuted, BtnSize::Xs, cx).child(lucide("arrow-up-down").size_3p5()).when(sort_label, |b| b.child("Fälligkeit")))
                             .child(
                                 div()
                                     .flex()

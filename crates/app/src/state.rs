@@ -38,11 +38,13 @@ pub struct UiPrefs {
     /// Expanded folder sections in the entry list (topic ids).
     pub group_open: BTreeSet<String>,
     pub done_open: bool,
+    /// Sidebar folded away (Strg+B / the panel button), wide windows only.
+    pub sidebar_collapsed: bool,
 }
 
 impl Default for UiPrefs {
     fn default() -> Self {
-        Self { tree_open: BTreeSet::new(), archive_open: false, sidebar_width: DEFAULT_SIDEBAR, folder_pick: BTreeMap::new(), group_open: BTreeSet::new(), done_open: false }
+        Self { tree_open: BTreeSet::new(), archive_open: false, sidebar_width: DEFAULT_SIDEBAR, folder_pick: BTreeMap::new(), group_open: BTreeSet::new(), done_open: false, sidebar_collapsed: false }
     }
 }
 

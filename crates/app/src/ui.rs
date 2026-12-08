@@ -155,6 +155,19 @@ pub fn priority_icon(p: u8, size: f32, cx: &App) -> AnyElement {
     }
 }
 
+/// The "Dringend" priority mark in grey (stats while nothing is urgent).
+pub fn priority_mark_grey(size: f32, t: &Tokens) -> Div {
+    let s = size / 14.;
+    let rect = |x: f32, y: f32, w: f32, h: f32, r: f32, c: Hsla| div().absolute().left(px(x * s)).top(px(y * s)).w(px(w * s)).h(px(h * s)).rounded(px(r * s)).bg(c);
+    div()
+        .relative()
+        .flex_shrink_0()
+        .size(px(size))
+        .child(rect(0.5, 0.5, 13., 13., 3., t.muted_foreground))
+        .child(rect(6.1, 3., 1.8, 5., 0.9, t.background))
+        .child(rect(6.1, 9.4, 1.8, 1.8, 0.9, t.background))
+}
+
 /// DevBench checkbox (db/checkbox.tsx). `size` in rem: 1 (md), .875 (sm), .75 (xs).
 pub fn checkbox(checked: bool, urgent: bool, size: f32, cx: &App) -> Div {
     let t = cx.tokens();

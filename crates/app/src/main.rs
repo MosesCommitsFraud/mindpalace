@@ -49,7 +49,14 @@ fn main() {
         }
 
         let opts = WindowOptions {
-            window_bounds: Some(WindowBounds::centered(None, size(px(1200.), px(800.)), cx)),
+            window_bounds: Some(WindowBounds::centered(None, {
+                // MINDPALACE_DEBUG_SIZE="1700x950" for layout comparisons
+                let (w, h) = std::env::var("MINDPALACE_DEBUG_SIZE")
+                    .ok()
+                    .and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
+                    .unwrap_or((1200., 800.));
+                size(px(w), px(h))
+            }, cx)),
             titlebar: Some(TitlebarOptions { title: Some("Mindpalace".into()), appears_transparent: true, traffic_light_position: None }),
             window_min_size: Some(size(px(480.), px(420.))),
             ..Default::default()

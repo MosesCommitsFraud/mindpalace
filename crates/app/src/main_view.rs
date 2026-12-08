@@ -79,9 +79,17 @@ impl Workspace {
         let d = Derived::new(&self.data);
         let base = self.base_entries(&d);
         let st = stats(&base);
-        // page content: px-6 on both sides, at most 80rem; rows sit inside a card with a 1px border
-        let content = (self.main_width - 2. * 1.5 * crate::REM).min(80. * crate::REM);
-        self.row_width.set(content - 2.);
+        // MainView.tsx: two columns from 1040px main width (details card as aside), "wide" from 1480px.
+        let rem = crate::REM;
+        let two_col = self.main_width >= 1040. && !matches!(self.selection, Selection::Trash);
+        let wide = two_col && self.main_width >= 1480.;
+        let pad = if wide { 2.5 * rem } else { 1.5 * rem };
+        let inner = self.main_width - 2. * pad;
+        let gap = if wide { 2.5 * rem } else { 2. * rem };
+        let aside_w = if wide { (inner * 0.26).clamp(24. * rem, 32. * rem) } else { (inner * 0.28).clamp(20. * rem, 25. * rem) };
+        let page_w = if two_col { (inner - gap - aside_w).min(if wide { 84. } else { 64. } * rem) } else { inner.min(80. * rem) };
+        self.page_width.set(page_w);
+        self.row_width.set(page_w - 2.);
         let show_capture = !matches!(self.selection, Selection::Trash | Selection::Archive(_));
         if matches!(self.selection, Selection::People) {
             return div()
@@ -92,6 +100,19 @@ impl Workspace {
                 .child(div().w_full().px_6().pt_4().pb_16().child(self.render_people(cx)))
                 .into_any_element();
         }
+        let column = div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .flex_1()
+            .gap_6()
+            .max_w(px(page_w))
+            .child(self.page_header(&d, cx))
+            .when_some(self.load_error.clone(), |d, e| d.child(div().t_sm().text_color(t.destructive_foreground).child(e)))
+            .when(show_capture, |el| el.child(self.capture(cx)))
+            .when(!two_col && !matches!(self.selection, Selection::Trash), |el| el.child(self.details_card(st, cx)))
+            .when(!matches!(self.selection, Selection::Trash), |el| el.child(self.render_entries(&base, &d, cx)))
+            .when(matches!(self.selection, Selection::Trash), |el| el.child(self.render_trash(cx)));
         div()
             .id("main-scroll")
             .flex_1()
@@ -101,24 +122,14 @@ impl Workspace {
                 div()
                     .flex()
                     .w_full()
-                    .px_6()
+                    .px(px(pad))
                     .pt_4()
                     .pb_16()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .min_w_0()
-                            .flex_1()
-                            .gap_6()
-                            .max_w(rems(80.))
-                            .child(self.page_header(&d, cx))
-                            .when_some(self.load_error.clone(), |d, e| d.child(div().t_sm().text_color(t.destructive_foreground).child(e)))
-                            .when(show_capture, |el| el.child(self.capture(cx)))
-                            .when(!matches!(self.selection, Selection::Trash), |el| el.child(self.details_card(st, cx)))
-                            .when(!matches!(self.selection, Selection::Trash), |el| el.child(self.render_entries(&base, &d, cx)))
-                            .when(matches!(self.selection, Selection::Trash), |el| el.child(self.render_trash(cx))),
-                    ),
+                    .gap(px(gap))
+                    .when(two_col, |d| d.items_start())
+                    .when(wide, |d| d.justify_center())
+                    .child(column)
+                    .when(two_col, |d| d.child(div().w(px(aside_w)).flex_shrink_0().flex().flex_col().gap_4().child(self.details_panel(st, cx)))),
             )
             .into_any_element()
     }
@@ -157,7 +168,15 @@ impl Workspace {
                     .items_center()
                     .justify_end()
                     .gap_1()
-                    .when(summarize, |d| d.child(button("summarize", BtnVariant::Outline, BtnSize::Sm, cx).child(provider_icon(&self.settings).size_4()).child(label)))
+                    .when(summarize, |d| {
+                        // label only from @2xl/page (42rem); narrower pages show the icon alone
+                        let full = self.page_width.get() >= 42. * crate::REM;
+                        d.child(
+                            button("summarize", BtnVariant::Outline, if full { BtnSize::Sm } else { BtnSize::IconSm }, cx)
+                                .child(provider_icon(&self.settings).size_4())
+                                .when(full, |b| b.child(label)),
+                        )
+                    })
                     .when(matches!(self.selection, Selection::Trash) && !self.data.trash.is_empty(), |d| {
                         let red = t.destructive_foreground;
                         d.child(button("empty-trash", BtnVariant::Outline, BtnSize::Sm, cx).text_color(red).child("Papierkorb leeren"))
@@ -185,6 +204,7 @@ impl Workspace {
         let outline = if t.dark { a(gpui_kit::white(), 0.05) } else { hsla(0., 0., 0., 0.08) };
         // --chat-composer-glass-surface: card (dark: --surface-raised = card) at --glass-opacity 80%.
         let surface = over(a(t.card, 0.8), t.background);
+        let show_labels = self.page_width.get() >= 32. * crate::REM;
         let select = |id: &'static str, icon: &str, label: &str, cx: &App| {
             let tk = cx.tokens();
             let hover_border = tk.border;
@@ -207,7 +227,7 @@ impl Workspace {
                 .text_color(a(tk.foreground, 0.8))
                 .hover(move |s| s.border_color(hover_border))
                 .child(lucide(icon).size_3p5().text_color(tk.muted_foreground))
-                .child(div().min_w_0().truncate().child(label.to_string()))
+                .when(show_labels, |d| d.child(div().min_w_0().truncate().child(label.to_string())))
                 .child(lucide("chevron-down").size_3p5().text_color(a(tk.foreground, 0.7)))
         };
         let preview = match &self.formulating {
@@ -292,24 +312,142 @@ impl Workspace {
             .when_some(preview, |d, p| d.child(div().t_sm().text_color(t.muted_foreground).child(p)))
     }
 
-    fn details_card(&self, st: Stats, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let t = cx.tokens().clone();
+    /// Stat rows of the details card: (icon, value, label, red).
+    fn stat_rows(st: Stats) -> [(&'static str, usize, &'static str, bool); 5] {
+        [
+            ("circle-dot", st.open, "Offene Aufgaben", false),
+            ("!urgent", st.urgent, "Dringend", st.urgent > 0),
+            if st.overdue > 0 { ("calendar-clock", st.overdue, "Überfällig", true) } else { ("calendar-clock", st.due_soon, "Fällig in 7 Tagen", false) },
+            ("lightbulb", st.thoughts, "Gedanken", false),
+            ("circle-check", st.done, "Erledigt", false),
+        ]
+    }
+
+    fn stat_icon(icon: &str, red: bool, t: &crate::theme::Tokens, cx: &App) -> AnyElement {
+        if icon == "!urgent" {
+            // UrgentStatIcon: the priority mark, grey while nothing is urgent
+            let base = priority_icon(4, 16., cx);
+            return if red { base } else { div().opacity(0.6).child(div().child(crate::ui::priority_mark_grey(16., t))).into_any_element() };
+        }
+        lucide(icon).size_4().flex_shrink_0().text_color(if red { t.destructive } else { t.muted_foreground }).into_any_element()
+    }
+
+    /// "Fortschritt · 1 von 2 Aufgaben · 50 %" above a full-width line (TopicProgress).
+    fn progress_block(st: Stats, t: &crate::theme::Tokens) -> Div {
         let tasks = st.open + st.done;
-        let line = a(t.border, 0.5);
-        let rows: [(usize, &str, bool); 5] = [
-            (st.open, "Offene Aufgaben", false),
-            (st.urgent, "Dringend", st.urgent > 0),
-            if st.overdue > 0 { (st.overdue, "Überfällig", true) } else { (st.due_soon, "Fällig in 7 Tagen", false) },
-            (st.thoughts, "Gedanken", false),
-            (st.done, "Erledigt", false),
-        ];
-        let summary = match &self.selection {
+        let complete = st.done >= tasks;
+        let pct = (st.done as f32 / tasks.max(1) as f32 * 100.).round() as usize;
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .w_full()
+                    .items_center()
+                    .gap_2()
+                    .t_px(13., 19.5)
+                    .child(div().medium().text_color(a(t.foreground, 0.8)).child(if complete { "Alles erledigt" } else { "Fortschritt" }))
+                    .child(
+                        div()
+                            .ml_auto()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .text_color(t.muted_foreground)
+                            .child(format!("{} von {} Aufgaben", st.done, tasks))
+                            .when(!complete, |d| d.child(div().medium().text_color(a(t.foreground, 0.8)).child(format!("{pct} %")))),
+                    ),
+            )
+            .when(!complete, |d| {
+                d.child(
+                    div()
+                        .h_1p5()
+                        .w_full()
+                        .overflow_hidden()
+                        .rounded_full()
+                        .bg(a(t.foreground, 0.1))
+                        .child(div().h_full().rounded_full().bg(t.primary).w(relative(st.done as f32 / tasks.max(1) as f32))),
+                )
+            })
+    }
+
+    fn summary_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let t = cx.tokens().clone();
+        let s = match &self.selection {
             Selection::Topic(id) => self.data.topic(id).and_then(|t| t.summary.clone()),
             Selection::All => self.data.view_summaries.get("all").cloned(),
             Selection::Unsorted => self.data.view_summaries.get("unsorted").cloned(),
             _ => None,
-        };
+        }?;
         let row_hover = if t.dark { hsla(0., 0., 1., 0.08) } else { hsla(0., 0., 0., 0.035) };
+        Some(
+            div().p_1p5().child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .id("summary-row")
+                            .flex()
+                            .flex_1()
+                            .h_8()
+                            .min_w_0()
+                            .items_center()
+                            .gap_2p5()
+                            .rounded_lg()
+                            .px(r(0.625))
+                            .t_px(13., 19.5)
+                            .medium()
+                            .text_color(a(t.foreground, 0.8))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(row_hover))
+                            .child(lucide("file-text").size_4().flex_shrink_0().text_color(t.muted_foreground))
+                            .child(div().min_w_0().flex_1().truncate().child("Zusammenfassung"))
+                            .child(div().t_xs().font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(time::format_date_time(s.at)))
+                            .child(lucide("chevron-right").size_4().flex_shrink_0().text_color(t.muted_foreground)),
+                    )
+                    .child(button("summary-menu", BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("ellipsis").size(btn_icon_size(BtnSize::IconXs)))),
+            ),
+        )
+    }
+
+    /// DetailsCard inline (single column): stats grid; narrow (< @2xl/stats) shows icon + number only.
+    fn details_card(&self, st: Stats, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = cx.tokens().clone();
+        let tasks = st.open + st.done;
+        let line = a(t.border, 0.5);
+        let wide = self.page_width.get() >= 42. * crate::REM;
+        let summary = self.summary_row(cx);
+        let cells: Vec<AnyElement> = Self::stat_rows(st)
+            .into_iter()
+            .enumerate()
+            .map(|(i, (icon, value, label, red))| {
+                let hover = over(a(t.accent, 0.4), t.background);
+                let cell = div().id(("stat", i)).flex().flex_1().min_w_0().cursor_pointer().hover(move |s| s.bg(hover)).when(i > 0, |d| d.border_l_1().border_color(line));
+                if wide {
+                    cell.flex_col()
+                        .items_start()
+                        .gap_0p5()
+                        .px_4()
+                        .py_3()
+                        .child(div().t_lg().semibold().text_color(if red { t.destructive } else { t.foreground }).child(value.to_string()))
+                        .child(div().max_w_full().truncate().t_xs().text_color(t.muted_foreground).child(label))
+                        .into_any_element()
+                } else {
+                    cell.items_center()
+                        .justify_center()
+                        .gap_1p5()
+                        .px_2()
+                        .py_2p5()
+                        .child(Self::stat_icon(icon, red, &t, cx))
+                        .child(div().t_base().semibold().text_color(if red { t.destructive } else { t.foreground }).child(value.to_string()))
+                        .into_any_element()
+                }
+            })
+            .collect();
         div()
             .flex()
             .flex_col()
@@ -319,97 +457,48 @@ impl Workspace {
             .border_color(a(t.border, 0.6))
             .bg(over(a(t.card, 0.4), t.background))
             .shadow_xs5()
-            .when(tasks > 0, |el| {
-                let complete = st.done >= tasks;
-                let pct = (st.done as f32 / tasks as f32 * 100.).round() as usize;
-                el.child(
-                    div().border_b_1().border_color(line).px_4().py(r(0.625)).child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex()
-                                    .w_full()
-                                    .items_center()
-                                    .gap_2()
-                                    .t_px(13., 19.5)
-                                    .child(div().medium().text_color(a(t.foreground, 0.8)).child(if complete { "Alles erledigt" } else { "Fortschritt" }))
-                                    .child(
-                                        div()
-                                            .ml_auto()
-                                            .flex()
-                                            .items_center()
-                                            .gap_1p5()
-                                            .text_color(t.muted_foreground)
-                                            .child(format!("{} von {} Aufgaben", st.done, tasks))
-                                            .when(!complete, |d| d.child(div().medium().text_color(a(t.foreground, 0.8)).child(format!("{pct} %")))),
-                                    ),
-                            )
-                            .when(!complete, |d| {
-                                d.child(
-                                    div()
-                                        .h_1p5()
-                                        .w_full()
-                                        .overflow_hidden()
-                                        .rounded_full()
-                                        .bg(a(t.foreground, 0.1))
-                                        .child(div().h_full().rounded_full().bg(t.primary).w(relative(st.done as f32 / tasks as f32))),
-                                )
-                            }),
-                    ),
-                )
-            })
-            .child(div().flex().children(rows.into_iter().enumerate().map(|(i, (value, label, red))| {
-                let hover = a(t.accent, 0.4);
+            .when(tasks > 0, |el| el.child(div().border_b_1().border_color(line).map(|d| if wide { d.px_4() } else { d.px_3() }).py(r(0.625)).child(Self::progress_block(st, &t))))
+            .child(div().flex().children(cells))
+            .when_some(summary, |el, s| el.child(div().border_t_1().border_color(line).child(s)))
+    }
+
+    /// DetailsCard as the aside of the two-column layout (DETAILS_CARD + DETAILS_ROW).
+    fn details_panel(&self, st: Stats, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = cx.tokens().clone();
+        let tasks = st.open + st.done;
+        let line = a(t.border, 0.65);
+        let row_hover = if t.dark { hsla(0., 0., 1., 0.08) } else { hsla(0., 0., 0., 0.035) };
+        let summary = self.summary_row(cx);
+        div()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .rounded_2xl()
+            .border_1()
+            .border_color(if t.dark { a(gpui_kit::white(), 0.1) } else { a(t.border, 0.8) })
+            .bg(t.popover)
+            .shadow(vec![BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.5 } else { 0.08 }), offset: point(px(0.), px(8.)), blur_radius: px(24.), spread_radius: px(-12.), inset: false }])
+            .when(tasks > 0, |el| el.child(div().border_b_1().border_color(line).px_4().pt(r(0.875)).pb_3().child(Self::progress_block(st, &t))))
+            .child(div().flex().flex_col().p_1p5().children(Self::stat_rows(st).into_iter().enumerate().map(|(i, (icon, value, label, red))| {
                 div()
-                    .id(("stat", i))
+                    .id(("stat-row", i))
                     .flex()
-                    .flex_col()
-                    .flex_1()
+                    .h_8()
+                    .w_full()
                     .min_w_0()
-                    .items_start()
-                    .gap_0p5()
-                    .px_4()
-                    .py_3()
+                    .items_center()
+                    .gap_2p5()
+                    .rounded_lg()
+                    .px(r(0.625))
+                    .t_px(13., 19.5)
+                    .medium()
+                    .text_color(a(t.foreground, 0.8))
                     .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
-                    .when(i > 0, |d| d.border_l_1().border_color(line))
-                    .child(div().t_lg().semibold().text_color(if red { t.destructive } else { t.foreground }).child(value.to_string()))
-                    .child(div().max_w_full().truncate().t_xs().text_color(t.muted_foreground).child(label))
+                    .hover(move |s| s.bg(row_hover))
+                    .child(Self::stat_icon(icon, red, &t, cx))
+                    .child(div().min_w_0().flex_1().truncate().child(label))
+                    .child(div().text_color(if red { t.destructive } else { t.foreground }).child(value.to_string()))
             })))
-            .when_some(summary, |el, s| {
-                el.child(
-                    div().border_t_1().border_color(line).p_1p5().child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .id("summary-row")
-                                    .flex()
-                                    .flex_1()
-                                    .h_8()
-                                    .min_w_0()
-                                    .items_center()
-                                    .gap_2p5()
-                                    .rounded_lg()
-                                    .px(r(0.625))
-                                    .t_px(13., 19.5)
-                                    .medium()
-                                    .text_color(a(t.foreground, 0.8))
-                                    .cursor_pointer()
-                                    .hover(move |s| s.bg(row_hover))
-                                    .child(lucide("file-text").size_4().flex_shrink_0().text_color(t.muted_foreground))
-                                    .child(div().min_w_0().flex_1().truncate().child("Zusammenfassung"))
-                                    .child(div().t_xs().font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(time::format_date_time(s.at)))
-                                    .child(lucide("chevron-right").size_4().flex_shrink_0().text_color(t.muted_foreground)),
-                            )
-                            .child(button("summary-menu", BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("ellipsis").size(btn_icon_size(BtnSize::IconXs)))),
-                    ),
-                )
-            })
+            .when_some(summary, |el, s| el.child(div().border_t_1().border_color(line).child(s)))
     }
 }
