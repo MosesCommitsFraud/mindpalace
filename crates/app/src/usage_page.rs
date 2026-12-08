@@ -101,8 +101,6 @@ impl Workspace {
                             .items_center()
                             .gap_2p5()
                             .t_sm()
-                            .child(div().text_color(t.muted_foreground).child("Nutzung"))
-                            .child(div().text_color(a(t.muted_foreground, 0.6)).child("/"))
                             .child(div().flex().items_center().gap_1().medium().child("Alle Anbieter").child(lucide("chevron-down").size_3p5().text_color(t.muted_foreground))),
                     )
                     .child(
@@ -128,14 +126,16 @@ impl Workspace {
         div()
             .flex()
             .flex_col()
-            .gap_3()
+            .gap_2()
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
+                    .px_1()
                     .t_sm()
                     .medium()
+                    .text_color(t.muted_foreground)
                     .child(div().flex().size_5().items_center().justify_center().child(provider_icon_for(id, &self.settings).size_4()))
                     .child(ul::usage_provider_label(id)),
             )
@@ -152,14 +152,12 @@ fn window_card(w: &UsageWindow, key: &str, now: i64, t: &crate::theme::Tokens) -
         LimitPace::On => "gauge",
         LimitPace::Under => "trending-down",
     });
-    div()
-        .flex()
+    surface_card(t)
+        .flex_row()
         .items_center()
         .gap_x_6()
-        .rounded_lg()
-        .border_1()
-        .border_color(a(t.border, 0.6))
-        .p_4()
+        .px_5()
+        .py_4()
         .child(
             div()
                 .flex()
@@ -167,7 +165,7 @@ fn window_card(w: &UsageWindow, key: &str, now: i64, t: &crate::theme::Tokens) -
                 .gap_1()
                 .w(rems(11.))
                 .flex_shrink_0()
-                .child(div().t_sm().medium().child(w.label.clone()))
+                .child(div().t_sm().medium().text_color(t.muted_foreground).child(w.label.clone()))
                 .child(
                     div()
                         .flex()

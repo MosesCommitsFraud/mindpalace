@@ -426,7 +426,12 @@ impl Workspace {
                                         .px_8()
                                         .pt_6()
                                         .pb_12()
-                                        .children(self.settings_page(tab, cx)),
+                                        .children(self.settings_page(tab, cx))
+                                        .with_animation(
+                                            SharedString::from(format!("settings-tab-{tab:?}")),
+                                            Animation::new(std::time::Duration::from_millis(180)).with_easing(ease_out_quint()),
+                                            |el, d| el.opacity(d).mt(px(6. * (1. - d))),
+                                        ),
                                 ),
                             )),
                     ),

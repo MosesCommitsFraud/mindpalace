@@ -350,7 +350,7 @@ impl Workspace {
             )
             .child(div().mt_6().flex().flex_wrap().justify_center().gap_2().children(SUGGESTIONS.iter().enumerate().map(|(i, s)| {
                 let q = s.to_string();
-                button(("suggest", i), BtnVariant::Outline, BtnSize::Sm, cx).rounded_full().font_weight(FontWeight::NORMAL).child(*s).on_click(cx.listener(move |this, _, _, cx| this.ask_chat(q.clone(), cx)))
+                button(("suggest", i), BtnVariant::Outline, BtnSize::Sm, cx).font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(*s).on_click(cx.listener(move |this, _, _, cx| this.ask_chat(q.clone(), cx)))
             })))
     }
 
@@ -438,8 +438,8 @@ impl Workspace {
     fn chat_composer(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
         let empty = self.chat_composer.read(cx).value().trim().is_empty();
-        let outline = if t.dark { a(gpui_kit::white(), 0.05) } else { hsla(0., 0., 0., 0.08) };
-        let surface = over(a(t.card, 0.8), t.background);
+        let outline = if empty { t.border } else { a(t.foreground, if t.dark { 0.2 } else { 0.18 }) };
+        let surface = t.card;
         let provider = self.chat_ui.provider.clone().unwrap_or_else(|| self.settings.active_provider().to_string());
         let name = self.chat_model_name(&provider, None);
         let busy = self.chat_ui.pending.is_some();
@@ -454,11 +454,11 @@ impl Workspace {
                 div()
                     .relative()
                     .w_full()
-                    .rounded_2xl()
+                    .rounded(px(12.))
                     .bg(surface)
                     .border_1()
                     .border_color(outline)
-                    .shadow_xs5()
+                    .shadow(vec![BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.25 } else { 0.05 }), offset: point(px(0.), px(4.)), blur_radius: px(14.), spread_radius: px(-6.), inset: false }])
                     .child(
                         div().px(r(1.) - px(9.)).pt(r(1.) - px(3.) + r(0.875 * 0.1875)).pb(r(0.5)).child(
                             div()
@@ -480,7 +480,7 @@ impl Workspace {
                                         div()
                                             .id("model-trigger")
                                             .flex()
-                                            .h_7()
+                                            .h(px(28.))
                                             .min_w_0()
                                             .max_w(rems(18.))
                                             .cursor_pointer()
@@ -490,29 +490,36 @@ impl Workspace {
                                             .rounded_control()
                                             .t_sm()
                                             .medium()
-                                            .text_color(a(t.foreground, 0.8))
+                                            .text_color(t.muted_foreground)
                                             .hover(move |s| s.bg(hover))
                                             .child(provider_icon_for(&provider, &self.settings).size_4())
                                             .child(div().min_w_0().truncate().child(name))
                                             .when_some(glyph, |d, (count, filled)| d.child(div().ml(px(-2.)).child(effort_glyph(count, filled, t.muted_foreground))))
-                                            .child(lucide("chevron-down").size_3p5().text_color(a(t.foreground, 0.7))),
+                                            .child(lucide("chevron-down").size_3().opacity(0.7)),
                                         cx,
                                     )),
                                 )
                                 .child(button("chat-mic", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("mic").size_4()))
                                 .child({
                                     let ready = !empty && !busy;
-                                    let (bg, fg) = if ready { (t.primary, t.primary_foreground) } else { (a(t.foreground, 0.12), t.muted_foreground) };
+                                    let (bg, fg) = if ready { (t.primary, t.primary_foreground) } else { (a(t.foreground, 0.08), a(t.muted_foreground, 0.8)) };
+                                    let hover = a(t.primary, 0.86);
+                                    let glow = a(t.foreground, if t.dark { 0.35 } else { 0.18 });
                                     div()
                                         .id("chat-send")
                                         .flex()
-                                        .size_8()
+                                        .size(px(30.))
                                         .flex_shrink_0()
                                         .items_center()
                                         .justify_center()
-                                        .rounded_full()
+                                        .rounded(px(8.))
                                         .bg(bg)
-                                        .when(ready, |d| d.cursor_pointer().shadow_xs5().on_click(cx.listener(|this, _, window, cx| this.send_chat(window, cx))))
+                                        .when(ready, |d| {
+                                            d.cursor_pointer()
+                                                .hover(move |s| s.bg(hover))
+                                                .shadow(vec![BoxShadow { color: glow, offset: point(px(0.), px(0.)), blur_radius: px(10.), spread_radius: px(-2.), inset: false }])
+                                                .on_click(cx.listener(|this, _, window, cx| this.send_chat(window, cx)))
+                                        })
                                         .child(gpui_kit::component::Icon::empty().data(crate::main_view::SEND_SVG).size(px(14.)).text_color(fg))
                                 }),
                         ),
@@ -845,7 +852,11 @@ impl Workspace {
             let label = mindpalace_core::run_ai::provider_label(&self.settings, p);
             let detail = format!("{}{}", self.chat_model_name(p, None), if p == active { " · Standard" } else { "" });
             let current = self.chat_ui.provider.as_deref().unwrap_or(&active) == p;
-            let icon = if current { "check" } else { "dot" };
+            let icon = match p {
+                "claude" => "sparkle",
+                "codex" => "terminal",
+                _ => "server",
+            };
             let pick = p.to_string();
             entries.push(
                 crate::select::MenuEntry::item(icon, label, move |ws, cx| {
@@ -858,7 +869,8 @@ impl Workspace {
                     }
                     cx.notify();
                 })
-                .detail(detail),
+                .detail(detail)
+                .checked(current),
             );
         }
         crate::select::menu("chat-model-menu", trigger, entries, rems(17.), cx)

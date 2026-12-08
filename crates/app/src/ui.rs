@@ -255,8 +255,12 @@ pub fn button(id: impl Into<ElementId>, variant: BtnVariant, size: BtnSize, cx: 
             b.border_color(transparent_black()).bg(t.secondary).text_color(t.secondary_foreground).hover(move |s| s.bg(hover))
         }
         BtnVariant::Primary => {
-            let hover = a(t.primary, 0.86);
-            b.border_color(transparent_black()).bg(t.primary).text_color(t.primary_foreground).hover(move |s| s.bg(hover))
+            // hover: a little lighter and a soft halo, like a lit Hex dot
+            let hover = a(t.primary, 0.88);
+            let glow = a(t.foreground, if t.dark { 0.32 } else { 0.2 });
+            b.border_color(transparent_black()).bg(t.primary).text_color(t.primary_foreground).hover(move |s| {
+                s.bg(hover).shadow(vec![BoxShadow { color: glow, offset: point(px(0.), px(0.)), blur_radius: px(12.), spread_radius: px(-3.), inset: false }])
+            })
         }
     }
 }
@@ -279,6 +283,25 @@ pub fn kbd(text: &str, t: &Tokens) -> Div {
         .medium()
         .text_color(t.muted_foreground)
         .child(text.to_string())
+}
+
+/// The lit selection bar of a sidebar row: a 2px foreground line at the leading edge with a soft glow that
+/// fades in like phosphor when the selection moves (keyed by the row, so it plays once per selection).
+pub fn selection_bar(key: impl Into<ElementId>, t: &Tokens) -> impl IntoElement {
+    let glow = a(t.foreground, if t.dark { 0.55 } else { 0.3 });
+    div()
+        .absolute()
+        .left(px(-1.))
+        .top(px(8.))
+        .bottom(px(8.))
+        .w(px(2.))
+        .rounded_full()
+        .bg(t.foreground)
+        .with_animation(key, Animation::new(std::time::Duration::from_millis(420)).with_easing(ease_out_quint()), move |el, d| {
+            // bright flash that settles: the glow is strongest at the start
+            let g = (1. - d) * 0.9 + 0.25;
+            el.opacity(0.35 + 0.65 * d).shadow(vec![BoxShadow { color: a(glow, g), offset: point(px(0.), px(0.)), blur_radius: px(8.), spread_radius: px(0.), inset: false }])
+        })
 }
 
 /// A raised card (settings sections, lists): hairline border, 10px radius, no heavy shadow.
