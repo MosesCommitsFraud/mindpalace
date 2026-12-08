@@ -11,6 +11,7 @@ mod editor;
 mod entries;
 mod history;
 mod main_view;
+mod onboarding;
 mod palette;
 mod people;
 mod person_editor;
