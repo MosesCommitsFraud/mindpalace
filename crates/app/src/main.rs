@@ -1,6 +1,7 @@
 //! Mindpalace – native app (GPUI). Being rebuilt to look exactly like the Electron version.
 
 mod assets;
+mod chat;
 mod entries;
 mod main_view;
 mod people;

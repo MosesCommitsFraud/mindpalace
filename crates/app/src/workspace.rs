@@ -8,7 +8,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use mindpalace_core::{
     ai::{self, Formulated},
-    model::MindpalaceData,
+    model::{ChatsFile, MindpalaceData},
     providers::{self, Task},
     settings::Settings,
     storage,
@@ -45,6 +45,11 @@ pub struct Workspace {
     pub main_width: f32,
     /// Width of the entry rows being rendered (their `@container/entry` breakpoints).
     pub row_width: std::cell::Cell<f32>,
+    /// "Fragen" is open instead of the entry view.
+    pub chat_open: bool,
+    pub chats: ChatsFile,
+    pub current_chat: Option<String>,
+    pub chat_composer: Entity<TextareaState>,
     _subs: Vec<Subscription>,
 }
 
@@ -64,6 +69,8 @@ impl Workspace {
                 this.formulate(window, cx);
             }
         });
+        let chats = settings.data_dir().map(|d| storage::load_chats(&d)).unwrap_or_default();
+        let chat_composer = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).placeholder("Frag deinen Gedankenpalast … @ für Bearbeiter oder Thema"));
         let dark = cx.tokens().dark;
         let mut this = Self {
             settings,
@@ -81,6 +88,10 @@ impl Workspace {
             people_toggled: Default::default(),
             main_width: 919.,
             row_width: std::cell::Cell::new(800.),
+            chat_open: false,
+            chats,
+            current_chat: None,
+            chat_composer,
             _subs: vec![sub],
         };
         this.apply_debug_view();
@@ -98,6 +109,7 @@ impl Workspace {
             "@trash" => self.selection = Selection::Trash,
             "@unsorted" => self.selection = Selection::Unsorted,
             "@archive" => self.selection = Selection::Archive(None),
+            "@chat" => self.chat_open = true,
             name => {
                 if let Some(t) = self.data.topics.iter().find(|t| t.name == name) {
                     self.selection = Selection::Topic(t.id.clone());
@@ -119,6 +131,7 @@ impl Workspace {
 
     pub fn select(&mut self, sel: Selection, cx: &mut Context<Self>) {
         self.selection = sel;
+        self.chat_open = false;
         self.assignee_filter = None;
         cx.notify();
     }
@@ -219,6 +232,21 @@ impl Workspace {
         }
     }
 
+    /// NavControls.tsx: fold the sidebar, back / forward.
+    pub fn nav_controls(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let nav_btn = |id: &'static str, icon: &str, enabled: bool, cx: &App| {
+            button(id, BtnVariant::GhostMuted, BtnSize::IconSm, cx).when(!enabled, |b| b.opacity(0.64)).child(lucide(icon).size_4())
+        };
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_0p5()
+            .child(nav_btn("nav-sidebar", "panel-left", true, cx))
+            .child(nav_btn("nav-back", "arrow-left", false, cx))
+            .child(nav_btn("nav-forward", "arrow-right", false, cx))
+    }
+
     fn top_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
         let crumbs = self.crumbs();
@@ -227,9 +255,6 @@ impl Workspace {
             Selection::All => None,
             _ if n > 1 => crumbs[n - 2].1.clone(),
             _ => Some(Selection::All),
-        };
-        let nav_btn = |id: &'static str, icon: &str, enabled: bool, cx: &App| {
-            button(id, BtnVariant::GhostMuted, BtnSize::IconSm, cx).when(!enabled, |b| b.opacity(0.64)).child(lucide(icon).size_4())
         };
         div()
             .flex()
@@ -241,16 +266,7 @@ impl Workspace {
             .pl_2()
             .t_sm()
             .window_control_area(WindowControlArea::Drag)
-            .child(
-                div()
-                    .flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap_0p5()
-                    .child(nav_btn("nav-sidebar", "panel-left", true, cx))
-                    .child(nav_btn("nav-back", "arrow-left", false, cx))
-                    .child(nav_btn("nav-forward", "arrow-right", false, cx)),
-            )
+            .child(self.nav_controls(cx))
             .child(div().w_1p5().flex_shrink_0())
             .child(
                 div()
@@ -292,7 +308,7 @@ fn window_is_maximized(_cx: &App) -> bool {
 }
 
 /// Caption buttons like DevBench's windowChrome.ts: 46px wide, Segoe Fluent Icons 10px, red close.
-fn window_controls(maximized: bool, t: &crate::theme::Tokens) -> impl IntoElement {
+pub fn window_controls(maximized: bool, t: &crate::theme::Tokens) -> impl IntoElement {
     let fg = a(t.foreground, 0.85);
     let btn = |id: &'static str, glyph: char, area: WindowControlArea, close: bool| {
         div()
@@ -336,15 +352,12 @@ impl Render for Workspace {
             .font_family("Funnel Sans")
             .t_base()
             .child(self.render_sidebar(cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .min_w_0()
-                    .flex_1()
-                    .bg(t.background)
-                    .child(self.top_bar(cx))
-                    .child(self.render_main(window, cx)),
-            )
+            .map(|d| {
+                if self.chat_open {
+                    d.child(self.render_chat(window, cx))
+                } else {
+                    d.child(div().flex().flex_col().min_w_0().flex_1().bg(t.background).child(self.top_bar(cx)).child(self.render_main(window, cx)))
+                }
+            })
     }
 }

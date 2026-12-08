@@ -80,3 +80,13 @@ fn daily_backup(dir: &Path, file: &Path) -> Result<()> {
     }
     Ok(())
 }
+
+pub const CHATS_FILE: &str = "chats.json";
+
+/// chats.json next to mindpalace.json; missing or unreadable = no chats.
+pub fn load_chats(dir: &Path) -> crate::model::ChatsFile {
+    std::fs::read_to_string(dir.join(CHATS_FILE))
+        .ok()
+        .and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok())
+        .unwrap_or_default()
+}

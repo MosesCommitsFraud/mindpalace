@@ -256,3 +256,66 @@ mod tests {
         assert_eq!(d.entries_in(None).len(), 3);
     }
 }
+
+/* ------------------------------------------------------------------ */
+/* Chats ("Fragen"), persisted as chats.json next to mindpalace.json   */
+/* ------------------------------------------------------------------ */
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChatMessage {
+    pub id: String,
+    /// "user" | "assistant"
+    pub role: String,
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub citations: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub include_archive: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<i64>,
+    pub at: i64,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChatThread {
+    pub id: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub messages: Vec<ChatMessage>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChatsFile {
+    pub version: u32,
+    pub chats: Vec<ChatThread>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+impl Default for ChatsFile {
+    fn default() -> Self {
+        Self { version: 1, chats: vec![], extra: Map::new() }
+    }
+}

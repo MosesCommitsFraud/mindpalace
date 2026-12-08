@@ -47,7 +47,7 @@ pub fn stats(list: &[&Entry]) -> Stats {
 }
 
 /// The composer's send arrow (db/composer.tsx), optically centered.
-const SEND_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M7 12.25V3.25M7 3.25L3 7.25M7 3.25L11 7.25" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
+pub const SEND_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M7 12.25V3.25M7 3.25L3 7.25M7 3.25L11 7.25" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 
 impl Workspace {
     /// derive.ts `baseEntries` for the current selection (no search yet).

@@ -57,7 +57,11 @@ pub fn r(x: f32) -> Pixels {
 /// ProviderIcon.tsx: Claude's mark (orange), OpenAI's mark (text colour), the local model's brand icon (text colour)
 /// or DevBench's server icon.
 pub fn provider_icon(settings: &mindpalace_core::settings::Settings) -> Icon {
-    match settings.active_provider() {
+    provider_icon_for(settings.active_provider(), settings)
+}
+
+pub fn provider_icon_for(provider: &str, settings: &mindpalace_core::settings::Settings) -> Icon {
+    match provider {
         "codex" => Icon::empty().path("brand/openai.svg"),
         "local" => {
             let key = mindpalace_core::model_icons::pick_icon_key(

@@ -343,6 +343,7 @@ impl Workspace {
                 .child(lucide(icon).size_4().text_color(cx.tokens().sidebar_icon))
         };
         let hover = t.sidebar_row_hover;
+        let chat_open = self.chat_open;
         div().flex().flex_col().flex_shrink_0().gap_1().px_2().pt_1().pb_2().child(
             div()
                 .flex()
@@ -364,7 +365,13 @@ impl Workspace {
                         .t_sm()
                         .medium()
                         .text_color(a(t.sidebar_foreground, 0.9))
-                        .hover(move |s| s.bg(hover))
+                        .border_1()
+                        .border_color(transparent_black())
+                        .map(|d| if chat_open { d.bg(t.sidebar_row_active).shadow_xs5().border_color(a(t.sidebar_border, 0.7)) } else { d.hover(move |s| s.bg(hover)) })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.chat_open = !this.chat_open;
+                            cx.notify();
+                        }))
                         .child(lucide("messages-square").size_4().flex_shrink_0().text_color(t.sidebar_icon))
                         .child(div().truncate().child("Fragen")),
                 )
