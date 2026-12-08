@@ -330,7 +330,7 @@ impl Workspace {
                                             .items_center()
                                             .gap_1p5()
                                             .mono()
-                                            .t_px(11., 14.)
+                                            .t_px(12., 16.)
                                             .text_color(t.faint)
                                             .child(provider_icon_for(&provider, &self.settings).size_3())
                                             .child(div().min_w_0().truncate().child(model))
@@ -503,7 +503,7 @@ impl Workspace {
                             .child(if saved { "Gespeichert" } else { "Als Gedanke speichern" })
                             .when(!saved, |b| b.on_click(cx.listener(move |this, _, _, cx| this.save_answer(&cid, &mid, cx)))),
                     )
-                    .child(div().ml_auto().mono().t_px(10.5, 14.).text_color(t.faint).child(meta)),
+                    .child(div().ml_auto().mono().t_px(11.5, 15.).text_color(t.faint).child(meta)),
             )
             .into_any_element()
     }
@@ -706,7 +706,7 @@ fn working_row(secs: u64, t: &crate::theme::Tokens) -> impl IntoElement {
                 .t_sm()
                 .text_color(fg)
                 .child(crate::dotscope::working("chat-working", t))
-                .child(div().mono().t_px(11.5, 14.).child(label)),
+                .child(div().mono().t_px(12.5, 16.).child(label)),
         )
 }
 

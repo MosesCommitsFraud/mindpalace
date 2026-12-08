@@ -114,7 +114,7 @@ impl Workspace {
                             .t_sm()
                             // WorkspaceBreadcrumb: "Nutzung / <filter>"
                             // the page's title line, with the provider filter beside it
-                            .child(div().t_px(20., 28.).semibold().text_color(t.foreground).child(tracked("Nutzung", px(-0.3))))
+                            .child(div().t_lg().semibold().text_color(t.foreground).child(tracked("Nutzung", px(-0.3))))
                             .child(crate::select::menu(
                                 "usage-filter",
                                 div()
@@ -136,7 +136,7 @@ impl Workspace {
                             )),
                     )
                     // the period only where it fits whole (Electron: @7xl), never cut to "2. D…"
-                    .when_some(window_label.filter(|_| wide), |d, l| d.child(div().flex_shrink_0().whitespace_nowrap().mono().t_px(11., 14.).text_color(t.faint).child(l)))
+                    .when_some(window_label.filter(|_| wide), |d, l| d.child(div().flex_shrink_0().whitespace_nowrap().mono().t_px(12., 16.).text_color(t.faint).child(l)))
                     .when(compact, |d| {
                         // below 56rem (Electron @4xl/usage-header) period and metric become compact ghost selects
                         let ghost = |id: &'static str, label: &str| {

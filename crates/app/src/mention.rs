@@ -311,7 +311,7 @@ impl Workspace {
                 .rounded(px(4.))
                 .cursor_pointer()
                 .mono()
-                .t_px(10.5, 14.)
+                .t_px(11.5, 15.)
                 .text_color(if on { t.foreground } else { t.faint })
                 .when(on, |d| d.bg(t.accent))
                 .child(label.to_uppercase())

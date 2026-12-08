@@ -98,7 +98,7 @@ impl Workspace {
                     .items_center()
                     .gap_2()
                     .mono()
-                    .t_px(11., 14.)
+                    .t_px(12., 16.)
                     .text_color(if busy { t.muted_foreground } else { t.destructive_foreground })
                     .when(busy, |d| {
                         if p.phase == Phase::Downloading {

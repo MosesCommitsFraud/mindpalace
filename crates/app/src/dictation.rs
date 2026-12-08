@@ -422,8 +422,8 @@ impl Workspace {
             .flex()
             .items_center()
             .gap_1p5()
-            .when(active, |d| d.child(div().mono().t_px(11.5, 14.).text_color(t.foreground).child(format!("{}:{:02}", secs / 60, secs % 60))))
-            .when(transcribing, |d| d.child(div().mono().t_px(11., 14.).text_color(t.faint).child("Wird verschriftlicht …")))
+            .when(active, |d| d.child(div().mono().t_px(12.5, 16.).text_color(t.foreground).child(format!("{}:{:02}", secs / 60, secs % 60))))
+            .when(transcribing, |d| d.child(div().mono().t_px(12., 16.).text_color(t.faint).child("Wird verschriftlicht …")))
             .child(
                 button(id, if active { BtnVariant::Secondary } else { BtnVariant::GhostMuted }, BtnSize::IconSm, cx)
                     .when(busy, |b| b.opacity(0.5))

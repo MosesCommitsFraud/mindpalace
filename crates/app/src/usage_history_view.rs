@@ -172,7 +172,7 @@ impl Workspace {
                 .child(metric("Ausgabe", uh::format_tokens(r.totals.output)))
                 .child(metric("Cache-Ersparnis", uh::format_eur(r.cache_savings_usd))),
         )
-        .child(div().mono().t_px(11., 14.).text_color(t.faint).child(format!("Kosten in Euro, umgerechnet aus US-Dollar (1 $ = {} €, gerundet)", format!("{:.2}", uh::USD_EUR).replace('.', ","))));
+        .child(div().mono().t_px(12., 16.).text_color(t.faint).child(format!("Kosten in Euro, umgerechnet aus US-Dollar (1 $ = {} €, gerundet)", format!("{:.2}", uh::USD_EUR).replace('.', ","))));
 
         // share bars
         let shares = (r.total_tokens() > 0).then(|| {
@@ -400,7 +400,7 @@ impl Workspace {
             models.sort_by(|a, b| b.tokens.cmp(&a.tokens).then(b.cost_usd.total_cmp(&a.cost_usd)));
         }
         let peak = models.iter().map(|m| if by_cost { m.cost_usd } else { m.tokens as f64 }).fold(0., f64::max);
-        let head = |s: &str| div().mono().t_px(10.5, 14.).font_weight(FontWeight::MEDIUM).text_color(t.faint).child(s.to_uppercase());
+        let head = |s: &str| div().mono().t_px(11.5, 15.).font_weight(FontWeight::MEDIUM).text_color(t.faint).child(s.to_uppercase());
         let mut card = surface_card(&t).child(
             div()
                 .flex()
@@ -463,7 +463,7 @@ impl Workspace {
     fn breakdown_by_time(&self, r: &UsageReport, dim: bool, cx: &mut Context<Self>) -> Div {
         let t = cx.tokens().clone();
         let active: Vec<Provider> = Provider::ALL.into_iter().filter(|p| r.providers[p.index()].tokens > 0 || r.providers[p.index()].cost_usd > 0.).collect();
-        let head = |s: &str| div().mono().t_px(10.5, 14.).font_weight(FontWeight::MEDIUM).text_color(t.faint).child(s.to_uppercase());
+        let head = |s: &str| div().mono().t_px(11.5, 15.).font_weight(FontWeight::MEDIUM).text_color(t.faint).child(s.to_uppercase());
         let hourly = r.window.hourly.is_some();
         let mut card = surface_card(&t).child(
             div()

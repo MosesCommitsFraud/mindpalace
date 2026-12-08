@@ -436,7 +436,7 @@ fn menu_rows(entries: &[MenuEntry], id: &'static str, ws: &WeakEntity<Workspace>
                     .hover(move |s| s.bg(hover))
                     .when_some(*icon, |d, i| d.child(lucide(i).size_4().flex_shrink_0().text_color(a(t.muted_foreground, 0.8))))
                     .child(div().min_w_0().flex_1().child(label.clone()))
-                    .when_some(detail.clone(), |d, x| d.child(div().ml_auto().pl_3().mono().t_px(11., 14.).text_color(t.faint).child(x)))
+                    .when_some(detail.clone(), |d, x| d.child(div().ml_auto().pl_3().mono().t_px(12., 16.).text_color(t.faint).child(x)))
                     .child(lucide("chevron-right").size_3p5().flex_shrink_0().text_color(t.muted_foreground))
                     .on_click(cx.listener(move |_, _, _, cx| {
                         ws.update(cx, |ws, cx| {
@@ -468,7 +468,7 @@ fn menu_rows(entries: &[MenuEntry], id: &'static str, ws: &WeakEntity<Workspace>
                     .hover(move |s| s.bg(hover))
                     .when_some(*icon, |d, i| d.child(lucide(i).size_4().flex_shrink_0().text_color(icon_fg)))
                     .child(div().min_w_0().flex_1().child(label.clone()))
-                    .when_some(detail.clone(), |d, x| d.child(div().ml_auto().pl_3().mono().t_px(11., 14.).text_color(t.faint).child(x)))
+                    .when_some(detail.clone(), |d, x| d.child(div().ml_auto().pl_3().mono().t_px(12., 16.).text_color(t.faint).child(x)))
                     .when(*checked, |d| d.child(lucide("check").size_3p5().ml_auto().flex_shrink_0()))
                     .on_click(cx.listener(move |state, _, window, cx| {
                         state.dismiss(window, cx);

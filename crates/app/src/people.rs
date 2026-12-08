@@ -74,22 +74,12 @@ impl Workspace {
                     .min_h_9()
                     .items_center()
                     .gap_2p5()
-                    .child(
-                        div()
-                            .flex()
-                            .size_8()
-                            .flex_shrink_0()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(8.))
-                            .border_1()
-                            .border_color(t.border)
-                            .bg(t.card)
-                            .text_color(t.muted_foreground)
-                            .shadow(plate_shadow(&t))
-                            .child(lucide("users-round").size_4()),
-                    )
-                    .child(div().min_w_0().overflow_hidden().t_px(20., 28.).semibold().child(tracked("Bearbeiter", px(-0.4))))
+                    .child(page_title(
+                        lucide("users-round").text_color(t.muted_foreground),
+                        "Bearbeiter",
+                        Some(format!("{} Personen · {} ohne Bearbeiter", codes.len(), unassigned.len())),
+                        &t,
+                    ))
                     .child(
                         div()
                             .ml_auto()
@@ -188,7 +178,7 @@ impl Workspace {
                     .child(
                         div()
                             .mono()
-                            .t_px(11., 14.)
+                            .t_px(12., 16.)
                             .text_color(t.faint)
                             .child(format!(
                                 "{}{}",
@@ -291,7 +281,7 @@ impl Workspace {
                             div()
                                 .truncate()
                                 .mono()
-                                .t_px(11., 14.)
+                                .t_px(12., 16.)
                                 .text_color(t.faint)
                                 .child(format!("{what} aus {where_}, gelöscht {}, noch {left} T.", time::format_date(deleted))),
                         ),

@@ -678,7 +678,7 @@ impl Workspace {
                                 set_row_width(f.content_w, self.rem_px);
                                 let mut page = self.settings_page(tab, cx);
                                 self.settings_search.end_page();
-                                page.insert(0, div().flex().items_center().min_h_8().pr(px(80.)).child(div().t_px(20., 28.).semibold().text_color(t.foreground).child(tracked(label, px(-0.3)))).into_any_element());
+                                page.insert(0, div().flex().items_center().min_h_8().pr(px(80.)).child(div().t_lg().semibold().text_color(t.foreground).child(tracked(label, px(-0.3)))).into_any_element());
                                 div()
                                     .id("settings-scroll")
                                     .flex_1()

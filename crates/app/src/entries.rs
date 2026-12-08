@@ -70,7 +70,7 @@ fn progress_count(key: String, done: usize, total: usize, line_w: Rems, t: &Toke
         .items_center()
         .gap_1p5()
         .mono()
-        .t_px(11., 14.)
+        .t_px(12., 16.)
         .text_color(if complete { tone } else { a(t.foreground, 0.7) })
         .child(if complete {
             // complete: one lit Hex dot
@@ -526,7 +526,7 @@ impl Workspace {
                     .items_center()
                     .gap_2p5()
                     .mono()
-                    .t_px(11., 14.)
+                    .t_px(12., 16.)
                     .text_color(t.faint)
                     .when(f.task_count > 0, |d| {
                         d.child(
@@ -1016,7 +1016,7 @@ impl Workspace {
                                         d.child(
                                             div()
                                                 .mono()
-                                                .t_px(11., 14.)
+                                                .t_px(12., 16.)
                                                 .when(overdue, |d| d.text_color(t.destructive))
                                                 .when(!overdue, |d| d.text_color(t.muted_foreground))
                                                 .child(time::format_due(&due)),
@@ -1038,7 +1038,7 @@ impl Workspace {
                                 .t_xs()
                                 .text_color(t.muted_foreground)
                                 .child(div().truncate().child(text))
-                                .when(!e.bullets.is_empty(), |d| d.child(div().flex_shrink_0().mono().t_px(10.5, 14.).text_color(t.faint).child(format!("{} Punkte ▸", e.bullets.len())))),
+                                .when(!e.bullets.is_empty(), |d| d.child(div().flex_shrink_0().mono().t_px(11.5, 15.).text_color(t.faint).child(format!("{} Punkte ▸", e.bullets.len())))),
                         )
                     })
                     .when(expanded && (!e.body.is_empty() || !e.bullets.is_empty()), |d| {

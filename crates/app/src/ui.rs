@@ -6,19 +6,24 @@ use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-/// Tailwind font sizes with their line heights (`text-xs` = .75rem/1rem, ...).
+/// The type scale (user, 2026-12-08: three clear steps, a bit larger and denser than Tailwind's):
+/// meta (`t_xs`, 13px at the default 17px rem), body (`t_sm`, 15.5px), heading (`t_lg`, 20px). `t_base` sits between
+/// body and heading for emphasised body text. Mono meta (numbers, labels) uses `META_MONO`.
 pub trait Tw: Styled + Sized {
+    /// meta: descriptions, timestamps, hints
     fn t_xs(self) -> Self {
-        self.text_size(rems(0.75)).line_height(rems(1.))
+        self.text_size(rems(0.765)).line_height(rems(1.06))
     }
+    /// body: rows, menus, controls
     fn t_sm(self) -> Self {
-        self.text_size(rems(0.875)).line_height(rems(1.25))
+        self.text_size(rems(0.91)).line_height(rems(1.3))
     }
     fn t_base(self) -> Self {
-        self.text_size(rems(1.)).line_height(rems(1.5))
+        self.text_size(rems(1.)).line_height(rems(1.42))
     }
+    /// heading: page and dialog titles
     fn t_lg(self) -> Self {
-        self.text_size(rems(1.125)).line_height(rems(1.75))
+        self.text_size(rems(1.18)).line_height(rems(1.6))
     }
     #[allow(dead_code)]
     fn t_xl(self) -> Self {
@@ -55,7 +60,7 @@ pub const MONO: &str = "Geist Mono";
 
 /// A Hex section label: small mono capitals, tracked, in the faint text colour ("THEMEN", "FORTSCHRITT").
 pub fn caps(text: &str, t: &Tokens) -> Div {
-    tracked(&text.to_uppercase(), px(0.9)).mono().t_px(10.5, 14.).font_weight(FontWeight::MEDIUM).text_color(t.faint)
+    tracked(&text.to_uppercase(), px(0.9)).mono().t_px(11.5, 15.).font_weight(FontWeight::MEDIUM).text_color(t.faint)
 }
 
 /// A lit dot (Hex's dot matrix, one cell): a small foreground dot with a soft halo. `on` = lit, otherwise a dim cell.
@@ -446,7 +451,7 @@ pub fn kbd(text: &str, t: &Tokens) -> Div {
         .bg(if t.dark { a(t.foreground, 0.04) } else { t.card })
         .shadow(vec![BoxShadow { color: a(t.foreground, if t.dark { 0.08 } else { 0.1 }), offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: false }])
         .mono()
-        .t_px(10.5, 14.)
+        .t_px(11.5, 15.)
         .text_color(t.muted_foreground)
         .child(text.to_string())
 }
@@ -477,6 +482,18 @@ pub fn modal_shadow(t: &Tokens) -> Vec<BoxShadow> {
 /// The border of a floating plate.
 pub fn modal_border(t: &Tokens) -> Hsla {
     if t.dark { a(t.foreground, 0.12) } else { t.border }
+}
+
+/// A page title (Linear / Hex): a small inline icon, the title in the heading size and, beneath, one mono meta line
+/// with counts. No icon tile, no card.
+pub fn page_title(icon: Icon, title: &str, meta: Option<String>, t: &Tokens) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .gap(px(2.))
+        .child(div().flex().min_w_0().items_center().gap_2().child(icon.size(px(18.)).flex_shrink_0()).child(div().min_w_0().overflow_hidden().text_size(px(22.)).line_height(px(28.)).semibold().text_color(t.foreground).child(tracked(title, px(-0.45)))))
+        .when_some(meta, |d, m| d.child(div().pl(px(26.)).mono().t_px(11.5, 15.).text_color(t.faint).child(m.to_uppercase())))
 }
 
 /// A Hex plate: the raised surface for cards, the composer and popovers. Hairline border, 10px radius, a lit

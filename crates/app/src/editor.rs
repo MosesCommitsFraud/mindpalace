@@ -228,7 +228,7 @@ impl Workspace {
                         .rounded(px(5.))
                         .cursor_pointer()
                         .mono()
-                        .t_px(11.5, 14.)
+                        .t_px(12.5, 16.)
                         .border_1()
                         .map(|d| {
                             if !on {
@@ -322,7 +322,7 @@ impl Workspace {
             )
             .when_some(links, |d, l| d.child(l))
             .when_some(entry, |d, e| {
-                d.child(div().mono().t_px(11., 14.).text_color(t.faint).child(format!("Erstellt {} · geändert {}", time::format_date(e.created_at), time::format_date(e.updated_at))))
+                d.child(div().mono().t_px(12., 16.).text_color(t.faint).child(format!("Erstellt {} · geändert {}", time::format_date(e.created_at), time::format_date(e.updated_at))))
                     .when(!e.original.is_empty(), |d| {
                         d.child(div().rounded_control().border_1().border_color(a(t.border, 0.7)).bg(t.muted).px_2p5().py_1p5().t_xs().text_color(t.muted_foreground).child(format!("Ursprüngliche Notiz: {}", e.original)))
                     })

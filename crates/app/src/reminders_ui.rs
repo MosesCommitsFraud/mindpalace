@@ -196,7 +196,7 @@ impl Workspace {
                 .rounded(px(4.))
                 .cursor_pointer()
                 .mono()
-                .t_px(11., 14.)
+                .t_px(12., 16.)
                 .text_color(t.muted_foreground)
                 .hover(move |s| s.bg(hover))
                 .child(lucide("bell").size_3())

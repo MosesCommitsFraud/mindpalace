@@ -76,7 +76,7 @@ impl Workspace {
                 .border_t_1()
                 .border_color(a(t.border, 0.5))
                 .child(provider_icon_for(id, &self.settings).size_4())
-                .child(div().min_w_0().flex_1().child(div().t_sm().medium().child(label)).child(div().mono().t_px(11., 14.).text_color(t.faint).child(status)))
+                .child(div().min_w_0().flex_1().child(div().t_sm().medium().child(label)).child(div().mono().t_px(12., 16.).text_color(t.faint).child(status)))
                 // ready: a lit Hex dot, otherwise a dim cell
                 .child(lit_dot(ready, 6., &t))
                 .when(st.is_some_and(|s| !s.installed) || self.cli_install.get(id).is_some_and(|p| p.busy()), |d| d.children(self.cli_install_control(id, cx)))
@@ -120,7 +120,7 @@ impl Workspace {
                             .child(div().t_sm().text_color(t.muted_foreground).child("Gedanken und Aufgaben schnell erfassen. Die KI formuliert sie aus und sortiert sie in deine Themen. Alles bleibt lokal auf deinem Rechner.")),
                     )
                     .child(
-                        div().flex().flex_col().gap_2p5().child(div().flex().items_center().gap_2().px_1().child(div().mono().t_px(11., 14.).text_color(t.faint).child("01")).child(caps("Speicherort", &t))).child(
+                        div().flex().flex_col().gap_2p5().child(div().flex().items_center().gap_2().px_1().child(div().mono().t_px(12., 16.).text_color(t.faint).child("01")).child(caps("Speicherort", &t))).child(
                             group().child(
                                 div()
                                     .flex()
@@ -140,7 +140,7 @@ impl Workspace {
                                                     .child("Ordner wählen …")
                                                     .on_click(cx.listener(|ws, _, _, cx| ws.pick_data_dir(cx))),
                                             )
-                                            .when_some(dir.clone(), |d, p| d.child(div().min_w_0().truncate().mono().t_px(11., 14.).text_color(t.muted_foreground).child(p.display().to_string()))),
+                                            .when_some(dir.clone(), |d, p| d.child(div().min_w_0().truncate().mono().t_px(12., 16.).text_color(t.muted_foreground).child(p.display().to_string()))),
                                     ),
                             ),
                         ),
@@ -150,7 +150,7 @@ impl Workspace {
                             .flex()
                             .flex_col()
                             .gap_2p5()
-                            .child(div().flex().items_center().gap_2().px_1().child(div().mono().t_px(11., 14.).text_color(t.faint).child("02")).child(caps("KI verbinden", &t)))
+                            .child(div().flex().items_center().gap_2().px_1().child(div().mono().t_px(12., 16.).text_color(t.faint).child("02")).child(caps("KI verbinden", &t)))
                             .child(
                                 group()
                                     .child(div().px_4().py_3().t_xs().text_color(t.muted_foreground).child("Mindpalace nutzt Claude Code oder Codex mit deinem Claude- bzw. ChatGPT-Abo, oder ein lokales Modell (in den Einstellungen unter Anbieter)."))

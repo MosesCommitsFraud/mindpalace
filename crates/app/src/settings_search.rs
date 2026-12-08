@@ -258,7 +258,7 @@ impl Workspace {
                         .cursor_pointer()
                         .hover(move |s| s.bg(hover))
                         .child(div().truncate().t_sm().text_color(t.sidebar_foreground).child(h.title))
-                        .child(div().truncate().mono().t_px(10.5, 14.).text_color(t.faint).child(place))
+                        .child(div().truncate().mono().t_px(11.5, 15.).text_color(t.faint).child(place))
                         .on_click(cx.listener(move |this, _, window, cx| this.settings_jump(h, window, cx)))
                 })),
         )

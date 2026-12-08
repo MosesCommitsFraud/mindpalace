@@ -158,7 +158,7 @@ impl Workspace {
         scroll.into_any_element()
     }
 
-    fn page_header(&self, _d: &Derived, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn page_header(&self, d: &Derived, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
         let searching = !self.search.trim().is_empty();
         let (icon, icon_color, title): (String, Hsla, String) = if searching {
@@ -181,14 +181,33 @@ impl Workspace {
         let summarize = !searching && matches!(self.selection, Selection::All | Selection::Topic(_) | Selection::Unsorted);
         let is_topic = matches!(self.selection, Selection::Topic(_));
         let label = format!("Mit {} zusammenfassen", self.ai_label());
+        // one mono meta line under the title: what this is and how much is in it
+        let n = self.base_entries(d).len();
+        let entries = if n == 1 { "1 Eintrag".to_string() } else { format!("{n} Einträge") };
+        let meta = if searching {
+            Some(format!("{n} Treffer"))
+        } else {
+            match &self.selection {
+                Selection::Topic(id) => {
+                    let subs = self.data.child_topics(Some(id)).len();
+                    let parent = self.data.topic(id).and_then(|t| t.parent_id.clone()).map(|p| self.data.topic_path(&p));
+                    let mut parts = vec![parent.unwrap_or_else(|| "Thema".into()), entries];
+                    if subs > 0 {
+                        parts.push(if subs == 1 { "1 Unterthema".into() } else { format!("{subs} Unterthemen") });
+                    }
+                    Some(parts.join(" · "))
+                }
+                Selection::People => None,
+                _ => Some(entries),
+            }
+        };
         div()
             .flex()
             .min_h_9()
             .min_w_0()
             .items_center()
             .gap_2p5()
-            .child(plate(&t).flex().flex_shrink_0().size_8().items_center().justify_center().rounded(px(8.)).child(lucide(&icon).size_4().text_color(icon_color)))
-            .child(div().min_w_0().overflow_hidden().t_px(20., 28.).semibold().text_color(t.foreground).child(tracked(&title, px(-0.4))))
+            .child(page_title(lucide(&icon).text_color(icon_color), &title, meta, &t))
             .child(
                 div()
                     .ml_auto()
@@ -633,7 +652,7 @@ impl Workspace {
                             .hover(move |s| s.bg(row_hover))
                             .child(lucide("file-text").size_4().flex_shrink_0().text_color(t.faint))
                             .child(div().min_w_0().flex_1().truncate().child("Zusammenfassung"))
-                            .child(div().mono().t_px(11., 14.).text_color(t.faint).child(time::format_date_time(s.at)))
+                            .child(div().mono().t_px(12., 16.).text_color(t.faint).child(time::format_date_time(s.at)))
                             .child(lucide("chevron-right").size_4().flex_shrink_0().text_color(t.muted_foreground)),
                     )
                     .child({

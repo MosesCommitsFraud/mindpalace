@@ -56,7 +56,7 @@ fn row_icon(name: &str, cx: &App) -> Icon {
 }
 
 fn count(n: usize, cx: &App) -> Div {
-    div().ml_auto().flex_shrink_0().mono().t_px(11., 14.).text_color(cx.tokens().faint).child(n.to_string())
+    div().ml_auto().flex_shrink_0().mono().t_px(12., 16.).text_color(cx.tokens().faint).child(n.to_string())
 }
 
 /// Disclosure chevron of a tree row; `key` is the row's `tree_open` key (it turns when just toggled).
@@ -337,7 +337,7 @@ impl Workspace {
         r = r
             .child(div().min_w_0().flex_1().truncate().child(topic.name.clone()))
             .when(agg.urgent > 0, |r| r.child(priority_icon(4, 12., cx)))
-            .when(agg.open > 0 && !hovered, |r| r.child(div().flex_shrink_0().mono().t_px(11., 14.).text_color(t.faint).child(agg.open.to_string())))
+            .when(agg.open > 0 && !hovered, |r| r.child(div().flex_shrink_0().mono().t_px(12., 16.).text_color(t.faint).child(agg.open.to_string())))
             .when(hovered, |r| r.child(slide_in(
                 hover_slot()
                     .child(self.topic_menu(
@@ -410,7 +410,7 @@ impl Workspace {
             .when(e.priority > 0, |r| r.child(priority_icon(e.priority, 12., cx)))
             .child(div().min_w_0().flex_1().truncate().child(e.title.clone()))
             .when(!e.subtasks.is_empty(), |r| {
-                r.child(div().flex_shrink_0().mono().t_px(11., 14.).text_color(t.faint).child(format!("{done}/{}", e.subtasks.len())))
+                r.child(div().flex_shrink_0().mono().t_px(12., 16.).text_color(t.faint).child(format!("{done}/{}", e.subtasks.len())))
             })
             .child(
                 div()

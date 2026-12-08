@@ -304,7 +304,7 @@ impl Workspace {
                         .cursor_pointer()
                         .hover(move |s| s.underline().text_color(fg))
                         .child(div().truncate().medium().child(e.title.clone()))
-                        .child(div().flex_shrink_0().mono().t_px(11., 14.).text_color(t.faint).child(self.path_of(e)))
+                        .child(div().flex_shrink_0().mono().t_px(12., 16.).text_color(t.faint).child(self.path_of(e)))
                         .on_click(cx.listener(move |ws, _, _, cx| ws.jump_to_entry(&id, cx)))
                 }));
                 let (a_id, b_id) = (p.a.clone(), p.b.clone());
@@ -321,7 +321,7 @@ impl Workspace {
                         .py_2()
                         .when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.5)))
                         .child(titles)
-                        .child(div().mono().t_px(11., 14.).text_color(t.faint).child(format!("{}%", (p.score * 100.).round() as i64)))
+                        .child(div().mono().t_px(12., 16.).text_color(t.faint).child(format!("{}%", (p.score * 100.).round() as i64)))
                         .child(
                             button(SharedString::from(format!("merge-{key}")), BtnVariant::Outline, BtnSize::Xs, cx)
                                 .when(busy.is_some(), |b| b.opacity(0.6))
@@ -535,7 +535,7 @@ impl Workspace {
             .bg(if t.dark { a(t.input, 0.32) } else { t.background })
             .pl_1p5()
             .pr(if unlink { rems(0.125) } else { rems(0.375) })
-            .t_px(11., 14.)
+            .t_px(12., 16.)
             .text_color(t.muted_foreground)
             .child(
                 div()

@@ -183,7 +183,7 @@ pub fn about_plate(logo: std::sync::Arc<Image>, cx: &App) -> gpui_kit::AnyElemen
         .items_center()
         .gap_2()
         .mono()
-        .t_px(11., 14.)
+        .t_px(12., 16.)
         .text_color(if dot_on { t.foreground } else { t.faint })
         .map(|d| if matches!(st, UpdateState::Checking) { d.child(dot_loader("upd-check", 3., &t)) } else { d.child(lit_dot(dot_on, 6., &t)) })
         .child(label.to_uppercase());
@@ -198,7 +198,7 @@ pub fn about_plate(logo: std::sync::Arc<Image>, cx: &App) -> gpui_kit::AnyElemen
                 .items_center()
                 .gap_3()
                 .child(img(logo).size(px(22.)).flex_shrink_0())
-                .child(div().flex().flex_col().gap_1().child(tracked("MINDPALACE", px(2.)).t_px(13., 16.).font_weight(FontWeight(640.))).child(div().mono().t_px(11., 14.).text_color(t.faint).child(format!("v{} · Windows", env!("CARGO_PKG_VERSION")))))
+                .child(div().flex().flex_col().gap_1().child(tracked("MINDPALACE", px(2.)).t_px(13., 16.).font_weight(FontWeight(640.))).child(div().mono().t_px(12., 16.).text_color(t.faint).child(format!("v{} · Windows", env!("CARGO_PKG_VERSION")))))
                 .child(div().ml_auto().child(status)),
         )
         .when_some(match &st { UpdateState::Downloading { percent, .. } => Some(*percent), _ => None }, |d, p| {
