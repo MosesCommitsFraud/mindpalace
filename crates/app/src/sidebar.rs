@@ -184,7 +184,7 @@ impl Workspace {
                                     .child(gpui_kit::component::input::Input::new(&self.search_input).appearance(false).px_0().t_sm())
                                     .when(self.search.is_empty(), |d| d.child(div().absolute().left_0().top_0().bottom_0().flex().items_center().t_sm().child("Suchen"))),
                             )
-                            .when(self.search.is_empty(), |d| d.child(div().flex().gap_0p5().child(kbd("Strg", &t)).child(kbd("K", &t))))
+                            .when(self.search.is_empty(), |d| d.child(div().flex().gap_0p5().child(kbd("Strg", &t)).child(kbd("F", &t))))
                             .when(!self.search.is_empty(), |d| {
                                 d.child(
                                     button("search-clear", BtnVariant::GhostMuted, BtnSize::IconMicro, cx).child(lucide("x").size_3()).on_click(cx.listener(|this, _, window, cx| {
