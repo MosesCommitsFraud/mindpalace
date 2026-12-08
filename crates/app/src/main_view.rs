@@ -194,11 +194,14 @@ impl Workspace {
                     })
                     .when(matches!(self.selection, Selection::Trash) && !self.data.trash.is_empty(), |d| {
                         let red = t.destructive_foreground;
-                        d.child(button("empty-trash", BtnVariant::Outline, BtnSize::Sm, cx).text_color(red).child("Papierkorb leeren"))
+                        d.child(button("empty-trash", BtnVariant::Outline, BtnSize::Sm, cx).text_color(red).child("Papierkorb leeren").on_click(cx.listener(|this, _, _, cx| this.empty_trash(cx))))
                     })
                     .when(is_topic, |d| {
-                        d.child(button("topic-settings", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("settings-2").size_4()))
-                            .child(button("topic-menu", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("ellipsis").size_4()))
+                        let id = match &self.selection {
+                            Selection::Topic(id) => id.clone(),
+                            _ => String::new(),
+                        };
+                        d.child(self.topic_menu("topic-menu", &id, button("topic-menu-b", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("ellipsis").size_4()), cx))
                     }),
             )
     }

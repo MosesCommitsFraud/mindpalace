@@ -10,9 +10,9 @@ use gpui_kit::*;
 use mindpalace_core::model::{Entry, Topic};
 
 /// Linear-style tree: each level's icon sits under the name of the row above (16px icon + 10px gap).
-const LEVEL: f32 = 26.;
+pub const LEVEL: f32 = 26.;
 /// `--sidebar-row-content-inset`; rows draw their selection ring as a 1px border, so the padding is 1px less.
-fn row_inset() -> Pixels {
+pub fn row_inset() -> Pixels {
     r(0.625) - px(1.)
 }
 
@@ -84,11 +84,14 @@ impl Workspace {
 
         let roots: Vec<Topic> = self.data.child_topics(None).into_iter().cloned().collect();
         let mut tree: Vec<AnyElement> = vec![self.nav_row("nav-all", "layers", "Alle Einträge", Selection::All, total, cx).into_any_element()];
+        if self.inline == Some(crate::topics::Inline::NewTopic { parent: None }) {
+            tree.push(self.inline_row(0, cx));
+        }
         for topic in roots.iter() {
             let node = div().mt_1().children(self.topic_node(topic, 0, &d, cx));
             tree.push(node.into_any_element());
         }
-        if roots.is_empty() {
+        if roots.is_empty() && self.inline.is_none() {
             tree.push(
                 div()
                     .px(rems(0.625))
@@ -240,7 +243,11 @@ impl Workspace {
                             .medium()
                             .text_color(t.sidebar_muted_foreground)
                             .child(div().flex_1().truncate().child("Themen"))
-                            .child(button("new-topic", BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("plus").size(btn_icon_size(BtnSize::IconXs)))),
+                            .child(
+                                button("new-topic", BtnVariant::GhostMuted, BtnSize::IconXs, cx)
+                                    .child(lucide("plus").size(btn_icon_size(BtnSize::IconXs)))
+                                    .on_click(cx.listener(|this, _, window, cx| this.start_inline(crate::topics::Inline::NewTopic { parent: None }, window, cx))),
+                            ),
                     )
                     .child(div().flex().flex_col().children(tree))
                     .child(
@@ -273,6 +280,9 @@ impl Workspace {
         let hue = topic_hue(Derived::root_of(&self.data, &topic.id));
         let icon = topic_icon_name(topic.icon.as_deref(), open && has_kids);
 
+        if self.inline == Some(crate::topics::Inline::Rename { topic: topic.id.clone() }) {
+            return vec![self.inline_row(depth, cx)];
+        }
         let id = topic.id.clone();
         let toggle_id = topic.id.clone();
         let hover_key = format!("topic:{}", topic.id);
@@ -309,8 +319,26 @@ impl Workspace {
             .when(agg.open > 0 && !hovered, |r| r.child(div().flex_shrink_0().t_xs().text_color(t.sidebar_muted_foreground).child(agg.open.to_string())))
             .when(hovered, |r| r.child(slide_in(
                 hover_slot()
-                    .child(button(SharedString::from(format!("tset-{}", topic.id)), BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("settings-2").size(btn_icon_size(BtnSize::IconXs))))
-                    .child(button(SharedString::from(format!("tadd-{}", topic.id)), BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("plus").size(btn_icon_size(BtnSize::IconXs)))),
+                    .child(self.topic_menu(
+                        SharedString::from(format!("tset-{}", topic.id)),
+                        &topic.id,
+                        button(SharedString::from(format!("tsetb-{}", topic.id)), BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("ellipsis").size(btn_icon_size(BtnSize::IconXs))),
+                        cx,
+                    ))
+                    .child(crate::select::menu_keyed(
+                        SharedString::from(format!("tadd-{}", topic.id)),
+                        Some(format!("topic:{}", topic.id)),
+                        button(SharedString::from(format!("taddb-{}", topic.id)), BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("plus").size(btn_icon_size(BtnSize::IconXs))),
+                        {
+                            let (a1, a2) = (topic.id.clone(), topic.id.clone());
+                            vec![
+                                crate::select::MenuEntry::item_win("square-check", "Aufgabe", move |ws, w, cx| ws.start_inline(crate::topics::Inline::NewTask { topic: a1.clone() }, w, cx)),
+                                crate::select::MenuEntry::item_win("folder-plus", "Unterthema", move |ws, w, cx| ws.start_inline(crate::topics::Inline::NewTopic { parent: Some(a2.clone()) }, w, cx)),
+                            ]
+                        },
+                        rems(11.),
+                        cx,
+                    )),
                 SharedString::from(format!("tacts-{}", topic.id)),
                 crate::ui::r(3.),
             )))
@@ -327,7 +355,11 @@ impl Workspace {
             });
 
         let mut out = vec![r.into_any_element()];
-        if open && has_kids {
+        let adding_here = matches!(&self.inline, Some(crate::topics::Inline::NewTopic { parent: Some(p) }) | Some(crate::topics::Inline::NewTask { topic: p }) if *p == topic.id);
+        if (open && has_kids) || adding_here {
+            if adding_here {
+                out.push(self.inline_row(depth + 1, cx));
+            }
             for c in &children {
                 out.extend(self.topic_node(c, depth + 1, d, cx));
             }

@@ -1,0 +1,265 @@
+//! Data operations on topics and the trash (port of the topic / trash part of src/renderer/lib/actions.ts).
+//! Pure functions on `MindpalaceData`; the app wraps each in an undoable commit with a label.
+
+use crate::model::{MindpalaceData, Topic, uid};
+use crate::time::now_ms;
+use serde_json::{Value, json};
+
+/// actions.ts unarchivePath: un-archives every topic on the path to `topic_id`.
+pub fn unarchive_path(d: &mut MindpalaceData, topic_id: Option<&str>) {
+    let mut cur = topic_id.map(str::to_string);
+    let mut guard = 0;
+    while let Some(id) = cur {
+        let Some(t) = d.topics.iter_mut().find(|t| t.id == id) else { break };
+        if t.archived {
+            t.archived = false;
+            t.archived_at = None;
+        }
+        cur = t.parent_id.clone();
+        guard += 1;
+        if guard > 64 {
+            break;
+        }
+    }
+}
+
+pub fn create_topic(d: &mut MindpalaceData, name: &str, parent_id: Option<&str>) -> String {
+    let id = uid();
+    d.topics.push(Topic { id: id.clone(), name: name.trim().to_string(), parent_id: parent_id.map(str::to_string), created_at: now_ms(), ..Default::default() });
+    unarchive_path(d, parent_id);
+    id
+}
+
+pub fn rename_topic(d: &mut MindpalaceData, id: &str, name: &str) {
+    if let Some(t) = d.topics.iter_mut().find(|t| t.id == id) {
+        t.name = name.trim().to_string();
+    }
+}
+
+/// True when `ancestor` is on the path above (or equal to) `id`.
+pub fn is_ancestor(d: &MindpalaceData, ancestor: &str, id: &str) -> bool {
+    let mut cur = Some(id.to_string());
+    let mut guard = 0;
+    while let Some(c) = cur {
+        if c == ancestor {
+            return true;
+        }
+        cur = d.topic(&c).and_then(|t| t.parent_id.clone());
+        guard += 1;
+        if guard > 64 {
+            break;
+        }
+    }
+    false
+}
+
+/// Moves a topic under `parent` (None = top level). Err with a user-facing text when not possible.
+pub fn move_topic(d: &mut MindpalaceData, id: &str, parent: Option<&str>) -> Result<(), String> {
+    let Some(t) = d.topic(id) else { return Err("Thema nicht gefunden.".into()) };
+    if t.parent_id.as_deref() == parent || Some(id) == parent {
+        return Err(String::new());
+    }
+    if let Some(p) = parent
+        && is_ancestor(d, id, p)
+    {
+        return Err("Ein Thema kann nicht in seinen eigenen Unterordner verschoben werden.".into());
+    }
+    if let Some(t) = d.topics.iter_mut().find(|t| t.id == id) {
+        t.parent_id = parent.map(str::to_string);
+    }
+    Ok(())
+}
+
+pub fn set_topic_default_assignee(d: &mut MindpalaceData, id: &str, code: Option<&str>) {
+    if let Some(t) = d.topics.iter_mut().find(|t| t.id == id) {
+        t.default_assignee = code.map(str::to_string);
+    }
+}
+
+pub fn set_topic_icon(d: &mut MindpalaceData, id: &str, icon: Option<&str>) {
+    if let Some(t) = d.topics.iter_mut().find(|t| t.id == id) {
+        t.icon = icon.map(str::to_string);
+    }
+}
+
+/// Deletes a topic into the trash; its children and entries move up one level. Returns how many moved.
+pub fn trash_topic(d: &mut MindpalaceData, id: &str) -> usize {
+    let Some(i) = d.topics.iter().position(|t| t.id == id) else { return 0 };
+    let removed = d.topics.remove(i);
+    let moved_t: Vec<String> = d.topics.iter().filter(|t| t.parent_id.as_deref() == Some(id)).map(|t| t.id.clone()).collect();
+    let moved_e: Vec<String> = d.entries.iter().filter(|e| e.topic_id.as_deref() == Some(id)).map(|e| e.id.clone()).collect();
+    for c in d.topics.iter_mut().filter(|t| t.parent_id.as_deref() == Some(id)) {
+        c.parent_id = removed.parent_id.clone();
+    }
+    for e in d.entries.iter_mut().filter(|e| e.topic_id.as_deref() == Some(id)) {
+        e.topic_id = removed.parent_id.clone();
+    }
+    let n = moved_t.len() + moved_e.len();
+    d.trash.push(json!({ "id": uid(), "deletedAt": now_ms(), "type": "topic", "topic": removed, "movedTopicIds": moved_t, "movedEntryIds": moved_e }));
+    n
+}
+
+fn str_list(v: Option<&Value>) -> Vec<String> {
+    v.and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default()
+}
+
+fn trash_topic_item(d: &MindpalaceData, topic_id: &str) -> Option<String> {
+    d.trash
+        .iter()
+        .find(|x| x.get("type").and_then(Value::as_str) == Some("topic") && x.pointer("/topic/id").and_then(Value::as_str) == Some(topic_id))
+        .and_then(|x| x.get("id").and_then(Value::as_str).map(str::to_string))
+}
+
+/// actions.ts restoreTrashDraft: brings an item back (and its parent topic first, if that is in the trash too).
+pub fn restore_trash(d: &mut MindpalaceData, trash_id: &str) {
+    let Some(i) = d.trash.iter().position(|x| x.get("id").and_then(Value::as_str) == Some(trash_id)) else { return };
+    let item = d.trash.remove(i);
+    if item.get("type").and_then(Value::as_str) == Some("topic") {
+        let Some(mut t) = item.get("topic").and_then(|v| serde_json::from_value::<Topic>(v.clone()).ok()) else { return };
+        if let Some(p) = t.parent_id.clone()
+            && d.topic(&p).is_none()
+        {
+            match trash_topic_item(d, &p) {
+                Some(pid) => restore_trash(d, &pid),
+                None => t.parent_id = None,
+            }
+        }
+        let tid = t.id.clone();
+        d.topics.push(t);
+        for cid in str_list(item.get("movedTopicIds")) {
+            if let Some(c) = d.topics.iter_mut().find(|x| x.id == cid) {
+                c.parent_id = Some(tid.clone());
+            }
+        }
+        for eid in str_list(item.get("movedEntryIds")) {
+            if let Some(e) = d.entries.iter_mut().find(|x| x.id == eid) {
+                e.topic_id = Some(tid.clone());
+            }
+        }
+    } else if let Some(mut e) = item.get("entry").and_then(|v| serde_json::from_value::<crate::model::Entry>(v.clone()).ok()) {
+        if let Some(p) = e.topic_id.clone()
+            && d.topic(&p).is_none()
+        {
+            match trash_topic_item(d, &p) {
+                Some(pid) => restore_trash(d, &pid),
+                None => e.topic_id = None,
+            }
+        }
+        let tid = e.topic_id.clone();
+        d.entries.push(e);
+        unarchive_path(d, tid.as_deref());
+    }
+}
+
+pub fn purge_trash(d: &mut MindpalaceData, trash_id: &str) {
+    d.trash.retain(|x| x.get("id").and_then(Value::as_str) != Some(trash_id));
+}
+
+/// True when the folder (with subfolders) still has open tasks.
+pub fn folder_has_open_tasks(d: &MindpalaceData, id: &str) -> bool {
+    let ids = d.subtree_ids(id);
+    d.entries.iter().any(|e| e.is_task() && !e.done && !e.archived && e.topic_id.as_ref().is_some_and(|t| ids.contains(t)))
+}
+
+/// What archiving a folder does (actions.ts archiveTopic): without open tasks the folder itself is archived,
+/// otherwise only its thoughts and finished tasks.
+pub enum ArchivePlan {
+    Folder,
+    Entries(Vec<String>),
+}
+
+pub fn archive_plan(d: &MindpalaceData, id: &str) -> ArchivePlan {
+    if !folder_has_open_tasks(d, id) {
+        return ArchivePlan::Folder;
+    }
+    let ids = d.subtree_ids(id);
+    ArchivePlan::Entries(
+        d.entries
+            .iter()
+            .filter(|e| e.topic_id.as_ref().is_some_and(|t| ids.contains(t)) && !e.archived && (!e.is_task() || e.done))
+            .map(|e| e.id.clone())
+            .collect(),
+    )
+}
+
+pub fn archive_topic(d: &mut MindpalaceData, id: &str) {
+    if let Some(t) = d.topics.iter_mut().find(|t| t.id == id) {
+        t.archived = true;
+        t.archived_at = Some(now_ms());
+    }
+}
+
+pub fn unarchive_topic(d: &mut MindpalaceData, id: &str) {
+    let ids = d.subtree_ids(id);
+    unarchive_path(d, Some(id));
+    for t in d.topics.iter_mut().filter(|t| ids.contains(&t.id)) {
+        t.archived = false;
+        t.archived_at = None;
+    }
+    for e in d.entries.iter_mut().filter(|e| e.archived && e.topic_id.as_ref().is_some_and(|t| ids.contains(t))) {
+        e.archived = false;
+        e.archived_at = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Entry;
+
+    fn data() -> MindpalaceData {
+        let mut d = MindpalaceData::default();
+        let a = create_topic(&mut d, "A", None);
+        let b = create_topic(&mut d, "B", Some(&a));
+        d.entries.push(Entry { id: "e1".into(), title: "x".into(), topic_id: Some(b.clone()), ..Default::default() });
+        d
+    }
+
+    #[test]
+    fn trash_and_restore_topic_round_trips() {
+        let mut d = data();
+        let a = d.topics[0].id.clone();
+        let b = d.topics[1].id.clone();
+        assert_eq!(trash_topic(&mut d, &b), 1);
+        assert_eq!(d.entries[0].topic_id.as_deref(), Some(a.as_str()));
+        let tid = d.trash[0]["id"].as_str().unwrap().to_string();
+        restore_trash(&mut d, &tid);
+        assert!(d.trash.is_empty());
+        assert_eq!(d.entries[0].topic_id.as_deref(), Some(b.as_str()));
+        assert_eq!(d.topic(&b).unwrap().parent_id.as_deref(), Some(a.as_str()));
+    }
+
+    #[test]
+    fn restoring_a_child_restores_its_trashed_parent() {
+        let mut d = data();
+        let a = d.topics[0].id.clone();
+        let b = d.topics[1].id.clone();
+        trash_topic(&mut d, &b);
+        // now trash A as well, then restore B: its parent A comes back first
+        trash_topic(&mut d, &a);
+        let tb = d.trash.iter().find(|x| x["topic"]["id"] == b.as_str()).unwrap()["id"].as_str().unwrap().to_string();
+        restore_trash(&mut d, &tb);
+        assert!(d.trash.is_empty());
+        assert_eq!(d.topic(&b).unwrap().parent_id.as_deref(), Some(a.as_str()));
+    }
+
+    #[test]
+    fn move_into_own_subfolder_is_refused() {
+        let mut d = data();
+        let a = d.topics[0].id.clone();
+        let b = d.topics[1].id.clone();
+        assert!(move_topic(&mut d, &a, Some(&b)).unwrap_err().contains("eigenen Unterordner"));
+        assert!(move_topic(&mut d, &b, None).is_ok());
+        assert!(d.topic(&b).unwrap().parent_id.is_none());
+    }
+
+    #[test]
+    fn archive_plan_keeps_folders_with_open_tasks() {
+        let mut d = data();
+        let a = d.topics[0].id.clone();
+        d.entries[0].kind = crate::model::EntryKind::Aufgabe;
+        assert!(matches!(archive_plan(&d, &a), ArchivePlan::Entries(ref v) if v.is_empty()));
+        d.entries[0].done = true;
+        assert!(matches!(archive_plan(&d, &a), ArchivePlan::Folder));
+    }
+}

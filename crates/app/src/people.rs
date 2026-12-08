@@ -248,12 +248,22 @@ impl Workspace {
                                 .child(format!("{what} aus {where_}, gelöscht {}, noch {left} T.", time::format_date(deleted))),
                         ),
                 )
-                .child(button(("restore", i), BtnVariant::Outline, BtnSize::Xs, cx).child(lucide("archive-restore").size_3p5()).child("Wiederherstellen"))
+                .child({
+                    let tid = it.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+                    button(("restore", i), BtnVariant::Outline, BtnSize::Xs, cx)
+                        .child(lucide("archive-restore").size_3p5())
+                        .child("Wiederherstellen")
+                        .on_click(cx.listener(move |this, _, _, cx| this.restore_trash(&tid, cx)))
+                })
                 .child(
                     button(("purge", i), BtnVariant::GhostMuted, BtnSize::Xs, cx)
                         .hover(move |s| s.text_color(hover_red))
                         .child(lucide("trash").size_3p5())
-                        .child("Endgültig löschen"),
+                        .child("Endgültig löschen")
+                        .on_click({
+                            let tid = it.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+                            cx.listener(move |this, _, _, cx| this.purge_trash(&tid, cx))
+                        }),
                 )
         });
         div()

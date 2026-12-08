@@ -14,6 +14,7 @@ mod select;
 mod sidebar;
 mod state;
 mod theme;
+mod topics;
 mod ui;
 mod usage_page;
 mod workspace;

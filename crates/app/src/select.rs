@@ -134,14 +134,25 @@ pub fn select(
 
 /// One row of a DevBench menu (db/menu.tsx MenuItem / MenuSeparator).
 pub enum MenuEntry {
-    Item { icon: Option<&'static str>, label: String, detail: Option<String>, destructive: bool, action: Option<Rc<dyn Fn(&mut Workspace, &mut Context<Workspace>)>> },
+    Item { icon: Option<&'static str>, label: String, detail: Option<String>, destructive: bool, checked: bool, action: Option<Rc<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>> },
     Separator,
     Label(String),
 }
 
 impl MenuEntry {
     pub fn item(icon: &'static str, label: impl Into<String>, action: impl Fn(&mut Workspace, &mut Context<Workspace>) + 'static) -> Self {
-        MenuEntry::Item { icon: Some(icon), label: label.into(), detail: None, destructive: false, action: Some(Rc::new(action)) }
+        MenuEntry::Item { icon: Some(icon), label: label.into(), detail: None, destructive: false, checked: false, action: Some(Rc::new(move |ws, _, cx| action(ws, cx))) }
+    }
+    /// An item whose action needs the window (focusing a field).
+    pub fn item_win(icon: &'static str, label: impl Into<String>, action: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static) -> Self {
+        MenuEntry::Item { icon: Some(icon), label: label.into(), detail: None, destructive: false, checked: false, action: Some(Rc::new(action)) }
+    }
+    /// Shows a check mark at the end of the row.
+    pub fn checked(mut self, on: bool) -> Self {
+        if let MenuEntry::Item { checked, .. } = &mut self {
+            *checked = on;
+        }
+        self
     }
     pub fn detail(mut self, d: impl Into<String>) -> Self {
         if let MenuEntry::Item { detail, .. } = &mut self {
@@ -183,10 +194,10 @@ pub fn menu_keyed(id: impl Into<ElementId>, key: Option<String>, trigger: impl I
         .trigger(Trigger::new(trigger)).p_0().border_0().bg(transparent_black()).shadow(vec![]).content(move |_state, _window, cx| {
         let t = tokens.clone();
         let hover = t.accent;
-        dropdown_surface(&t).min_w(min_w).children(entries.iter().enumerate().map(|(i, e)| match e {
+        dropdown_surface(&t).id("menu-scroll").min_w(min_w).max_h(rems(28.)).overflow_y_scroll().children(entries.iter().enumerate().map(|(i, e)| match e {
             MenuEntry::Separator => div().mx_2().my_1().h_px().bg(t.border).into_any_element(),
             MenuEntry::Label(l) => div().px_2().py_1p5().t_xs().medium().text_color(t.muted_foreground).child(l.clone()).into_any_element(),
-            MenuEntry::Item { icon, label, detail, destructive, action } => {
+            MenuEntry::Item { icon, label, detail, destructive, checked, action } => {
                 let fg = if *destructive { t.destructive_foreground } else { t.foreground };
                 let icon_fg = if *destructive { t.destructive_foreground } else { a(t.muted_foreground, 0.8) };
                 let ws = ws.clone();
@@ -207,10 +218,11 @@ pub fn menu_keyed(id: impl Into<ElementId>, key: Option<String>, trigger: impl I
                     .when_some(*icon, |d, i| d.child(lucide(i).size_4().flex_shrink_0().text_color(icon_fg)))
                     .child(div().min_w_0().flex_1().child(label.clone()))
                     .when_some(detail.clone(), |d, x| d.child(div().ml_auto().pl_3().t_xs().text_color(t.muted_foreground).child(x)))
+                    .when(*checked, |d| d.child(lucide("check").size_4().ml_auto().flex_shrink_0()))
                     .on_click(cx.listener(move |state, _, window, cx| {
                         state.dismiss(window, cx);
                         if let Some(action) = action.clone() {
-                            ws.update(cx, |ws, cx| action(ws, cx)).ok();
+                            ws.update(cx, |ws, cx| action(ws, window, cx)).ok();
                         }
                     }))
                     .into_any_element()

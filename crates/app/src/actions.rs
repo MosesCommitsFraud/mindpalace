@@ -135,6 +135,10 @@ impl Workspace {
 
     pub fn archive_entries(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
         let label = if ids.len() == 1 { "Eintrag archiviert".to_string() } else { format!("{} Einträge archiviert", ids.len()) };
+        self.archive_entries_labeled(ids, label, cx);
+    }
+
+    pub fn archive_entries_labeled(&mut self, ids: Vec<String>, label: String, cx: &mut Context<Self>) {
         self.commit_toast(
             label,
             move |d| {

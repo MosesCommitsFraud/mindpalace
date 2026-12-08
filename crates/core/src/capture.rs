@@ -154,7 +154,7 @@ pub fn looks_urgent(note: &str) -> bool {
 }
 
 /// One proposed entry the user confirms (Capture.tsx Draft).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Draft {
     pub kind: EntryKind,
     pub title: String,

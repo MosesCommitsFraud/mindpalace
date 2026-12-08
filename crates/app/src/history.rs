@@ -155,6 +155,7 @@ impl Workspace {
         self.composer.read(cx).focus_handle(cx).is_focused(window)
             || self.chat_composer.read(cx).focus_handle(cx).is_focused(window)
             || self.search_input.read(cx).focus_handle(cx).is_focused(window)
+            || self.inline_input.read(cx).focus_handle(cx).is_focused(window)
     }
 
     /// The toast in the bottom-right corner (App.tsx Toast).

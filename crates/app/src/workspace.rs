@@ -84,6 +84,10 @@ pub struct Workspace {
     pub search_reset: bool,
     /// The window's own focus: a click outside a text field lands here, so Ctrl+Z, N etc. act on the app.
     pub focus: FocusHandle,
+    /// The sidebar's inline field (new topic / task, rename) and its error text.
+    pub inline: Option<crate::topics::Inline>,
+    pub inline_error: Option<String>,
+    pub inline_input: Entity<InputState>,
     _subs: Vec<Subscription>,
 }
 
@@ -115,6 +119,21 @@ impl Workspace {
                     cx.notify();
                 }
             }
+        });
+        let inline_input = cx.new(|cx| InputState::new(window, cx));
+        let inline_sub = cx.subscribe_in(&inline_input, window, |this, input, ev: &InputEvent, window, cx| match ev {
+            InputEvent::PressEnter { .. } => this.submit_inline(window, cx),
+            InputEvent::Change => {
+                if this.inline_error.take().is_some() {
+                    cx.notify();
+                }
+            }
+            InputEvent::Blur => {
+                if input.read(cx).value().trim().is_empty() || matches!(this.inline, Some(crate::topics::Inline::Rename { .. })) {
+                    this.cancel_inline(cx);
+                }
+            }
+            _ => {}
         });
         let dark = cx.tokens().dark;
         let mut this = Self {
@@ -162,7 +181,10 @@ impl Workspace {
             search_archive: false,
             search_reset: false,
             focus: cx.focus_handle(),
-            _subs: vec![sub, search_sub],
+            inline: None,
+            inline_error: None,
+            inline_input,
+            _subs: vec![sub, search_sub, inline_sub],
         };
         // Capture.tsx autoFocus: the composer has the keyboard at startup
         this.composer.update(cx, |s, cx| s.focus(window, cx));
@@ -568,6 +590,8 @@ impl Render for Workspace {
                     this.go_forward(window, cx);
                 } else if !in_text && !m.control && !m.alt && k.key == "n" {
                     this.open_new_note(window, cx);
+                } else if k.key == "escape" && this.inline.is_some() {
+                    this.cancel_inline(cx);
                 } else if k.key == "escape" && !this.search.is_empty() {
                     this.clear_search(window, cx);
                     cx.notify();
