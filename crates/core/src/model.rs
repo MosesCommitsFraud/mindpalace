@@ -8,6 +8,36 @@ use std::collections::BTreeMap;
 
 pub type Extra = Map<String, Value>;
 
+/// JS numbers: whole values are written without ".0" (JSON.stringify writes 3, not 3.0).
+fn whole_as_int<S: serde::Serializer>(v: &f64, s: S) -> Result<S::Ok, S::Error> {
+    if v.fract() == 0. && v.abs() < 9e15 { s.serialize_i64(*v as i64) } else { s.serialize_f64(*v) }
+}
+
+/// model.ts uid(): 8 random base36 chars + the last 4 base36 digits of the current time.
+pub fn uid() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    // xorshift seeded from the clock and a counter: ids only need to be unique, not secret
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut x = (nanos as u64) ^ COUNTER.fetch_add(0x9E37_79B9_7F4A_7C15, std::sync::atomic::Ordering::Relaxed);
+    let mut out = String::new();
+    for _ in 0..8 {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        out.push(DIGITS[(x % 36) as usize] as char);
+    }
+    let mut ms = (nanos / 1_000_000) as u64;
+    let mut tail = vec![];
+    while ms > 0 {
+        tail.push(DIGITS[(ms % 36) as usize] as char);
+        ms /= 36;
+    }
+    let tail: String = tail.into_iter().rev().collect();
+    out + &tail[tail.len().saturating_sub(4)..]
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum EntryKind {
@@ -55,6 +85,7 @@ pub struct Entry {
     pub original: String,
     pub created_at: i64,
     pub updated_at: i64,
+    #[serde(serialize_with = "whole_as_int")]
     pub order: f64,
     pub remind_at: Option<i64>,
     pub recurrence: Option<Recurrence>,

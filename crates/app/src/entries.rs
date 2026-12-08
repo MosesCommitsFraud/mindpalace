@@ -760,7 +760,16 @@ impl Workspace {
             .py_2p5()
             .hover(move |s| s.bg(hover))
             .child(div().flex().h_5().flex_shrink_0().items_center().child(if is_task {
-                checkbox(e.done, e.priority == 4, 1., cx).into_any_element()
+                let id = e.id.clone();
+                div()
+                    .id(SharedString::from(format!("check-{}", e.id)))
+                    .cursor_pointer()
+                    .child(checkbox(e.done, e.priority == 4, 1., cx))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_done(&id, cx);
+                    }))
+                    .into_any_element()
             } else if e.pinned {
                 lucide("pin").size_3p5().text_color(t.primary).into_any_element()
             } else {
@@ -876,7 +885,11 @@ impl Workspace {
                     })
                     .when(expanded && is_task && !e.subtasks.is_empty(), |d| {
                         d.child(div().mt_2().flex().flex_col().gap_0p5().children(e.subtasks.iter().map(|s| {
+                            let (eid, sid) = (e.id.clone(), s.id.clone());
                             div()
+                                .id(SharedString::from(format!("sub-{}", s.id)))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| this.toggle_subtask(&eid, &sid, cx)))
                                 .flex()
                                 .min_h_6()
                                 .items_center()

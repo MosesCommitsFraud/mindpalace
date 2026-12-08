@@ -65,3 +65,93 @@ mod tests {
         assert!(format_reminder(now + 60_000, now).starts_with("heute ") || format_reminder(now + 60_000, now).starts_with("morgen "));
     }
 }
+
+/* ---------------- recurrence (reminders.ts nextOccurrence / shiftReminder) ---------------- */
+
+use chrono::NaiveDate;
+
+fn parse(iso: &str) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(iso, "%Y-%m-%d").ok()
+}
+
+fn iso(d: NaiveDate) -> String {
+    d.format("%Y-%m-%d").to_string()
+}
+
+fn add_months(d: NaiveDate, months: u32, anchor_day: u32) -> NaiveDate {
+    let total = d.year() * 12 + d.month0() as i32 + months as i32;
+    let (y, m) = (total.div_euclid(12), total.rem_euclid(12) as u32 + 1);
+    let first_next = if m == 12 { NaiveDate::from_ymd_opt(y + 1, 1, 1) } else { NaiveDate::from_ymd_opt(y, m + 1, 1) }.unwrap();
+    let last = (first_next - Duration::days(1)).day();
+    NaiveDate::from_ymd_opt(y, m, anchor_day.min(last)).unwrap()
+}
+
+fn step(d: NaiveDate, kind: &str, n: u32, anchor_day: u32) -> NaiveDate {
+    let n = n.max(1);
+    match kind {
+        "daily" => d + Duration::days(n as i64),
+        "weekly" => d + Duration::days(7 * n as i64),
+        "monthly" => add_months(d, n, anchor_day),
+        _ => {
+            // weekdays
+            let mut next = d + Duration::days(1);
+            while matches!(next.weekday(), chrono::Weekday::Sat | chrono::Weekday::Sun) {
+                next += Duration::days(1);
+            }
+            next
+        }
+    }
+}
+
+/// Due date of the next occurrence after completing a task due on `due` (None = today); always after `today`.
+pub fn next_occurrence(due: Option<&str>, kind: &str, interval: Option<u32>, today: &str) -> String {
+    let today_d = parse(today).unwrap_or_else(|| Local::now().date_naive());
+    let base = due.and_then(parse).unwrap_or(today_d);
+    let anchor = base.day();
+    let mut next = step(base, kind, interval.unwrap_or(1), anchor);
+    let mut i = 0;
+    while next <= today_d && i < 5000 {
+        next = step(next, kind, interval.unwrap_or(1), anchor);
+        i += 1;
+    }
+    iso(next)
+}
+
+fn date_at(iso_date: &str, hhmm: &str) -> Option<i64> {
+    let d = parse(iso_date)?;
+    let mut it = hhmm.split(':');
+    let h = it.next()?.parse().ok()?;
+    let m = it.next()?.parse().ok()?;
+    Some(at(d, h, m))
+}
+
+/// Default reminder for a task due on `due` at `time` ("HH:MM"); None when off or already past.
+pub fn default_remind_at(due: Option<&str>, time: &str, now: i64) -> Option<i64> {
+    let t = date_at(due?, time)?;
+    (t > now).then_some(t)
+}
+
+/// Reminder for the next occurrence: keeps the old reminder's time of day and offset to the due date.
+pub fn shift_reminder(remind_at: Option<i64>, old_due: Option<&str>, new_due: &str, default_time: &str, now: i64) -> Option<i64> {
+    if let Some(r) = remind_at {
+        let rt = Local.timestamp_millis_opt(r).single()?;
+        let offset = old_due.and_then(parse).map(|o| (rt.date_naive() - o).num_days()).unwrap_or(0);
+        let day = parse(new_due)? + Duration::days(offset);
+        let t = at(day, rt.hour(), rt.minute());
+        return if t > now { Some(t) } else { default_remind_at(Some(new_due), default_time, now) };
+    }
+    default_remind_at(Some(new_due), default_time, now)
+}
+
+#[cfg(test)]
+mod recurrence_tests {
+    use super::*;
+
+    #[test]
+    fn next_occurrences() {
+        assert_eq!(next_occurrence(Some("2026-12-07"), "daily", None, "2026-12-07"), "2026-12-08");
+        assert_eq!(next_occurrence(Some("2026-01-31"), "monthly", None, "2026-01-31"), "2026-02-28");
+        assert_eq!(next_occurrence(Some("2026-12-04"), "weekdays", None, "2026-12-04"), "2026-12-07");
+        assert_eq!(next_occurrence(Some("2026-11-01"), "weekly", Some(2), "2026-12-08"), "2026-12-13");
+    }
+}

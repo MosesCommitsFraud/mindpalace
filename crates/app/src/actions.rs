@@ -1,0 +1,85 @@
+//! Changes to the data (port of src/renderer/lib/actions.ts), saved shortly after each change.
+
+use crate::workspace::Workspace;
+use gpui_kit::*;
+use mindpalace_core::model::{MindpalaceData, Subtask, uid};
+use mindpalace_core::{reminders, storage, time};
+use std::time::Duration;
+
+impl Workspace {
+    /// Applies a change and schedules a save (debounced like the Electron store's scheduleSave).
+    pub fn commit(&mut self, f: impl FnOnce(&mut MindpalaceData), cx: &mut Context<Self>) {
+        f(&mut self.data);
+        cx.notify();
+        if self.save_scheduled {
+            return;
+        }
+        self.save_scheduled = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(400)).await;
+            let Ok(Some((dir, data, mirror))) = this.update(cx, |this, _| {
+                this.save_scheduled = false;
+                this.settings.data_dir().map(|d| (d, this.data.clone(), this.settings.markdown_mirror()))
+            }) else {
+                return;
+            };
+            let res = cx.background_spawn(async move { storage::save_all(&dir, &data, mirror) }).await;
+            this.update(cx, |this, cx| {
+                this.save_error = res.err().map(|e| format!("{e:#}"));
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// actions.ts toggleDone: a recurring task checked off creates its next occurrence.
+    pub fn toggle_done(&mut self, id: &str, cx: &mut Context<Self>) {
+        let id = id.to_string();
+        let default_time = self.settings.default_reminder_time().to_string();
+        self.commit(
+            move |d| {
+                let now = time::now_ms();
+                let Some(x) = d.entries.iter_mut().find(|e| e.id == id) else { return };
+                let repeat = (!x.done && x.is_task())
+                    .then(|| x.recurrence.clone())
+                    .flatten()
+                    .map(|r| reminders::next_occurrence(x.due.as_deref(), &r.kind, r.interval, &time::local_date_stamp()));
+                x.done = !x.done;
+                x.done_at = x.done.then_some(now);
+                x.updated_at = now;
+                if let Some(next_due) = repeat {
+                    let mut n = x.clone();
+                    n.id = uid();
+                    n.done = false;
+                    n.done_at = None;
+                    n.remind_at = reminders::shift_reminder(x.remind_at, x.due.as_deref(), &next_due, &default_time, now);
+                    n.due = Some(next_due);
+                    n.subtasks = x.subtasks.iter().map(|s| Subtask { id: uid(), text: s.text.clone(), done: false }).collect();
+                    n.pinned = false;
+                    n.created_at = now;
+                    n.updated_at = now;
+                    // the rule moves on to the new occurrence
+                    x.recurrence = None;
+                    d.entries.push(n);
+                }
+            },
+            cx,
+        );
+    }
+
+    pub fn toggle_subtask(&mut self, entry_id: &str, sub_id: &str, cx: &mut Context<Self>) {
+        let (entry_id, sub_id) = (entry_id.to_string(), sub_id.to_string());
+        self.commit(
+            move |d| {
+                if let Some(e) = d.entries.iter_mut().find(|e| e.id == entry_id)
+                    && let Some(s) = e.subtasks.iter_mut().find(|s| s.id == sub_id)
+                {
+                    s.done = !s.done;
+                    e.updated_at = time::now_ms();
+                }
+            },
+            cx,
+        );
+    }
+}

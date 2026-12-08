@@ -57,6 +57,8 @@ pub struct Workspace {
     pub provider_checking: bool,
     pub provider_selected: Option<String>,
     pub local_caps: Vec<mindpalace_core::local_caps::LocalModelCaps>,
+    pub save_scheduled: bool,
+    pub save_error: Option<String>,
     _subs: Vec<Subscription>,
 }
 
@@ -105,6 +107,8 @@ impl Workspace {
             provider_checking: false,
             provider_selected: None,
             local_caps: vec![],
+            save_scheduled: false,
+            save_error: None,
             _subs: vec![sub],
         };
         this.refresh_provider_status(cx);

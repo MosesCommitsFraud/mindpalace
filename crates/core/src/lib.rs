@@ -3,6 +3,7 @@ pub mod ai;
 pub mod http;
 pub mod local_caps;
 pub mod local_model;
+pub mod markdown;
 pub mod model;
 pub mod model_icons;
 pub mod proc;
