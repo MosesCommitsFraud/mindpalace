@@ -121,6 +121,8 @@ pub struct Workspace {
     pub mention_dismissed: Option<usize>,
     /// Reminder scheduler state (reminders_ui.rs).
     pub reminders: crate::reminders_ui::ReminderState,
+    /// Hints above the list and AI actions on entries in flight (hints_ui.rs).
+    pub hints: crate::hints_ui::HintsUi,
     _subs: Vec<Subscription>,
 }
 
@@ -249,6 +251,7 @@ impl Workspace {
             mention_index: 0,
             mention_dismissed: None,
             reminders: Default::default(),
+            hints: Default::default(),
             _subs: vec![sub, search_sub, inline_sub, palette_sub],
         };
         this.start_reminders(window, cx);
@@ -356,6 +359,7 @@ impl Workspace {
         self.chat_open = false;
         self.sidebar_open = false;
         self.assignee_filter = None;
+        self.hints.stale_only = false;
         cx.notify();
     }
 
@@ -524,9 +528,9 @@ impl Workspace {
             .flex_shrink_0()
             .items_center()
             .gap_0p5()
-            .child(nav_btn("nav-sidebar", "panel-left", true, cx).on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))))
-            .child(nav_btn("nav-back", "arrow-left", !self.back.is_empty(), cx).on_click(cx.listener(|this, _, window, cx| this.go_back(window, cx))))
-            .child(nav_btn("nav-forward", "arrow-right", !self.forward.is_empty(), cx).on_click(cx.listener(|this, _, window, cx| this.go_forward(window, cx))))
+            .child(nav_btn("nav-sidebar", "panel-left", true, cx).tip(if self.ui.sidebar_collapsed { "Seitenleiste einblenden (Strg+B)" } else { "Seitenleiste ausblenden (Strg+B)" }).on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))))
+            .child(nav_btn("nav-back", "arrow-left", !self.back.is_empty(), cx).tip("Zurück").on_click(cx.listener(|this, _, window, cx| this.go_back(window, cx))))
+            .child(nav_btn("nav-forward", "arrow-right", !self.forward.is_empty(), cx).tip("Vorwärts").on_click(cx.listener(|this, _, window, cx| this.go_forward(window, cx))))
     }
 
     fn top_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {

@@ -45,6 +45,13 @@ pub struct UiPrefs {
     pub task_sort: String,
     #[serde(default = "default_thought_sort")]
     pub thought_sort: String,
+    /// "Gedanken seit über N Tagen unverändert" (store.ts ui.staleDays).
+    #[serde(default = "default_stale_days")]
+    pub stale_days: u32,
+}
+
+fn default_stale_days() -> u32 {
+    60
 }
 
 fn default_task_sort() -> String {
@@ -83,7 +90,7 @@ pub fn base_compare(sort: &str, a: &Entry, b: &Entry) -> std::cmp::Ordering {
 
 impl Default for UiPrefs {
     fn default() -> Self {
-        Self { tree_open: BTreeSet::new(), archive_open: false, sidebar_width: DEFAULT_SIDEBAR, folder_pick: BTreeMap::new(), group_open: BTreeSet::new(), done_open: false, sidebar_collapsed: false, task_sort: default_task_sort(), thought_sort: default_thought_sort() }
+        Self { tree_open: BTreeSet::new(), archive_open: false, sidebar_width: DEFAULT_SIDEBAR, folder_pick: BTreeMap::new(), group_open: BTreeSet::new(), done_open: false, sidebar_collapsed: false, task_sort: default_task_sort(), thought_sort: default_thought_sort(), stale_days: default_stale_days() }
     }
 }
 

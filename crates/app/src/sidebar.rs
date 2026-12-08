@@ -214,6 +214,7 @@ impl Workspace {
                                     .medium()
                                     .text_color(a(t.sidebar_foreground, 0.9))
                                     .when(self.undo_stack.is_empty(), |d| d.opacity(0.64))
+                                    .tip(self.undo_stack.last().map(|(l, _)| format!("Rückgängig: {l} (Strg+Z)")).unwrap_or_else(|| "Nichts rückgängig zu machen".into()))
                                     .on_click(cx.listener(|this, _, _, cx| this.undo(cx)))
                                     .child(row_icon("undo-2", cx))
                                     .child(div().flex_1().truncate().child("Rückgängig")),
@@ -224,6 +225,7 @@ impl Workspace {
                                     .justify_center()
                                     .px_0()
                                     .when(self.redo_stack.is_empty(), |d| d.opacity(0.64))
+                                    .tip(self.redo_stack.last().map(|(l, _)| format!("Wiederholen: {l} (Strg+Y)")).unwrap_or_else(|| "Nichts zu wiederholen".into()))
                                     .on_click(cx.listener(|this, _, _, cx| this.redo(cx)))
                                     .child(row_icon("redo-2", cx)),
                             ),
@@ -255,6 +257,7 @@ impl Workspace {
                             .child(div().flex_1().truncate().child("Themen"))
                             .child(
                                 button("new-topic", BtnVariant::GhostMuted, BtnSize::IconXs, cx)
+                                    .tip("Neues Thema")
                                     .child(lucide("plus").size(btn_icon_size(BtnSize::IconXs)))
                                     .on_click(cx.listener(|this, _, window, cx| this.start_inline(crate::topics::Inline::NewTopic { parent: None }, window, cx))),
                             ),

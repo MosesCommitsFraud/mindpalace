@@ -220,6 +220,7 @@ impl Workspace {
                                 ))
                                 .child(
                                     button(SharedString::from(format!("pedit-{key}")), BtnVariant::GhostMuted, BtnSize::IconXs, cx)
+                                        .tip(format!("{c4} bearbeiten: Name, Farbe, löschen"))
                                         .child(lucide("pencil").size_3p5())
                                         .on_click(cx.listener(move |ws, _, w, cx| ws.open_person_editor(Some(&c4), w, cx))),
                                 )

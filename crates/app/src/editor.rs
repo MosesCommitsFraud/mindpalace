@@ -270,6 +270,18 @@ impl Workspace {
             },
             cx,
         );
+        // Verknüpfungen: chips with jump / remove, and "Verknüpfen …" (the palette's entry search)
+        let links = entry.map(|e| {
+            let eid = e.id.clone();
+            let add = button("ed-link", BtnVariant::GhostMuted, BtnSize::Xs, cx)
+                .child(lucide("link-2").size_3p5())
+                .child("Verknüpfen …")
+                .on_click(cx.listener(move |ws, _, w, cx| ws.open_palette(crate::palette::Palette::LinkEntry(eid.clone()), w, cx)));
+            match self.link_row(e, true, cx) {
+                Some(row) => row.child(add),
+                None => div().flex().items_center().child(add),
+            }
+        });
         let field = |el: AnyElement| div().rounded_lg().border_1().border_color(t.input).bg(if t.dark { a(t.input, 0.32) } else { t.background }).px_3().py_1p5().child(el);
 
         div()
@@ -295,6 +307,7 @@ impl Workspace {
                     .child(remind_picker)
                     .when(task, |d| d.child(rec_sel)),
             )
+            .when_some(links, |d, l| d.child(l))
             .when_some(entry, |d, e| {
                 d.child(div().t_xs().text_color(t.muted_foreground).child(format!("Erstellt {}, geändert {}", time::format_date(e.created_at), time::format_date(e.updated_at))))
                     .when(!e.original.is_empty(), |d| {

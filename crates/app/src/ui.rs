@@ -365,6 +365,39 @@ pub fn logo_svg(dark: bool) -> String {
     )
 }
 
+/// The tooltip popup (Hint.tsx / db/tooltip.tsx): popover surface with a hairline, rounded-md, text-xs, px-2 py-1.
+pub struct TipView(SharedString);
+
+impl Render for TipView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = cx.tokens();
+        div().pt_1().child(
+            div()
+                .max_w(rems(20.))
+                .rounded_md()
+                .border_1()
+                .border_color(t.border)
+                .bg(t.popover)
+                .px_2()
+                .py_1()
+                .t_xs()
+                .text_color(t.foreground)
+                .shadow(vec![BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.3 } else { 0.08 }), offset: point(px(0.), px(2.)), blur_radius: px(8.), spread_radius: px(0.), inset: false }])
+                .child(self.0.clone()),
+        )
+    }
+}
+
+/// `<Hint label=…>` around an icon-only button: a tooltip after 400ms of hover.
+pub trait Tip: StatefulInteractiveElement + Sized {
+    fn tip(self, label: impl Into<SharedString>) -> Self {
+        let label: SharedString = label.into();
+        self.tooltip(move |_, cx| cx.new(|_| TipView(label.clone())).into()).tooltip_show_delay(std::time::Duration::from_millis(400))
+    }
+}
+
+impl<E: StatefulInteractiveElement + Sized> Tip for E {}
+
 #[cfg(test)]
 mod tests {
     use super::*;

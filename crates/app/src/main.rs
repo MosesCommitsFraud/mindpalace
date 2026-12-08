@@ -13,6 +13,7 @@ mod dotscope;
 mod dnd;
 mod editor;
 mod entries;
+mod hints_ui;
 mod history;
 mod hotkey;
 mod icon_picker;

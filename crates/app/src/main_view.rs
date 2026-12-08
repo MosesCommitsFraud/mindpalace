@@ -61,7 +61,7 @@ impl Workspace {
                 active.filter(|e| crate::history::matches_search(e, q)).collect()
             };
         }
-        match &self.selection {
+        let list: Vec<&Entry> = match &self.selection {
             Selection::All => active.collect(),
             Selection::Topic(id) => {
                 let ids = self.data.subtree_ids(id);
@@ -79,7 +79,9 @@ impl Workspace {
                     .collect()
             }
             Selection::Trash => vec![],
-        }
+        };
+        // "Ansehen" on the stale hint
+        if self.hints.stale_only { list.into_iter().filter(|e| self.is_stale(e)).collect() } else { list }
     }
 
     pub fn render_main(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -121,7 +123,7 @@ impl Workspace {
             .when_some(self.load_error.clone(), |d, e| d.child(div().t_sm().text_color(t.destructive_foreground).child(e)))
             .when(show_capture, |el| el.child(div().flex().flex_col().child(self.capture(window, cx)).children(self.render_mention(window, cx))))
             .when(!two_col && !trash, |el| el.child(self.details_card(st, cx)))
-            .when(!trash, |el| el.child(self.render_entries(&base, &d, cx)))
+            .when(!trash, |el| el.children(self.render_hints(&base, cx)).child(self.render_entries(&base, &d, cx)))
             .when(trash, |el| el.child(self.render_trash(cx)));
         let scroll = div()
             .id("main-scroll")
@@ -201,6 +203,7 @@ impl Workspace {
                         d.child(
                             button("summarize", BtnVariant::Outline, if full { BtnSize::Sm } else { BtnSize::IconSm }, cx)
                                 .when(self.summarizing.is_some(), |b| b.opacity(0.6))
+                                .tip(if is_topic { "Fasst das Thema mit allen Unterthemen zusammen" } else { "Fasst die Einträge dieser Ansicht zusammen" })
                                 .child(provider_icon(&self.settings).size_4())
                                 .when(full, |b| b.child(if self.summarizing.is_some() { "Fasse zusammen …".to_string() } else { label }))
                                 .on_click(cx.listener(|this, _, _, cx| this.summarize(cx))),
@@ -215,7 +218,7 @@ impl Workspace {
                             Selection::Topic(id) => id.clone(),
                             _ => String::new(),
                         };
-                        d.child(self.topic_menu("topic-menu", &id, button("topic-menu-b", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("ellipsis").size_4()), cx))
+                        d.child(self.topic_menu("topic-menu", &id, button("topic-menu-b", BtnVariant::GhostMuted, BtnSize::IconSm, cx).tip("Einstellungen des Themas").child(lucide("ellipsis").size_4()), cx))
                     }),
             )
     }
@@ -432,7 +435,7 @@ impl Workspace {
                     .t_sm()
                     .child(lucide("triangle-alert").size_4().mt_0p5().flex_shrink_0().text_color(t.destructive))
                     .child(div().min_w_0().flex_1().child(e.clone()))
-                    .child(button("err-close", BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("x").size_3p5()).on_click(cx.listener(|this, _, _, cx| this.discard_drafts(cx))))
+                    .child(button("err-close", BtnVariant::GhostMuted, BtnSize::IconXs, cx).tip("Schließen").child(lucide("x").size_3p5()).on_click(cx.listener(|this, _, _, cx| this.discard_drafts(cx))))
                     .into_any_element(),
             ),
             Formulating::Done { drafts, provider, model, secs, .. } => {
