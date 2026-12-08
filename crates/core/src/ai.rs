@@ -368,3 +368,128 @@ mod summary_tests {
         assert_eq!(t, "Wer · Wann · Was\n- MH | 2026-12-09 | Spesen erstellen\n- MS |  | Später\n-  |  | X\n\nFesthalten".replace("Festhalten", "Festgehalten\n- Budget 5k"));
     }
 }
+
+/* ---------------- entry actions: Schritte, Strukturieren, Zusammenführen ---------------- */
+
+fn str_object(props: &[(&str, bool)]) -> Value {
+    let s = json!({ "type": "string" });
+    let arr = json!({ "type": "array", "items": { "type": "string" } });
+    let mut p = serde_json::Map::new();
+    for (k, is_arr) in props {
+        p.insert((*k).into(), if *is_arr { arr.clone() } else { s.clone() });
+    }
+    json!({ "type": "object", "additionalProperties": false, "required": props.iter().map(|(k, _)| *k).collect::<Vec<_>>(), "properties": p })
+}
+
+/// ai.ts STEPS_SCHEMA.
+pub fn steps_schema() -> Value {
+    str_object(&[("steps", true)])
+}
+
+/// ai.ts STRUCTURE_SCHEMA.
+pub fn structure_schema() -> Value {
+    str_object(&[("title", false), ("core", false), ("bullets", true)])
+}
+
+/// ai.ts MERGE_SCHEMA.
+pub fn merge_schema() -> Value {
+    str_object(&[("title", false), ("body", false), ("bullets", true), ("subtasks", true)])
+}
+
+/// ai.ts buildStepsPrompt: 2–6 new subtasks for a task.
+pub fn build_steps_prompt(e: &Entry, path: &str) -> String {
+    let subs = if e.subtasks.is_empty() { "- (keine)".to_string() } else { e.subtasks.iter().map(|s| format!("- {}", s.text)).collect::<Vec<_>>().join("\n") };
+    format!(
+        "Zerlege die folgende Aufgabe in 2–6 konkrete, umsetzbare Unteraufgaben. Nenne nur neue Schritte, die nicht schon als Unteraufgabe existieren.
+
+{STYLE_RULES}
+
+Thema: {path}
+Aufgabe: {}
+{}Vorhandene Unteraufgaben:
+{subs}",
+        e.title,
+        if e.body.is_empty() { String::new() } else { format!("Beschreibung: {}\n", e.body) }
+    )
+}
+
+/// ai.ts buildStructurePrompt: a long thought as core sentence plus bullets.
+pub fn build_structure_prompt(e: &Entry, path: &str) -> String {
+    let text = std::iter::once(e.body.as_str()).chain(e.bullets.iter().map(String::as_str)).filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
+    format!(
+        "Strukturiere den folgenden Gedanken um: ein Kernsatz plus Stichpunkte.
+- Behalte ALLE Fakten, Namen, Zahlen und Entscheidungen. Nichts weglassen, nichts erfinden – nur ordnen.
+- title: auf die Kernaussage geschärft (max. ~60 Zeichen).
+- core: ein Satz mit der Kernaussage.
+- bullets: 2–8 Stichpunkte im Format „Stichwort: Inhalt“ (z. B. „Stand: …“, „Entscheidung: …“, „Offen: …“).
+{STYLE_RULES}
+
+Thema: {path}
+Titel: {}
+Text:
+\"\"\"
+{text}
+\"\"\"",
+        e.title
+    )
+}
+
+/// ai.ts buildMergePrompt: the second entry merged into the first.
+pub fn build_merge_prompt(target: &Entry, source: &Entry, path: &str) -> String {
+    let fmt = |e: &Entry| {
+        let mut s = format!("Titel: {}\n", e.title);
+        if !e.body.is_empty() {
+            s += &format!("Text: {}\n", e.body);
+        }
+        if !e.bullets.is_empty() {
+            s += &format!("Stichpunkte:\n{}\n", e.bullets.iter().map(|b| format!("- {b}")).collect::<Vec<_>>().join("\n"));
+        }
+        if !e.subtasks.is_empty() {
+            s += &format!("Unteraufgaben:\n{}\n", e.subtasks.iter().map(|b| format!("- {}", b.text)).collect::<Vec<_>>().join("\n"));
+        }
+        s
+    };
+    let task = target.is_task();
+    format!(
+        "Zwei Einträge beschreiben dasselbe. Führe den zweiten in den ersten ({}) zusammen.
+- Behalte ALLE Fakten, Namen, Zahlen und Termine aus beiden. Nichts erfinden, Doppeltes nur einmal.
+- title: der bessere, prägnante Titel (max. ~60 Zeichen).
+- body: {}
+- bullets: {}
+- subtasks: {}
+{STYLE_RULES}
+
+Thema: {path}
+
+Eintrag 1 (bleibt bestehen):
+{}
+Eintrag 2 (wird eingearbeitet):
+{}",
+        if task { "eine Aufgabe" } else { "einen Gedanken" },
+        if task { "1–2 neutrale Sätze." } else { "ein Kernsatz bzw. kurzer Text." },
+        if task { "leer." } else { "Stichpunkte im Format „Stichwort: Inhalt“ (leer, wenn nicht nötig)." },
+        if task { "alle Unteraufgaben beider Einträge ohne Dopplungen, im Infinitiv." } else { "leer." },
+        fmt(target),
+        fmt(source)
+    )
+}
+
+#[cfg(test)]
+mod entry_action_tests {
+    use super::*;
+    use crate::model::{EntryKind, Subtask};
+
+    #[test]
+    fn prompts_and_schemas() {
+        let e = Entry { kind: EntryKind::Aufgabe, title: "Angebot schicken".into(), body: "Bis Freitag.".into(), subtasks: vec![Subtask { id: "1".into(), text: "PDF".into(), done: false }], ..Default::default() };
+        let p = build_steps_prompt(&e, "Kunden › LITEF");
+        assert!(p.contains("Aufgabe: Angebot schicken\nBeschreibung: Bis Freitag.\nVorhandene Unteraufgaben:\n- PDF"), "{p}");
+        let g = Entry { title: "Idee".into(), body: "Lang".into(), bullets: vec!["B".into()], ..Default::default() };
+        assert!(build_structure_prompt(&g, "X").contains("\"\"\"\nLang\nB\n\"\"\""));
+        let m = build_merge_prompt(&e, &g, "X");
+        assert!(m.contains("(eine Aufgabe)") && m.contains("Eintrag 2 (wird eingearbeitet):\nTitel: Idee\nText: Lang\nStichpunkte:\n- B"));
+        assert_eq!(structure_schema()["required"], json!(["title", "core", "bullets"]));
+        assert_eq!(merge_schema()["properties"]["subtasks"]["type"], "array");
+        assert_eq!(steps_schema()["additionalProperties"], false);
+    }
+}

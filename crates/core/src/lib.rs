@@ -3,6 +3,7 @@ pub mod ai;
 pub mod backup;
 pub mod capture;
 pub mod cli_manager;
+pub mod hints;
 pub mod import;
 pub mod chat;
 pub mod http;
