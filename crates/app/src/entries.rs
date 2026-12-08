@@ -157,23 +157,12 @@ impl Workspace {
         // @container/toolbar: the bar is the page column plus -mx-1/px-1
         let bar_w = (self.page_width.get() + 8.5) / crate::REM;
         let (seg_labels, toggle_label, sort_label) = (bar_w >= 36., bar_w >= 42., bar_w >= 48.);
+        // the kind filter uses the same chips as the assignee filter below it (user, 2026-12-08)
         let segment = |id: &'static str, label: &'static str, f: Filter, cx: &mut Context<Self>| {
             let tk = cx.tokens().clone();
             let on = self.filter == f;
-            // plain text tabs (Linear): the active one in full ink with an underline that grows in, the others muted
-            let fg = tk.foreground;
-            div()
-                .id(id)
-                .relative()
-                .flex()
-                .h_7()
-                .items_center()
-                .justify_center()
-                .px_2()
-                .cursor_pointer()
-                .t_sm()
-                .map(|d| if on { d.text_color(fg).font_weight(FontWeight::MEDIUM) } else { d.text_color(tk.muted_foreground).hover(move |s| s.text_color(fg)) })
-                .when(on, |d| d.child(tab_underline(SharedString::from(format!("tab-line-{id}")), &tk)))
+            button(id, if on { BtnVariant::Secondary } else { BtnVariant::GhostMuted }, BtnSize::Xs, cx)
+                .when(on, |b| b.border_color(tk.border))
                 .map(|d| {
                     if seg_labels {
                         d.child(label)
@@ -277,17 +266,13 @@ impl Workspace {
                                         }).checked(on).no_icon());
                                     }
                                 }
-                                crate::select::menu(
-                                    "sort-menu",
-                                    button("sort", BtnVariant::GhostMuted, BtnSize::Xs, cx).tip("Sortierung").child(lucide("arrow-up-down").size_3p5()).when(sort_label, |b| b.child(label)),
-                                    items,
-                                    rems(13.),
-                                    cx,
-                                )
+                                let trigger = button("sort", BtnVariant::GhostMuted, BtnSize::Xs, cx).tip("Sortierung").child(lucide("arrow-up-down").size_3p5()).when(sort_label, |b| b.child(label));
+                                crate::select::menu("sort-menu", trigger, items, rems(13.), cx)
                             })
                             .child(
                                 div()
                                     .flex()
+                                    .items_center()
                                     .gap_1()
                                     .child(segment("f-all", "Alle", Filter::All, cx))
                                     .child(segment("f-thoughts", "Gedanken", Filter::Thoughts, cx))

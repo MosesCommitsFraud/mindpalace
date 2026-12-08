@@ -184,8 +184,8 @@ impl Workspace {
     }
 
     /// The toast in the bottom-right corner (App.tsx Toast).
-    /// The toast: a dark Hex HUD plate in both themes, the message, mono key hints for undo/redo and a dot bar along
-    /// the bottom whose cells go out while it stays. Glides up in and drops away out.
+    /// The toast: a dark Hex HUD plate in both themes, the message, mono key hints for undo/redo; no countdown
+    /// (user, 2026-12-08). Glides up in and drops away out.
     pub fn render_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let toast = self.toast.as_ref()?;
         let t = cx.tokens().clone();
@@ -217,28 +217,6 @@ impl Workspace {
             .absolute()
             .right_4()
             .bottom_4()
-            .overflow_hidden()
-            // the time left as a dot bar (Dot scope): cells go out from the right, the last lit one fades and glows
-            .child(
-                div().absolute().left(px(14.)).right(px(14.)).bottom(px(3.)).h(px(3.)).with_animation(
-                    ("toast-life", id as usize),
-                    Animation::new(crate::ui::anim_ms(TOAST_MS)),
-                    |el, d| {
-                        const N: usize = 32;
-                        let left = (1. - d) * N as f32;
-                        el.flex().items_center().justify_between().children((0..N).map(move |i| {
-                            let lit = (left - i as f32).clamp(0., 1.);
-                            let edge = lit > 0. && lit < 1. || (i + 1) as f32 > left && i as f32 <= left;
-                            let dot = div().size(px(2.)).rounded_full().bg(hsla(0., 0., 1., 0.12 + 0.6 * lit));
-                            if edge && lit > 0. {
-                                dot.shadow(vec![BoxShadow { color: hsla(0., 0., 1., 0.55 * lit), offset: point(px(0.), px(0.)), blur_radius: px(5.), spread_radius: px(0.), inset: false }])
-                            } else {
-                                dot
-                            }
-                        }))
-                    },
-                ),
-            )
             .flex()
             .max_w(rems(40.))
             .items_center()
