@@ -181,7 +181,7 @@ impl Workspace {
                         cx.notify();
                     }),
                 )
-                .child(pop_in(card, "import-pop"))
+                .child(pop_in(card, "import-pop", 32., 0.92))
                 .into_any_element(),
         )
     }

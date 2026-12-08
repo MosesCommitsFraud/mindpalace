@@ -513,7 +513,7 @@ impl Workspace {
                 );
                 col = col.child(setting_row(
                     "Programm",
-                    Some(p.binary_path.clone().unwrap_or_else(|| p.message.clone().unwrap_or_else(|| "Nicht installiert".into()))),
+                    Some(p.binary_path.as_deref().map(break_anywhere).unwrap_or_else(|| p.message.clone().unwrap_or_else(|| "Nicht installiert".into()))),
                     source.map(|src| div().child(format!("Quelle: {src}")).into_any_element()),
                     None,
                     &t,

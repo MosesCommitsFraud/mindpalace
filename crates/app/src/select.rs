@@ -32,12 +32,28 @@ impl SelectOption {
 pub struct Trigger {
     el: AnyElement,
     open: bool,
+    /// Records the trigger's laid-out width under this key (see `trigger_width`).
+    measure: Option<SharedString>,
 }
 
 impl Trigger {
     pub fn new(el: impl IntoElement) -> Self {
-        Self { el: el.into_any_element(), open: false }
+        Self { el: el.into_any_element(), open: false, measure: None }
     }
+    fn measured(mut self, key: SharedString) -> Self {
+        self.measure = Some(key);
+        self
+    }
+}
+
+thread_local! {
+    /// Last laid-out width of each measured trigger, so a popup can be at least as wide as its trigger.
+    static TRIGGER_W: std::cell::RefCell<std::collections::HashMap<SharedString, Pixels>> = Default::default();
+}
+
+/// The width the trigger registered under `key` had in the last frame.
+fn trigger_width(key: &SharedString) -> Option<Pixels> {
+    TRIGGER_W.with(|m| m.borrow().get(key).copied())
 }
 
 impl Selectable for Trigger {
@@ -52,7 +68,24 @@ impl Selectable for Trigger {
 
 impl RenderOnce for Trigger {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        self.el
+        let Some(key) = self.measure else { return self.el };
+        div()
+            .relative()
+            .flex()
+            .child(self.el)
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        TRIGGER_W.with(|m| m.borrow_mut().insert(key.clone(), bounds.size.width));
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .into_any_element()
     }
 }
 
@@ -75,8 +108,18 @@ pub fn dropdown_surface(t: &crate::theme::Tokens) -> Div {
         ])
 }
 
+/// Widest a select list grows before its options are cut.
+const SELECT_MAX_W: Rems = Rems(24.);
+
+/// Tallest a menu or select list gets: 28rem, or what the window has room for (the popup is then clamped into the
+/// window, so it stays whole and clickable in small windows and scrolls instead).
+fn popup_max_h(window: &Window) -> Pixels {
+    let rem = window.rem_size();
+    rems(28.).to_pixels(rem).min(window.viewport_size().height - px(16.)).max(rem * 6.)
+}
+
 /// A popover body that fades in (subtle, 120ms).
-fn popped(el: Div, id: &'static str) -> impl IntoElement {
+fn popped<E: IntoElement + Styled + 'static>(el: E, id: &'static str) -> impl IntoElement {
     el.with_animation(
         id,
         Animation::new(std::time::Duration::from_millis(120)).with_easing(ease_out_quint()),
@@ -173,7 +216,9 @@ pub fn trigger_field(id: impl Into<ElementId>, icon: Option<gpui_kit::component:
         .child(lucide("chevron-down").size_3p5().flex_shrink_0().text_color(a(t.foreground, 0.7)))
 }
 
-/// A select: `trigger` opens a list of `options`; `on_pick` gets the chosen value.
+/// A select: `trigger` opens a list of `options`; `on_pick` gets the chosen value. Like Electron's SelectPopup the
+/// list sizes to its options, at least as wide as the trigger (`width` until it has been measured) and at most
+/// `SELECT_MAX_W`; longer options are cut with an ellipsis.
 pub fn select(
     id: impl Into<ElementId>,
     trigger: impl IntoElement,
@@ -184,15 +229,18 @@ pub fn select(
     cx: &mut Context<Workspace>,
 ) -> Popover {
     let id: ElementId = id.into();
+    let key = SharedString::from(id.to_string());
     let ws = cx.entity().downgrade();
     let options = Rc::new(options);
     let current = current.to_string();
     let on_pick = Rc::new(on_pick);
     let tokens = cx.tokens().clone();
-    Popover::new(id).trigger(Trigger::new(trigger)).p_0().border_0().bg(transparent_black()).shadow(vec![]).content(move |_state, _window, cx| {
+    Popover::new(id).trigger(Trigger::new(trigger).measured(key.clone())).p_0().border_0().bg(transparent_black()).shadow(vec![]).content(move |_state, window, cx| {
         let t = tokens.clone();
         let hover = t.accent;
-        popped(dropdown_surface(&t).w(width).children(options.iter().enumerate().map(|(i, o)| {
+        let min = trigger_width(&key).unwrap_or(width.to_pixels(window.rem_size()));
+        let max = min.max(SELECT_MAX_W.to_pixels(window.rem_size()));
+        popped(dropdown_surface(&t).id("select-scroll").min_w(min).max_w(max).max_h(popup_max_h(window)).overflow_y_scroll().children(options.iter().enumerate().map(|(i, o)| {
             let ws = ws.clone();
             let on_pick = on_pick.clone();
             let value = o.value.clone();
@@ -301,7 +349,7 @@ pub fn menu_keyed(id: impl Into<ElementId>, key: Option<String>, trigger: impl I
                 })
                 .ok();
         })
-        .trigger(Trigger::new(trigger)).p_0().border_0().bg(transparent_black()).shadow(vec![]).content(move |_state, _window, cx| {
+        .trigger(Trigger::new(trigger)).p_0().border_0().bg(transparent_black()).shadow(vec![]).content(move |_state, window, cx| {
         let t = tokens.clone();
         let hover = t.accent;
         // an opened submenu replaces the rows, with a row back on top
@@ -339,7 +387,7 @@ pub fn menu_keyed(id: impl Into<ElementId>, key: Option<String>, trigger: impl I
             }
             None => menu_rows(&entries, "menu-item", &ws, &t, cx),
         };
-        dropdown_surface(&t).id("menu-scroll").min_w(min_w).max_h(rems(28.)).overflow_y_scroll().with_animation(
+        dropdown_surface(&t).id("menu-scroll").min_w(min_w).max_h(popup_max_h(window)).overflow_y_scroll().with_animation(
             "menu-pop",
             Animation::new(std::time::Duration::from_millis(120)).with_easing(ease_out_quint()),
             |el, d| el.opacity(d),

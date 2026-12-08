@@ -83,9 +83,15 @@ impl Workspace {
         let fig = |v: f64, tok: u64| if by_cost { uh::format_usd(v) } else { uh::format_tokens(tok) };
         let hourly = r.window.hourly.is_some();
         let providers = r.active_providers(by_cost);
+        // Electron: figures and chart side by side from lg (a 1024px window), stacked below
+        let stacked = self.viewport.0 < 1024.;
+        let rem = self.rem_px;
+        let f = self.settings_frame();
+        let page_w = (f.modal_w - f.nav_w).min(64. * rem) - 3. * rem;
+        let chart_w = page_w - if stacked { 0. } else { 20. * rem } - 3.75 * rem;
 
         // left column: the big figure and one block per provider
-        let mut left = div().flex().flex_col().gap_5().w(rems(17.)).flex_shrink_0().child(
+        let mut left = div().flex().flex_col().gap_5().map(|d| if stacked { d.w_full() } else { d.w(rems(18.)) }).flex_shrink_0().child(
             div()
                 .flex()
                 .flex_col()
@@ -143,10 +149,10 @@ impl Workspace {
         };
         let top = div()
             .flex()
-            .when(self.narrow, |d| d.flex_col())
+            .when(stacked, |d| d.flex_col())
             .gap_8()
             .child(left)
-            .child(div().flex().flex_col().gap_3().flex_1().min_w_0().child(caps(chart_title, &t)).child(self.usage_chart(r, by_cost, cx)));
+            .child(div().flex().flex_col().gap_3().flex_1().min_w_0().child(caps(chart_title, &t)).child(self.usage_chart(r, by_cost, chart_w, cx)));
 
         // Summen
         let metric = |label: &str, value: String| {
@@ -197,7 +203,7 @@ impl Workspace {
                     false,
                 )
             };
-            let mut out = div().flex().when(self.narrow, |d| d.flex_col()).gap_x_12().gap_y_8().child(share_bar(label, &segs, money, dim, &t));
+            let mut out = div().flex().when(stacked, |d| d.flex_col()).gap_x_12().gap_y_8().child(share_bar(label, &segs, money, dim, &t));
             if by_cost && r.fast_cost_usd + r.ultrafast_cost_usd > 0. {
                 let standard = (r.cost_usd - r.fast_cost_usd - r.ultrafast_cost_usd).max(0.);
                 out = out.child(share_bar(
@@ -244,7 +250,7 @@ impl Workspace {
     }
 
     /// Stacked columns per day or hour, one ink level per provider; hovering a column names its figures.
-    fn usage_chart(&self, r: &UsageReport, by_cost: bool, cx: &mut Context<Self>) -> Div {
+    fn usage_chart(&self, r: &UsageReport, by_cost: bool, width: f32, cx: &mut Context<Self>) -> Div {
         let t = cx.tokens().clone();
         let value = |f: &uh::Figure| if by_cost { f.cost_usd } else { f.tokens as f64 };
         let peak = r.periods.iter().map(|p| if by_cost { p.cost_usd } else { p.tokens as f64 }).fold(0., f64::max);
@@ -266,6 +272,9 @@ impl Workspace {
             25..=31 => 5,
             _ => 15,
         };
+        // never closer than a label is wide ("12. Dez." in 10px mono, ~4rem), so narrow charts don't overprint
+        let room = (width / n as f32).max(1.);
+        let label_every = label_every.max((4. * self.rem_px / room).ceil() as usize);
         let hover = self.usage_history.hover;
         let grid = a(t.foreground, if t.dark { 0.07 } else { 0.08 });
         let empty_col = a(t.foreground, if t.dark { 0.06 } else { 0.07 });

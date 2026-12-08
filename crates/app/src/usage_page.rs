@@ -8,6 +8,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use mindpalace_core::usage_limits::{self as ul, LimitPace, ProviderUsage, UsageWindow};
 
+/// Period choices (UsagePage WINDOW_OPTIONS) and metrics (METRIC_OPTIONS): value, label.
+const PERIODS: [(&str, &str); 4] = [("1", "24 Std."), ("7", "7 Tage"), ("30", "30 Tage"), ("90", "90 Tage")];
+const METRICS: [(&str, &str); 3] = [("cost", "Kosten"), ("tokens", "Tokens"), ("limits", "Limits")];
+
 impl Workspace {
     /// Loads the subscription limits of Claude Code and Codex in the background.
     pub fn refresh_usage(&mut self, cx: &mut Context<Self>) {
@@ -69,6 +73,23 @@ impl Workspace {
         let days = self.ui.usage_days.to_string();
         let window_label = (!limits).then(|| self.usage_history.report.as_ref().map(|r| r.window.label())).flatten();
         let body = if limits { self.usage_limits_body(cx).into_any_element() } else { self.usage_history_body(cx).into_any_element() };
+        // the header spans the settings page next to the navigation (@container/usage-header)
+        let f = self.settings_frame();
+        let header_w = f.modal_w - f.nav_w;
+        let rem = self.rem_px;
+        let compact = header_w < 56. * rem;
+        let wide = header_w >= 60. * rem;
+        let refresh = |cx: &mut Context<Self>| {
+            button("usage-refresh", BtnVariant::GhostMuted, BtnSize::IconSm, cx)
+                .child(if busy { dot_loader("usage-busy", 3., &t).into_any_element() } else { lucide("refresh-cw").size_4().into_any_element() })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if limits {
+                        this.refresh_usage(cx)
+                    } else {
+                        this.refresh_usage_history(cx)
+                    }
+                }))
+        };
         div()
             .flex()
             .flex_col()
@@ -93,6 +114,9 @@ impl Workspace {
                             .items_center()
                             .gap_2p5()
                             .t_sm()
+                            // WorkspaceBreadcrumb: "Nutzung / <filter>"
+                            .child(div().text_color(t.muted_foreground).child("Nutzung"))
+                            .child(div().text_color(t.faint).child("/"))
                             .child(crate::select::menu(
                                 "usage-filter",
                                 div()
@@ -113,8 +137,57 @@ impl Workspace {
                                 cx,
                             )),
                     )
-                    .when_some(window_label.filter(|_| !self.narrow), |d, l| d.child(div().min_w_0().truncate().mono().t_px(11., 14.).text_color(t.faint).child(l)))
-                    .child(
+                    // the period only where it fits whole (Electron: @7xl), never cut to "2. D…"
+                    .when_some(window_label.filter(|_| wide), |d, l| d.child(div().flex_shrink_0().whitespace_nowrap().mono().t_px(11., 14.).text_color(t.faint).child(l)))
+                    .when(compact, |d| {
+                        // below 56rem (Electron @4xl/usage-header) period and metric become compact ghost selects
+                        let ghost = |id: &'static str, label: &str| {
+                            div()
+                                .id(id)
+                                .flex()
+                                .h_7()
+                                .items_center()
+                                .gap_1()
+                                .px(r(0.5) - px(1.))
+                                .rounded_md()
+                                .cursor_pointer()
+                                .t_sm()
+                                .medium()
+                                .text_color(t.muted_foreground)
+                                .hover(move |s| s.bg(hover).text_color(t.foreground))
+                                .child(label.to_string())
+                                .child(lucide("chevron-down").size_3p5().flex_shrink_0())
+                        };
+                        let opts = |list: &[(&str, &str)]| list.iter().map(|(v, l)| crate::select::SelectOption::new(*v, *l)).collect::<Vec<_>>();
+                        let metric_key = if limits { "limits" } else { metric.as_str() };
+                        let metric_label = METRICS.iter().find(|m| m.0 == metric_key).map_or("Limits", |m| m.1);
+                        let days_label = PERIODS.iter().find(|p| p.0 == days).map_or("30 Tage", |p| p.1);
+                        d.child(
+                            div()
+                                .ml_auto()
+                                .flex()
+                                .flex_shrink_0()
+                                .items_center()
+                                .gap_1()
+                                .when(!limits, |d| {
+                                    d.child(crate::select::select("usage-days-c", ghost("usage-days-ct", days_label), rems(8.), opts(&PERIODS), &days, |ws, v, cx| {
+                                        let n: u32 = v.parse().unwrap_or(30);
+                                        if n != ws.ui.usage_days {
+                                            ws.update_ui(|u| u.usage_days = n, cx);
+                                            ws.refresh_usage_history(cx);
+                                        }
+                                    }, cx))
+                                })
+                                .child(crate::select::select("usage-metric-c", ghost("usage-metric-ct", metric_label), rems(8.), opts(&METRICS), metric_key, |ws, v, cx| {
+                                    ws.update_ui(|u| u.usage_metric = v.to_string(), cx);
+                                    if v == "limits" {
+                                        ws.refresh_usage(cx);
+                                    }
+                                }, cx))
+                                .child(refresh(cx)),
+                        )
+                    })
+                    .when(!compact, |d| d.child(
                         div()
                             .ml_auto()
                             .flex()
@@ -124,7 +197,7 @@ impl Workspace {
                             .when(!limits, |d| {
                                 d.child(crate::select::segmented(
                                     "usage-days",
-                                    &[("1", "24 Std."), ("7", "7 Tage"), ("30", "30 Tage"), ("90", "90 Tage")],
+                                    &PERIODS,
                                     &days,
                                     |ws, v, _, cx| {
                                         let n: u32 = v.parse().unwrap_or(30);
@@ -138,7 +211,7 @@ impl Workspace {
                             })
                             .child(crate::select::segmented(
                                 "usage-metric",
-                                &[("cost", "Kosten"), ("tokens", "Tokens"), ("limits", "Limits")],
+                                &METRICS,
                                 if limits { "limits" } else { metric.as_str() },
                                 |ws, v, _, cx| {
                                     ws.update_ui(|u| u.usage_metric = v.to_string(), cx);
@@ -148,18 +221,8 @@ impl Workspace {
                                 },
                                 cx,
                             ))
-                            .child(
-                                button("usage-refresh", BtnVariant::GhostMuted, BtnSize::IconSm, cx)
-                                    .child(if busy { dot_loader("usage-busy", 3., &t).into_any_element() } else { lucide("refresh-cw").size_4().into_any_element() })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if limits {
-                                            this.refresh_usage(cx)
-                                        } else {
-                                            this.refresh_usage_history(cx)
-                                        }
-                                    })),
-                            ),
-                    ),
+                            .child(refresh(cx)),
+                    )),
             )
             .child(div().id("usage-scroll").flex_1().min_h_0().overflow_y_scroll().child(body))
     }

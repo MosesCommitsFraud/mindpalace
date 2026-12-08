@@ -290,7 +290,7 @@ impl Workspace {
                 .pt(relative(0.14))
                 .bg(hsla(0., 0., 0., if t.dark { 0.45 } else { 0.18 }))
                 .on_mouse_down(MouseButton::Left, cx.listener(|ws, _, w, cx| ws.close_palette(w, cx)))
-                .child(pop_in(card, "palette-pop"))
+                .child(pop_in(card, "palette-pop", 36., 0.9))
                 .into_any_element(),
         )
     }

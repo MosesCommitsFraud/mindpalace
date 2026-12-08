@@ -478,9 +478,28 @@ pub fn slide_in(slot: Div, id: impl Into<ElementId>, max: Pixels) -> impl IntoEl
     })
 }
 
-/// Fades and scales a dialog in (AppModal: opacity + scale .985 → 1, 150ms).
-pub fn pop_in<E: IntoElement + Styled + 'static>(el: E, id: impl Into<ElementId>) -> impl IntoElement {
-    el.with_animation(id, Animation::new(std::time::Duration::from_millis(150)).with_easing(ease_out_quint()), |el, delta| el.opacity(delta))
+/// Fades and scales a dialog in like the settings (AppModal: opacity + scale .985 → 1, 150ms ease-out). GPUI has
+/// no transform on divs, so the card grows from 98.5% of its width (`width`, at most `max_frac` of the parent) and
+/// settles the last 2px into place.
+pub fn pop_in<E: IntoElement + Styled + 'static>(el: E, id: impl Into<ElementId>, width: f32, max_frac: f32) -> impl IntoElement {
+    el.with_animation(id, Animation::new(std::time::Duration::from_millis(150)).with_easing(ease_out_quint()), move |el, d| {
+        let k = 0.985 + 0.015 * d;
+        el.opacity(d).w(rems(width * k)).max_w(relative(max_frac * k)).mt(px(4. * (1. - d)))
+    })
+}
+
+/// Text that may wrap after any character (CSS `overflow-wrap: anywhere` / `break-all`, for paths): a zero-width
+/// space between the characters gives the line breaker an opportunity everywhere, so lines fill up instead of
+/// breaking only at `:` or `\`.
+pub fn break_anywhere(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 4);
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 {
+            out.push('\u{200B}');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// The brand mark (Logo.tsx): three stacked cards, each cut out behind the one in front. currentColor = fill.
@@ -550,6 +569,13 @@ mod tests {
         assert!(!just_toggled("test:b"));
         std::thread::sleep(TOGGLE_FRESH + std::time::Duration::from_millis(20));
         assert!(!just_toggled("test:a"));
+    }
+
+    #[::core::prelude::v1::test]
+    fn break_anywhere_separates_every_character() {
+        assert_eq!(break_anywhere(""), "");
+        assert_eq!(break_anywhere("C:\\a"), "C\u{200B}:\u{200B}\\\u{200B}a");
+        assert_eq!(break_anywhere("ä").chars().count(), 1);
     }
 
     #[::core::prelude::v1::test]
