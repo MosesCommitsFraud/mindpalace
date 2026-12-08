@@ -151,9 +151,10 @@ pub struct Frame<'a> {
 }
 
 /// The recording plate (Hex's stock HUD): `dots` are the simulation's (brightness, freshness) pairs, `k` device
-/// pixels per field point, the plate's middle at device (`cx`, `cy`).
+/// pixels per field point, the plate's middle at device (`cx`, `cy`). `dots_only` (Hex's override of the same
+/// name) leaves out shadow, plate, rim and glow: just the dots, for fields that sit on the page.
 #[allow(clippy::too_many_arguments)]
-pub fn plate(f: Frame, dots: &[[f32; 2]], columns: usize, rows: usize, pitch: f32, pose: &Pose, look: &Look, k: f32, cx: f32, cy: f32) {
+pub fn plate(f: Frame, dots: &[[f32; 2]], columns: usize, rows: usize, pitch: f32, pose: &Pose, look: &Look, k: f32, cx: f32, cy: f32, dots_only: bool) {
     let scale = pose.scale.max(0.001);
     let pixel = 1.0 / (k * scale);
     let softness = pose.softness.max(0.0);
@@ -173,7 +174,12 @@ pub fn plate(f: Frame, dots: &[[f32; 2]], columns: usize, rows: usize, pitch: f3
             let ccx = (i as f32 - cox) * pitch + pose.shift;
             let ccy = (j as f32 - coy) * pitch;
             let mask = sstep(1.4, 4.6, -rounded_box(ccx, ccy, hx, hy, radius));
-            let floor_alpha = unlit * (1.0 - 0.7 * sstep(0.35, 0.95, ccy.abs() / hy)) * presence * pose.grid;
+            // Hex's dots_only: a quiet centreline, not a plate-shaped bed of inactive dots
+            let floor_alpha = if dots_only {
+                if j == rows / 2 { 0.26 } else { 0.0 }
+            } else {
+                unlit * (1.0 - 0.7 * sstep(0.35, 0.95, ccy.abs() / hy)) * presence * pose.grid
+            };
             let [power, fresh] = dots[n];
             Dot::new(look, pitch, power, fresh, floor_alpha, mask, aa)
         })
@@ -186,16 +192,16 @@ pub fn plate(f: Frame, dots: &[[f32; 2]], columns: usize, rows: usize, pitch: f3
             let mut r = [0.0f32; 4];
             let shadow_distance = rounded_box(px, py - 3.0, hx, hy, radius);
             // tanh(4) ≈ 0.9993: beyond that the shadow is gone
-            if shadow_distance < 26.0 {
+            if !dots_only && shadow_distance < 26.0 {
                 composite(&mut r, [look.shadow[0], look.shadow[1], look.shadow[2]], look.shadow[3] * (0.5 - 0.5 * (shadow_distance / 6.5).tanh()));
             }
             let shape = coverage(distance, aa);
-            if shape > 0.0 || distance < 2.0 {
+            if !dots_only && (shape > 0.0 || distance < 2.0) {
                 composite(&mut r, [look.plate[0], look.plate[1], look.plate[2]], look.plate[3] * shape);
                 composite(&mut r, [look.rim[0], look.rim[1], look.rim[2]], look.rim[3] * coverage(distance.abs() - 0.3, aa));
             }
             if shape > 0.0 {
-                if glow > 0.01 {
+                if !dots_only && glow > 0.01 {
                     let t = ((px * px + py * py).sqrt() / glow_reach).clamp(0.0, 1.0);
                     composite(&mut r, mix(middle, look.base, t), glow_strength * (1.0 - t) * shape);
                 }
@@ -223,16 +229,16 @@ pub fn plate(f: Frame, dots: &[[f32; 2]], columns: usize, rows: usize, pitch: f3
 }
 
 /// A progress strip: `rows` rows of dots every `pitch` device pixels (whole pixels, centres on pixel centres, so
-/// every dot is the same set of pixels), `column` gives each column's (power, freshness), `bloom` a soft glow
+/// every dot is the same set of pixels), `dots` each dot's (power, freshness) row by row, `bloom` a soft glow
 /// around the strip for each device column x. No plate: the strip sits on the card.
 #[allow(clippy::too_many_arguments)]
-pub fn strip(f: Frame, columns: usize, rows: usize, pitch: usize, x0: f32, y0: f32, column: &[[f32; 2]], bloom: &[f32], floor: f32, look: &Look) {
+pub fn strip(f: Frame, columns: usize, rows: usize, pitch: usize, x0: f32, y0: f32, dots: &[[f32; 2]], bloom: &[f32], floor: f32, look: &Look) {
     let p = pitch as f32;
     let aa = 0.75;
     let half_rows = (rows as f32 - 1.0) * 0.5 * p;
     let mid_y = y0 + half_rows;
     let bloom_h = (rows as f32 * p * 0.75).max(2.0);
-    let prepared: Vec<Dot> = column.iter().map(|&[power, fresh]| Dot::new(look, p, power, fresh, floor, 1.0, aa)).collect();
+    let prepared: Vec<Dot> = dots.iter().map(|&[power, fresh]| Dot::new(look, p, power, fresh, floor, 1.0, aa)).collect();
     for y in 0..f.h {
         let fy = y as f32 + 0.5;
         let j0 = ((fy - y0) / p).round() as i32;
@@ -256,7 +262,7 @@ pub fn strip(f: Frame, columns: usize, rows: usize, pitch: usize, x0: f32, y0: f
                     if i < 0 || i >= columns as i32 {
                         continue;
                     }
-                    prepared[i as usize].shade(&mut r, fx - (x0 + i as f32 * p), fy - (y0 + j as f32 * p), 1.0, aa);
+                    prepared[j as usize * columns + i as usize].shade(&mut r, fx - (x0 + i as f32 * p), fy - (y0 + j as f32 * p), 1.0, aa);
                 }
             }
             let o = (y * f.w + x) * 4;

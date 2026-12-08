@@ -125,7 +125,6 @@ impl Workspace {
     fn usage_pool(&self, u: &ProviderUsage, now: i64, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
         let id = if u.id == "claude" { "claude" } else { "codex" };
-        let color: Hsla = ul::usage_provider_color(id).and_then(crate::theme::css).map(Into::into).unwrap_or(t.foreground);
         div()
             .flex()
             .flex_col()
@@ -140,12 +139,12 @@ impl Workspace {
                     .child(div().flex().size_5().items_center().justify_center().child(provider_icon_for(id, &self.settings).size_4()))
                     .child(ul::usage_provider_label(id)),
             )
-            .children(u.windows.iter().map(|w| window_card(w, color, now, &t)))
+            .children(u.windows.iter().map(|w| window_card(w, id, now, &t)))
     }
 }
 
 /// PoolWindowCard: label, big remaining figure with "übrig" and the pace icon, a bar with the pace tick.
-fn window_card(w: &UsageWindow, color: Hsla, now: i64, t: &crate::theme::Tokens) -> impl IntoElement {
+fn window_card(w: &UsageWindow, key: &str, now: i64, t: &crate::theme::Tokens) -> impl IntoElement {
     let remaining = ul::remaining_percent(w) as f32;
     let pace = ul::pace_remaining_percent(w, now);
     let pace_icon = ul::pace_of(w, now).map(|p| match p {
@@ -188,31 +187,11 @@ fn window_card(w: &UsageWindow, color: Hsla, now: i64, t: &crate::theme::Tokens)
                         ),
                 ),
         )
-        .child(
-            div().relative().flex_1().min_w_0().h_5().rounded_md().bg(t.muted).overflow_hidden().child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left_0()
-                    .w(relative(remaining / 100.))
-                    .rounded_md()
-                    .bg(a(color, 0.35)),
-            )
-            .when_some(pace, |d, p| {
-                d.child(div().absolute().top(px(2.)).bottom(px(2.)).left(relative(p as f32 / 100.)).w_0p5().ml(px(-1.)).rounded_full().bg(t.foreground))
-            })
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(rems(0.625))
-                    .semibold()
-                    .text_color(a(t.foreground, 0.8))
-                    .child("1"),
-            ),
-        )
+        // what is left as a static dot meter; the pace mark is a fully lit column
+        .child(div().flex_1().min_w_0().child(crate::dotscope::meter(
+            format!("usage-{key}-{}", w.label),
+            remaining / 100.,
+            pace.map(|p| p as f32 / 100.),
+            t,
+        )))
 }

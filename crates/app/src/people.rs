@@ -203,6 +203,7 @@ impl Workspace {
                 .gap_1()
                 .px_6()
                 .py_12()
+                .child(crate::dotscope::glyph(crate::dotscope::EmptyGlyph::Trash, &t))
                 .child(div().t_sm().medium().child("Der Papierkorb ist leer"))
                 .child(div().t_xs().text_color(t.muted_foreground).child(format!("Gelöschtes bleibt hier {TRASH_DAYS} Tage.")))
                 .into_any_element();

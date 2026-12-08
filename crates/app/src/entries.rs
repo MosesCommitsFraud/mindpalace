@@ -326,6 +326,7 @@ impl Workspace {
                         .gap_1()
                         .px_6()
                         .py_12()
+                        .child(crate::dotscope::glyph(if searching { crate::dotscope::EmptyGlyph::Search } else if matches!(self.selection, Selection::Archive(_)) { crate::dotscope::EmptyGlyph::Archive } else { crate::dotscope::EmptyGlyph::Note }, &t))
                         .child(div().t_sm().medium().child(title))
                         .child(div().t_xs().text_color(t.muted_foreground).child(hint)),
                 )
