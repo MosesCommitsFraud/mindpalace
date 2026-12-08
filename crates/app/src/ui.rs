@@ -33,9 +33,9 @@ pub trait Tw: Styled + Sized {
     fn semibold(self) -> Self {
         self.font_weight(FontWeight::SEMIBOLD)
     }
-    /// `rounded-(--control-radius)` = .5rem
+    /// Control radius (Hex/OpenCode `radius.md`): buttons, inputs, selects, menu rows.
     fn rounded_control(self) -> Self {
-        self.rounded(rems(0.5))
+        self.rounded(px(6.))
     }
     /// `shadow-xs/5`
     fn shadow_xs5(self) -> Self {
@@ -175,16 +175,15 @@ pub fn priority_mark_grey(size: f32, t: &Tokens) -> Div {
         .child(rect(6.1, 9.4, 1.8, 1.8, 0.9, t.background))
 }
 
-/// DevBench checkbox (db/checkbox.tsx). `size` in rem: 1 (md), .875 (sm), .75 (xs).
+/// Checkbox: a quiet hairline square that fills with the foreground when checked (Linear). `size` in rem.
 pub fn checkbox(checked: bool, urgent: bool, size: f32, cx: &App) -> Div {
     let t = cx.tokens();
-    let b = div().flex().flex_shrink_0().items_center().justify_center().size(rems(size)).rounded(rems(0.25)).border_1();
+    let b = div().flex().flex_shrink_0().items_center().justify_center().size(rems(size)).rounded(px(4.)).border_1();
     if checked {
-        b.border_color(t.primary).bg(t.primary).child(lucide("check").size(rems(size * 0.75)).text_color(t.primary_foreground))
+        b.border_color(t.primary).bg(t.primary).child(lucide("check").size(rems(size * 0.72)).text_color(t.primary_foreground))
     } else {
-        b.border_color(if urgent { a(t.destructive, 0.7) } else { t.input })
-            .bg(if t.dark { a(t.input, 0.32) } else { t.background })
-            .shadow_xs5()
+        b.border_color(if urgent { a(t.destructive, 0.75) } else { a(t.foreground, if t.dark { 0.28 } else { 0.24 }) })
+            .bg(if t.dark { a(t.foreground, 0.03) } else { t.card })
     }
 }
 
@@ -247,22 +246,52 @@ pub fn button(id: impl Into<ElementId>, variant: BtnVariant, size: BtnSize, cx: 
         BtnVariant::GhostMuted => b.border_color(transparent_black()).text_color(t.muted_foreground).hover(move |s| s.bg(hover_bg).text_color(hover_fg)),
         BtnVariant::Ghost => b.border_color(transparent_black()).text_color(t.foreground).hover(move |s| s.bg(hover_bg)),
         BtnVariant::Outline => {
-            let hover = if t.dark { a(t.input, 0.64) } else { a(t.accent, 0.5) };
-            b.border_color(t.input)
-                .bg(if t.dark { a(t.input, 0.32) } else { t.popover })
-                .text_color(t.foreground)
-                .shadow_xs5()
-                .hover(move |s| s.bg(hover))
+            // hairline border on the raised surface, no shadow (Linear / OpenCode)
+            let hover = if t.dark { a(t.foreground, 0.07) } else { t.accent };
+            b.border_color(t.border).bg(if t.dark { a(t.foreground, 0.035) } else { t.card }).text_color(t.foreground).hover(move |s| s.bg(hover))
         }
         BtnVariant::Secondary => {
-            let hover = a(t.secondary, 0.9);
+            let hover = if t.dark { a(t.foreground, 0.1) } else { hsla(0., 0., 0.9, 1.) };
             b.border_color(transparent_black()).bg(t.secondary).text_color(t.secondary_foreground).hover(move |s| s.bg(hover))
         }
         BtnVariant::Primary => {
-            let hover = a(t.primary, 0.9);
-            b.border_color(t.primary).bg(t.primary).text_color(t.primary_foreground).hover(move |s| s.bg(hover))
+            let hover = a(t.primary, 0.86);
+            b.border_color(transparent_black()).bg(t.primary).text_color(t.primary_foreground).hover(move |s| s.bg(hover))
         }
     }
+}
+
+/// A keyboard hint chip ("Esc", "Strg K"), Linear-style.
+pub fn kbd(text: &str, t: &Tokens) -> Div {
+    div()
+        .flex()
+        .flex_shrink_0()
+        .h(px(18.))
+        .min_w(px(18.))
+        .items_center()
+        .justify_center()
+        .px(px(5.))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(t.border)
+        .bg(if t.dark { a(t.foreground, 0.04) } else { t.card })
+        .t_px(11., 14.)
+        .medium()
+        .text_color(t.muted_foreground)
+        .child(text.to_string())
+}
+
+/// A raised card (settings sections, lists): hairline border, 10px radius, no heavy shadow.
+pub fn surface_card(t: &Tokens) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .rounded(px(10.))
+        .border_1()
+        .border_color(t.border)
+        .bg(t.card)
+        .shadow(vec![BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.0 } else { 0.03 }), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false }])
 }
 
 /// Icon size for a button size (the `[&_svg]:size-*` rules).

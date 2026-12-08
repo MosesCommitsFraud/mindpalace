@@ -1,6 +1,6 @@
-//! SimpleSelect / DevBench select popup: trigger plus a list popup (db/select.tsx look: dropdown surface,
-//! rounded-lg, p-1, rows h-7 px-2 text-sm rounded-sm, selected row foreground/8, hovered row accent).
-//! Positioning and click-outside come from gpui-kit's Popover.
+//! Selects, menus and the segmented control in the Hex / Linear look: a raised popover (10px radius, hairline,
+//! soft shadow, pop-in), compact rows with a check mark on the chosen one. Positioning and click-outside come from
+//! gpui-kit's Popover.
 
 use crate::theme::ActiveTokens as _;
 use crate::ui::*;
@@ -56,25 +56,117 @@ impl RenderOnce for Trigger {
     }
 }
 
-/// The dropdown surface (dropdown-glass + shadow) used by selects and menus.
+/// The popover surface used by selects, menus, pickers and the date picker.
 pub fn dropdown_surface(t: &crate::theme::Tokens) -> Div {
     div()
         .flex()
         .flex_col()
         .min_w(rems(10.))
         .p_1()
-        .rounded_lg()
+        .rounded(px(10.))
         .border_1()
-        .border_color(if t.dark { a(gpui_kit::white(), 0.1) } else { a(t.border, 0.8) })
+        .border_color(if t.dark { a(gpui_kit::white(), 0.09) } else { t.border })
         .bg(t.popover)
         .text_color(t.foreground)
-        .shadow(vec![BoxShadow {
-            color: hsla(0., 0., 0., if t.dark { 0.8 } else { 0.55 }),
-            offset: point(px(0.), px(16.)),
-            blur_radius: px(40.),
-            spread_radius: px(-18.),
-            inset: false,
-        }])
+        .shadow(vec![
+            BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.5 } else { 0.1 }), offset: point(px(0.), px(12.)), blur_radius: px(32.), spread_radius: px(-8.), inset: false },
+            BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.3 } else { 0.04 }), offset: point(px(0.), px(2.)), blur_radius: px(4.), spread_radius: px(0.), inset: false },
+        ])
+}
+
+/// A popover body that fades in (subtle, 120ms).
+fn popped(el: Div, id: &'static str) -> impl IntoElement {
+    el.with_animation(
+        id,
+        Animation::new(std::time::Duration::from_millis(120)).with_easing(ease_out_quint()),
+        |el, d| el.opacity(d).mt(px(-3. * (1. - d))),
+    )
+}
+
+/// Segmented control (Linear / Hex): a muted track, the chosen option raised.
+pub fn segmented(
+    id: &'static str,
+    options: &[(&'static str, &'static str)],
+    current: &str,
+    on_pick: impl Fn(&mut Workspace, &str, &mut Context<Workspace>) + 'static,
+    cx: &mut Context<Workspace>,
+) -> Div {
+    let t = cx.tokens().clone();
+    let on_pick = Rc::new(on_pick);
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(2.))
+        .p(px(2.))
+        .rounded(px(8.))
+        .bg(if t.dark { a(t.foreground, 0.06) } else { hsla(0., 0., 0.93, 1.) })
+        .children(options.iter().enumerate().map(|(i, (value, label))| {
+            let on = *value == current;
+            let f = on_pick.clone();
+            let v = value.to_string();
+            let hover = t.foreground;
+            div()
+                .id((id, i))
+                .flex()
+                .h(px(26.))
+                .items_center()
+                .px_2p5()
+                .rounded(px(6.))
+                .cursor_pointer()
+                .t_sm()
+                .medium()
+                .map(|d| {
+                    if on {
+                        d.bg(if t.dark { a(t.foreground, 0.12) } else { t.card })
+                            .text_color(t.foreground)
+                            .shadow(vec![BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.0 } else { 0.08 }), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false }])
+                    } else {
+                        d.text_color(t.muted_foreground).hover(move |s| s.text_color(hover))
+                    }
+                })
+                .child(label.to_string())
+                .on_click(cx.listener(move |ws, _, _, cx| {
+                    f(ws, &v, cx);
+                    cx.notify();
+                }))
+        }))
+}
+
+/// Select trigger (Linear): compact field with the value and an up/down chevron; hairline, no shadow.
+pub fn trigger_field(id: impl Into<ElementId>, icon: Option<gpui_kit::component::Icon>, label: String, width: Rems, cx: &App) -> Stateful<Div> {
+    let t = cx.tokens();
+    let hover = if t.dark { a(t.foreground, 0.07) } else { t.accent };
+    div()
+        .id(id)
+        .flex()
+        .h(px(30.))
+        .w(width)
+        .min_w(rems(8.))
+        .flex_shrink_0()
+        .cursor_pointer()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .pl(px(10.))
+        .pr(px(7.))
+        .rounded_control()
+        .border_1()
+        .border_color(t.border)
+        .bg(if t.dark { a(t.foreground, 0.035) } else { t.card })
+        .t_sm()
+        .text_color(t.foreground)
+        .hover(move |s| s.bg(hover))
+        .child(
+            div()
+                .flex()
+                .min_w_0()
+                .items_center()
+                .gap_2()
+                .when_some(icon, |d, i| d.child(i.size(px(14.)).flex_shrink_0()))
+                .child(div().min_w_0().truncate().child(label)),
+        )
+        .child(lucide("chevrons-up-down").size_3p5().flex_shrink_0().text_color(t.muted_foreground))
 }
 
 /// A select: `trigger` opens a list of `options`; `on_pick` gets the chosen value.
@@ -96,9 +188,7 @@ pub fn select(
     Popover::new(id).trigger(Trigger::new(trigger)).p_0().border_0().bg(transparent_black()).shadow(vec![]).content(move |_state, _window, cx| {
         let t = tokens.clone();
         let hover = t.accent;
-        let sel_bg = a(t.foreground, 0.08);
-        // SelectPopup matches the trigger width; items min-h-8, 16px text and icons (base-ui select item)
-        dropdown_surface(&t).w(width).children(options.iter().enumerate().map(|(i, o)| {
+        popped(dropdown_surface(&t).w(width).children(options.iter().enumerate().map(|(i, o)| {
             let ws = ws.clone();
             let on_pick = on_pick.clone();
             let value = o.value.clone();
@@ -106,18 +196,19 @@ pub fn select(
             div()
                 .id(("opt", i))
                 .flex()
-                .min_h_8()
+                .min_h(px(30.))
                 .cursor_pointer()
                 .items_center()
                 .gap_2()
-                .rounded_sm()
+                .rounded_control()
                 .px_2()
                 .py_1()
-                .t_px(16., 22.)
-                .when(selected, |d| d.bg(sel_bg))
+                .t_sm()
+                .when(selected, |d| d.medium())
                 .hover(move |s| s.bg(hover))
-                .when_some(o.icon.clone(), |d, f| d.child(f().size_4().flex_shrink_0()))
-                .child(div().min_w_0().flex_1().child(o.label.clone()))
+                .when_some(o.icon.clone(), |d, f| d.child(f().size_4().flex_shrink_0().text_color(t.muted_foreground)))
+                .child(div().min_w_0().flex_1().truncate().child(o.label.clone()))
+                .when(selected, |d| d.child(lucide("check").size_3p5().flex_shrink_0()))
                 .on_click(cx.listener(move |state, _, window, cx| {
                     state.dismiss(window, cx);
                     let value = value.clone();
@@ -128,7 +219,7 @@ pub fn select(
                     })
                     .ok();
                 }))
-        }))
+        })), "select-pop")
     })
 }
 
@@ -201,9 +292,13 @@ pub fn menu_keyed(id: impl Into<ElementId>, key: Option<String>, trigger: impl I
         .trigger(Trigger::new(trigger)).p_0().border_0().bg(transparent_black()).shadow(vec![]).content(move |_state, _window, cx| {
         let t = tokens.clone();
         let hover = t.accent;
-        dropdown_surface(&t).id("menu-scroll").min_w(min_w).max_h(rems(28.)).overflow_y_scroll().children(entries.iter().enumerate().map(|(i, e)| match e {
-            MenuEntry::Separator => div().mx_2().my_1().h_px().bg(t.border).into_any_element(),
-            MenuEntry::Label(l) => div().px_2().py_1p5().t_xs().medium().text_color(t.muted_foreground).child(l.clone()).into_any_element(),
+        dropdown_surface(&t).id("menu-scroll").min_w(min_w).max_h(rems(28.)).overflow_y_scroll().with_animation(
+            "menu-pop",
+            Animation::new(std::time::Duration::from_millis(120)).with_easing(ease_out_quint()),
+            |el, d| el.opacity(d),
+        ).children(entries.iter().enumerate().map(|(i, e)| match e {
+            MenuEntry::Separator => div().mx_1().my_1().h_px().bg(t.border).into_any_element(),
+            MenuEntry::Label(l) => div().px_2().pt_2().pb_1().t_xs().medium().text_color(t.muted_foreground).child(l.clone()).into_any_element(),
             MenuEntry::Item { icon, label, detail, destructive, checked, action } => {
                 let fg = if *destructive { t.destructive_foreground } else { t.foreground };
                 let icon_fg = if *destructive { t.destructive_foreground } else { a(t.muted_foreground, 0.8) };
@@ -212,11 +307,11 @@ pub fn menu_keyed(id: impl Into<ElementId>, key: Option<String>, trigger: impl I
                 div()
                     .id(("menu-item", i))
                     .flex()
-                    .min_h_7()
+                    .min_h(px(30.))
                     .cursor_pointer()
                     .items_center()
                     .gap_2()
-                    .rounded_sm()
+                    .rounded_control()
                     .px_2()
                     .py_1()
                     .t_sm()
@@ -225,7 +320,7 @@ pub fn menu_keyed(id: impl Into<ElementId>, key: Option<String>, trigger: impl I
                     .when_some(*icon, |d, i| d.child(lucide(i).size_4().flex_shrink_0().text_color(icon_fg)))
                     .child(div().min_w_0().flex_1().child(label.clone()))
                     .when_some(detail.clone(), |d, x| d.child(div().ml_auto().pl_3().t_xs().text_color(t.muted_foreground).child(x)))
-                    .when(*checked, |d| d.child(lucide("check").size_4().ml_auto().flex_shrink_0()))
+                    .when(*checked, |d| d.child(lucide("check").size_3p5().ml_auto().flex_shrink_0()))
                     .on_click(cx.listener(move |state, _, window, cx| {
                         state.dismiss(window, cx);
                         if let Some(action) = action.clone() {

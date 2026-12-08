@@ -140,10 +140,11 @@ impl Tokens {
     pub fn light() -> Self {
         let fg = hex(0x18181b);
         let muted_fg = hex(0x71717a);
-        let bg = hex(0xfcfcfc);
-        let sidebar = hex(0xf7f7f8);
-        let border = hex(0xe8e8ea);
-        let accent = hex(0xf0f0f1);
+        // a light grey canvas so white cards read as raised (Hex / OpenCode)
+        let bg = hex(0xfafafa);
+        let sidebar = hex(0xf4f4f5);
+        let border = hex(0xe6e6e8);
+        let accent = hex(0xf1f1f2);
         Self {
             dark: false,
             background: bg.into(),
@@ -158,7 +159,7 @@ impl Tokens {
             muted_foreground: muted_fg.into(),
             accent: accent.into(),
             border: border.into(),
-            input: hex(0xdcdcdf).into(),
+            input: hex(0xdedee1).into(),
             ring: hex(0xa1a1aa).into(),
             destructive: oklch(63.7, 0.237, 25.331).into(),
             destructive_foreground: oklch(50.5, 0.213, 27.518).into(),
@@ -171,8 +172,8 @@ impl Tokens {
             sidebar_foreground: fg.into(),
             sidebar_muted_foreground: muted_fg.into(),
             sidebar_control_surface: accent.into(),
-            sidebar_row_hover: hex(0xefeff0).into(),
-            sidebar_row_active: hex(0xe9e9eb).into(),
+            sidebar_row_hover: hex(0xebebed).into(),
+            sidebar_row_active: hex(0xe4e4e7).into(),
             sidebar_border: border.into(),
             sidebar_icon: mix_srgb(muted_fg, 0.85, sidebar).into(),
             toolbar_border: border.into(),
@@ -187,9 +188,9 @@ impl Tokens {
     pub fn dark() -> Self {
         let fg = hex(0xf4f4f5);
         let muted_fg = hex(0x8b8b93);
-        let bg = hex(0x0c0c0d);
-        let sidebar = hex(0x0f0f10);
-        let surface = hex(0x141416);
+        let bg = hex(0x0b0b0c);
+        let sidebar = hex(0x0e0e0f);
+        let surface = hex(0x141415);
         let w = |p: f32| mix_oklab(WHITE, p, TRANSPARENT);
         Self {
             dark: true,

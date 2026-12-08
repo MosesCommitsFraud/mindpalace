@@ -37,21 +37,20 @@ fn version_label(v: Option<&str>) -> Option<String> {
     v.map(|v| if v.starts_with(|c: char| c.is_ascii_digit()) { format!("v{v}") } else { v.to_string() })
 }
 
-/// db/input.tsx look for a text field (value or placeholder).
+/// A text field look (value or placeholder): compact, hairline, Linear-style.
 fn input_box(id: impl Into<ElementId>, value: &str, placeholder: &str, cx: &App) -> Stateful<Div> {
     let t = cx.tokens();
     div()
         .id(id)
         .flex()
-        .h_8()
+        .h(px(30.))
         .w(rems(14.))
         .items_center()
-        .px(r(0.75) - px(1.))
-        .rounded_lg()
+        .px(px(10.))
+        .rounded_control()
         .border_1()
-        .border_color(t.input)
-        .bg(if t.dark { a(t.input, 0.32) } else { t.background })
-        .shadow_xs5()
+        .border_color(t.border)
+        .bg(if t.dark { a(t.foreground, 0.035) } else { t.card })
         .t_sm()
         .map(|d| if value.is_empty() { d.text_color(t.placeholder).child(placeholder.to_string()) } else { d.text_color(t.foreground).child(value.to_string()) })
 }
@@ -70,7 +69,7 @@ impl Workspace {
             }
             _ => "Claude Code".into(),
         };
-        let selected_bg = over(a(t.foreground, if t.dark { 0.06 } else { 0.045 }), over(a(t.card, 0.4), t.background));
+        let selected_bg = over(a(t.foreground, if t.dark { 0.05 } else { 0.035 }), t.card);
         let rows: Vec<AnyElement> = ["claude", "codex", "local"]
             .into_iter()
             .map(|id| {
@@ -79,9 +78,10 @@ impl Workspace {
                 let (headline, bad) = summary(st, enabled);
                 let is_sel = selected == id;
                 let target = id.to_string();
-                let hover = over(a(t.foreground, 0.025), over(a(t.card, 0.4), t.background));
+                let hover = over(a(t.foreground, 0.025), t.card);
                 div()
                     .id(SharedString::from(format!("prov-{id}")))
+                    .relative()
                     .flex()
                     .items_center()
                     .gap_3()
@@ -89,6 +89,8 @@ impl Workspace {
                     .py_3()
                     .cursor_pointer()
                     .map(|d| if is_sel { d.bg(selected_bg) } else { d.hover(move |s| s.bg(hover)) })
+                    // Linear: the chosen row gets a thin bar at its leading edge
+                    .when(is_sel, |d| d.child(div().absolute().left_0().top_2().bottom_2().w(px(2.)).rounded_r(px(2.)).bg(t.foreground)))
                     .child(div().flex().size_5().items_center().justify_center().child(provider_icon_for(id, s).size(px(18.))))
                     .child(
                         div()
@@ -115,7 +117,7 @@ impl Workspace {
                                     .gap_2()
                                     .t_xs()
                                     .text_color(t.muted_foreground)
-                                    .when(bad, |d| d.child(div().size_1p5().rounded_full().bg(t.destructive)))
+                                    .child(lucide(if bad { "circle-alert" } else { "circle-check" }).size_3p5().text_color(if bad { t.destructive_foreground } else { a(t.muted_foreground, 0.8) }))
                                     .child(headline),
                             ),
                     )
@@ -128,41 +130,39 @@ impl Workspace {
             })
             .collect();
 
-        let mut card = div()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .rounded_xl()
-            .border_1()
-            .border_color(a(t.border, 0.6))
-            .bg(over(a(t.card, 0.4), t.background))
-            .shadow_xs5();
+        let mut card = surface_card(&t);
         for (i, r) in rows.into_iter().enumerate() {
-            card = card.child(div().when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.5))).child(r));
+            card = card.child(div().when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.8))).child(r));
         }
-        card = card.child(div().border_t_1().border_color(a(t.border, 0.5)).child(self.provider_details(&selected, cx)));
+        let details = surface_card(&t).child(self.provider_details(&selected, cx)).with_animation(
+            SharedString::from(format!("prov-fade-{selected}")),
+            Animation::new(std::time::Duration::from_millis(160)).with_easing(ease_out_quint()),
+            |el, d| el.opacity(d),
+        );
 
         vec![
             div()
                 .flex()
                 .flex_col()
-                .gap_2p5()
+                .gap_2()
                 .child(
                     div()
                         .flex()
-                        .min_h_7()
-                        .items_center()
+                        .min_h_6()
+                        .items_end()
                         .justify_between()
-                        .px_4()
-                        .child(div().t_base().semibold().child("Provider"))
+                        .px_1()
+                        .child(div().t_sm().medium().text_color(t.muted_foreground).child("Anbieter"))
                         .child(
                             button("prov-refresh", BtnVariant::GhostMuted, BtnSize::Xs, cx)
-                                .child(lucide("refresh-cw").size_3p5())
+                                .map(|b| if self.provider_checking { b.child(crate::dotscope::working("prov-check", &t)) } else { b.child(lucide("refresh-cw").size_3p5()) })
                                 .child(checked)
                                 .on_click(cx.listener(|this, _, _, cx| this.refresh_provider_status(cx))),
                         ),
                 )
                 .child(card)
+                .child(div().h_4())
+                .child(details)
                 .into_any_element(),
         ]
     }
@@ -171,7 +171,7 @@ impl Workspace {
         let t = cx.tokens().clone();
         let s = &self.settings;
         let st = self.provider_status.iter().find(|p| p.id == id).cloned();
-        let heading = |text: &str| div().px_4().pt_6().pb_1().t_lg().semibold().child(text.to_string());
+        let heading = |text: &str| div().mx_4().mt_4().pt_4().pb_1().border_t_1().border_color(a(t.border, 0.8)).t_xs().medium().text_color(t.muted_foreground).child(text.to_string());
         let label = if id == "local" {
             let n = s.local_display_name();
             if n.is_empty() { "Lokales Modell".to_string() } else { n }
@@ -186,10 +186,10 @@ impl Workspace {
                 .items_center()
                 .gap_3()
                 .px_4()
-                .pt_5()
-                .pb_2()
-                .child(provider_icon_for(id, s).size(px(20.)))
-                .child(div().flex_1().t_lg().semibold().child(label.clone()))
+                .pt_4()
+                .pb_1()
+                .child(provider_icon_for(id, s).size(px(18.)))
+                .child(div().flex_1().t_base().semibold().child(label.clone()))
                 .when_some(st.as_ref().and_then(|p| p.version.clone()), |d, v| d.child(div().font_family("Cascadia Mono").t_xs().text_color(t.muted_foreground).child(v))),
         );
         let (headline, _) = summary(st.as_ref(), s.provider(id).enabled);
@@ -304,7 +304,7 @@ impl Workspace {
                                 .gap_3()
                                 .px_1()
                                 .pb_2()
-                                .child(lucide("check").size_4().text_color(t.primary))
+                                .child(lucide("check").size_4().text_color(t.foreground))
                                 .child(div().flex_1().t_sm().child(c.id.clone()))
                                 .child(div().t_xs().text_color(t.muted_foreground).child("Schnell · Standard"))
                                 .child(div().opacity(0.64).child(switch(SharedString::from(format!("m-{}", c.id)), true, cx)))
