@@ -67,7 +67,8 @@ pub fn section(title: &str, rows: Vec<AnyElement>, t: &crate::theme::Tokens) -> 
 pub fn section_with(title: &str, description: Option<&str>, action: Option<AnyElement>, rows: Vec<AnyElement>, t: &crate::theme::Tokens) -> Div {
     let mut card = surface_card(t);
     for (i, r) in rows.into_iter().enumerate() {
-        card = card.child(div().when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.8))).child(r));
+        // dividers start and end on the text column (not edge to edge): the plate reads as one surface
+        card = card.child(div().when(i > 0, |d| d.child(div().mx_4().h_px().bg(a(t.border, 0.7)))).child(r));
     }
     // the target of a settings search lights up and fades back to a hairline
     let card = match crate::settings_search::note_section(title) {
@@ -95,7 +96,7 @@ pub fn section_with(title: &str, description: Option<&str>, action: Option<AnyEl
                 .gap_x_4()
                 .gap_y_0p5()
                 .px_1()
-                .child(div().flex().min_h_6().items_center().child(caps(title, t)))
+                .child(div().flex().flex_1().min_w(rems(8.)).min_h_6().items_center().gap_2().child(lit_dot(true, 4., t)).child(caps(title, t)).child(div().flex_1().h_px().bg(a(t.border, 0.8))))
                 .when_some(action, |d, a| d.child(div().flex().min_h_6().items_center().justify_end().child(a)))
                 .when_some(description, |d, s| d.child(div().w_full().t_xs().text_color(a(t.muted_foreground, 0.85)).child(s.to_string()))),
         )
@@ -652,8 +653,9 @@ impl Workspace {
                                             .border_color(transparent_black())
                                             .map(|d| if active { d.bg(t.card).border_color(t.border).shadow(plate_shadow(&t)).text_color(t.sidebar_foreground) } else { d.text_color(t.sidebar_muted_foreground).hover(move |s| s.bg(hover)) })
                                             .when(self.narrow, |d| d.justify_center().px_0())
-                                            .child(lucide(icon).size_4().flex_shrink_0().text_color(t.sidebar_icon))
-                                            .when(!self.narrow, |d| d.child(div().truncate().child(*label)))
+                                            .child(lucide(icon).size_4().flex_shrink_0())
+                                            .when(!self.narrow, |d| d.child(div().flex_1().truncate().child(*label)))
+                                            .when(active && !self.narrow, |d| d.child(lit_dot(true, 4., &t)))
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.settings_tab = target;
                                                 this.settings_search.scroll.set_offset(point(px(0.), px(0.)));
@@ -701,7 +703,8 @@ impl Workspace {
                                 set_row_width(f.content_w, self.rem_px);
                                 let mut page = self.settings_page(tab, cx);
                                 self.settings_search.end_page();
-                                page.insert(0, div().flex().items_center().min_h_8().pr(px(80.)).child(div().t_lg().semibold().text_color(t.foreground).child(tracked(label, px(-0.3)))).into_any_element());
+                                let icon = NAV.iter().find(|n| n.0 == tab).map(|n| n.2).unwrap_or("settings-2");
+                                page.insert(0, div().pr(px(80.)).child(page_title(lucide(icon), label, self.settings_status_line(tab, cx), &t)).into_any_element());
                                 div()
                                     .id("settings-scroll")
                                     .flex_1()
@@ -736,6 +739,30 @@ impl Workspace {
                     el.opacity(d).w(px(f.modal_w * k)).h(px(f.modal_h * k))
                 }),
             )
+    }
+
+    /// One mono line under a settings page's title with what is set right now (Hex's status readout).
+    fn settings_status_line(&self, tab: SettingsTab, cx: &App) -> Option<String> {
+        let s = &self.settings;
+        let provider = |id: &str| mindpalace_core::run_ai::provider_label(s, id);
+        match tab {
+            SettingsTab::General => {
+                let dir = s.data_dir().map(|p| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()).unwrap_or_default();
+                Some(format!("KI {} · Daten {}", provider(s.active_provider()), if dir.is_empty() { "Standardordner".into() } else { dir }))
+            }
+            SettingsTab::Providers => {
+                let on = ["claude", "codex", "local"].iter().filter(|p| s.provider(p).enabled).count();
+                let ready = self.provider_status.iter().filter(|p| p.enabled && p.installed && matches!(p.auth.status, mindpalace_core::provider_status::AuthStatus::Authenticated)).count();
+                Some(format!("{on} aktiv · {ready} bereit · Standard {}", provider(s.active_provider())))
+            }
+            SettingsTab::Updates => Some(format!("Version {} · {}", env!("CARGO_PKG_VERSION"), crate::updater_ui::status_text(cx))),
+            SettingsTab::Appearance => Some(match s.theme() {
+                mindpalace_core::settings::ThemeMode::Light => "Hell".to_string(),
+                mindpalace_core::settings::ThemeMode::Dark => "Dunkel".to_string(),
+                mindpalace_core::settings::ThemeMode::System => "Wie Windows".to_string(),
+            }),
+            _ => None,
+        }
     }
 
     fn settings_page(&self, tab: SettingsTab, cx: &mut Context<Self>) -> Vec<AnyElement> {

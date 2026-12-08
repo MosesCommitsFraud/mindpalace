@@ -170,19 +170,27 @@ pub fn segmented(
                 .flex()
                 .h(px(26.))
                 .items_center()
+                .gap_1p5()
                 .px_2p5()
                 .rounded(px(6.))
                 .cursor_pointer()
                 .t_sm()
-                .medium()
                 .map(|d| {
                     if on {
-                        d.bg(if t.dark { a(t.foreground, 0.12) } else { t.card })
+                        d.bg(if t.dark { a(t.foreground, 0.1) } else { t.card })
                             .text_color(t.foreground)
-                            .shadow(vec![BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.0 } else { 0.08 }), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false }])
+                            .shadow(plate_shadow(&t))
                     } else {
                         d.text_color(t.muted_foreground).hover(move |s| s.text_color(hover))
                     }
+                })
+                // the chosen segment carries a lit dot that grows in
+                .when(on, |d| {
+                    d.child(lit_dot(true, 4., &t).with_animation(
+                        SharedString::from(format!("segdot-{id}-{i}")),
+                        Animation::new(crate::ui::anim_ms(260)).with_easing(ease_out_quint()),
+                        |el, d| el.opacity(d).size(px(1. + 3. * d)),
+                    ))
                 })
                 .child(label.to_string())
                 .on_click(cx.listener(move |ws, _, window, cx| {
@@ -215,6 +223,7 @@ pub fn trigger_field(id: impl Into<ElementId>, icon: Option<gpui_kit::component:
         .border_1()
         .border_color(t.border)
         .bg(if t.dark { a(t.foreground, 0.035) } else { t.card })
+        .shadow(plate_shadow(t))
         .t_sm()
         .text_color(t.foreground)
         .hover(move |s| s.bg(hover))
@@ -339,6 +348,171 @@ impl MenuEntry {
     }
 }
 
+/// The menus' dot cursor: a small lit dot in the row's left gutter, visible while the row is hovered.
+fn dot_cursor(group: SharedString, t: &crate::theme::Tokens) -> Div {
+    div()
+        .absolute()
+        .left(px(3.))
+        .top_0()
+        .bottom_0()
+        .flex()
+        .items_center()
+        .opacity(0.)
+        .group_hover(group, |s| s.opacity(1.))
+        .child(lit_dot(true, 3., t))
+}
+
+/// An open right-click menu: where, which rows, and an opened submenu.
+pub struct CtxMenu {
+    pub pos: Point<Pixels>,
+    pub entries: Rc<Vec<MenuEntry>>,
+    pub sub: Option<usize>,
+}
+
+impl Workspace {
+    /// Opens a right-click menu at `pos` (Electron's context menus on rows, topics and folders).
+    pub fn open_ctx_menu(&mut self, pos: Point<Pixels>, entries: Vec<MenuEntry>, key: Option<String>, cx: &mut Context<Self>) {
+        self.menu_open = key.clone();
+        self.ctx_menu = Some(CtxMenu { pos, entries: Rc::new(entries), sub: None });
+        cx.notify();
+    }
+
+    pub fn close_ctx_menu(&mut self, cx: &mut Context<Self>) {
+        if self.ctx_menu.take().is_some() {
+            self.menu_open = None;
+            cx.notify();
+        }
+    }
+
+    /// The open right-click menu: a backdrop that closes it and the menu at the cursor, kept inside the window.
+    pub fn render_ctx_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let m = self.ctx_menu.as_ref()?;
+        let t = cx.tokens().clone();
+        let hover = t.accent;
+        let (list, back): (Rc<Vec<MenuEntry>>, Option<String>) = match m.sub.and_then(|i| m.entries.get(i)) {
+            Some(MenuEntry::Sub { label, entries, .. }) => (entries.clone(), Some(label.clone())),
+            _ => (m.entries.clone(), None),
+        };
+        let mut rows: Vec<AnyElement> = vec![];
+        if let Some(label) = back {
+            rows.push(
+                div()
+                    .id("ctx-back")
+                    .flex()
+                    .min_h(px(30.))
+                    .cursor_pointer()
+                    .items_center()
+                    .gap_2()
+                    .rounded_control()
+                    .px_2()
+                    .t_sm()
+                    .text_color(t.muted_foreground)
+                    .hover(move |s| s.bg(hover))
+                    .child(lucide("chevron-left").size_4().flex_shrink_0())
+                    .child(label)
+                    .on_click(cx.listener(|ws, _, _, cx| {
+                        if let Some(m) = ws.ctx_menu.as_mut() {
+                            m.sub = None;
+                        }
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+            rows.push(div().mx_1().my_1().h_px().bg(t.border).into_any_element());
+        }
+        for (i, e) in list.iter().enumerate() {
+            rows.push(match e {
+                MenuEntry::Separator => div().mx_1().my_1().h_px().bg(t.border).into_any_element(),
+                MenuEntry::Label(l) => div().px_2().pt_2().pb_1().child(caps(l, &t)).into_any_element(),
+                MenuEntry::Sub { icon, label, detail, .. } => div()
+                    .id(("ctx-sub", i))
+                    .flex()
+                    .min_h(px(30.))
+                    .cursor_pointer()
+                    .items_center()
+                    .gap_2()
+                    .rounded_control()
+                    .px_2()
+                    .t_sm()
+                    .hover(move |s| s.bg(hover))
+                    .when_some(*icon, |d, ic| d.child(lucide(ic).size_4().flex_shrink_0()))
+                    .child(div().min_w_0().flex_1().child(label.clone()))
+                    .when_some(detail.clone(), |d, x| d.child(div().pl_3().mono().t_px(12., 16.).text_color(t.faint).child(x)))
+                    .child(lucide("chevron-right").size_3p5().flex_shrink_0().text_color(t.muted_foreground))
+                    .on_click(cx.listener(move |ws, _, _, cx| {
+                        if let Some(m) = ws.ctx_menu.as_mut() {
+                            m.sub = Some(i);
+                        }
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+                MenuEntry::Item { icon, label, detail, destructive, checked, action } => {
+                    let fg = if *destructive { t.destructive_foreground } else { t.foreground };
+                    let action = action.clone();
+                    let grp = SharedString::from(format!("ctx-item-{i}"));
+                    div()
+                        .id(("ctx-item", i))
+                        .group(grp.clone())
+                        .relative()
+                        .flex()
+                        .min_h(px(30.))
+                        .cursor_pointer()
+                        .items_center()
+                        .gap_2()
+                        .rounded_control()
+                        .pl(px(12.))
+                        .pr_2()
+                        .child(dot_cursor(grp, &t))
+                        .t_sm()
+                        .text_color(fg)
+                        .hover(move |s| s.bg(hover))
+                        .when_some(*icon, |d, ic| d.child(lucide(ic).size_4().flex_shrink_0()))
+                        .child(div().min_w_0().flex_1().child(label.clone()))
+                        .when_some(detail.clone(), |d, x| d.child(div().pl_3().mono().t_px(12., 16.).text_color(t.faint).child(x)))
+                        .when(*checked, |d| d.child(lucide("check").size_3p5().flex_shrink_0()))
+                        .on_click(cx.listener(move |ws, _, window, cx| {
+                            ws.close_ctx_menu(cx);
+                            if let Some(a) = action.clone() {
+                                a(ws, window, cx);
+                            }
+                        }))
+                        .into_any_element()
+                }
+            });
+        }
+        let pos = m.pos;
+        let sub_key = m.sub.unwrap_or(usize::MAX);
+        Some(
+            div()
+                .id("ctx-backdrop")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .on_mouse_down(MouseButton::Left, cx.listener(|ws, _, _, cx| ws.close_ctx_menu(cx)))
+                .on_mouse_down(MouseButton::Right, cx.listener(|ws, _, _, cx| ws.close_ctx_menu(cx)))
+                .child(
+                    deferred(
+                        anchored().position(pos).snap_to_window_with_margin(px(8.)).child(
+                            dropdown_surface(&t)
+                                .id("ctx-menu")
+                                .min_w(rems(14.))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                                .children(rows)
+                                .with_animation(
+                                    ("ctx-pop", sub_key),
+                                    Animation::new(crate::ui::anim_ms(160)).with_easing(ease_out_quint()),
+                                    |el, d| el.opacity(d).relative().top(px(-6. * (1. - d))),
+                                ),
+                        ),
+                    )
+                    .with_priority(2),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
 /// A menu popup opened by `trigger` (rows min-h-7 px-2 text-sm, icons 4 muted, destructive in red).
 pub fn menu(id: impl Into<ElementId>, trigger: impl IntoElement, entries: Vec<MenuEntry>, min_w: Rems, cx: &mut Context<Workspace>) -> Popover {
     menu_keyed(id, None, trigger, entries, min_w, cx)
@@ -434,7 +608,7 @@ fn menu_rows(entries: &[MenuEntry], id: &'static str, ws: &WeakEntity<Workspace>
                     .t_sm()
                     .text_color(t.foreground)
                     .hover(move |s| s.bg(hover))
-                    .when_some(*icon, |d, i| d.child(lucide(i).size_4().flex_shrink_0().text_color(a(t.muted_foreground, 0.8))))
+                    .when_some(*icon, |d, i| d.child(lucide(i).size_4().flex_shrink_0()))
                     .child(div().min_w_0().flex_1().child(label.clone()))
                     .when_some(detail.clone(), |d, x| d.child(div().ml_auto().pl_3().mono().t_px(12., 16.).text_color(t.faint).child(x)))
                     .child(lucide("chevron-right").size_3p5().flex_shrink_0().text_color(t.muted_foreground))
@@ -450,18 +624,23 @@ fn menu_rows(entries: &[MenuEntry], id: &'static str, ws: &WeakEntity<Workspace>
             }
             MenuEntry::Item { icon, label, detail, destructive, checked, action } => {
                 let fg = if *destructive { t.destructive_foreground } else { t.foreground };
-                let icon_fg = if *destructive { t.destructive_foreground } else { a(t.muted_foreground, 0.8) };
+                let icon_fg = fg;
                 let ws = ws.clone();
                 let action = action.clone();
+                let grp = SharedString::from(format!("{id}-{i}"));
                 div()
                     .id((id, i))
+                    .group(grp.clone())
+                    .relative()
                     .flex()
                     .min_h_7()
                     .cursor_pointer()
                     .items_center()
                     .gap_2()
                     .rounded(rems(0.25))
-                    .px_2()
+                    .pl(px(12.))
+                    .pr_2()
+                    .child(dot_cursor(grp, t))
                     .py_1()
                     .t_sm()
                     .text_color(fg)

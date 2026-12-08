@@ -224,8 +224,12 @@ impl Workspace {
                     .when(i == 0, |d| if two_col { d.rounded_tl(px(9.)) } else { d.rounded_t(px(9.)) })
                     .when(i == last && !two_col, |d| d.rounded_b(px(9.)))
                     .map(|d| if is_sel { d.bg(selected_bg) } else { d.hover(move |s| s.bg(hover)) })
-                    // Linear: the chosen row gets a thin bar at its leading edge
-                    .when(is_sel, |d| d.child(div().absolute().left_0().top_3().bottom_3().w(px(2.)).rounded_r(px(2.)).bg(t.foreground)))
+                    // the chosen row: a lit Hex dot in the gutter and a lit top edge, instead of a side bar
+                    .when(is_sel, |d| {
+                        let edge = t.plate_edge;
+                        d.shadow(vec![BoxShadow { color: edge, offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true }])
+                            .child(div().absolute().left(px(4.)).top_0().bottom_0().flex().items_center().child(lit_dot(true, 4., &t)))
+                    })
                     .child(div().flex().size_5().items_center().justify_center().child(provider_icon_for(id, s).size(px(18.))))
                     .child(
                         div()
@@ -326,7 +330,7 @@ impl Workspace {
                         .items_end()
                         .justify_between()
                         .px_1()
-                        .child(caps("Anbieter", &t))
+                        .child(div().flex().flex_1().items_center().gap_2().mr_4().child(lit_dot(true, 4., &t)).child(caps("Anbieter", &t)).child(div().flex_1().h_px().bg(a(t.border, 0.8))))
                         .child(
                             button("prov-refresh", BtnVariant::GhostMuted, BtnSize::Xs, cx)
                                 .map(|b| if self.provider_checking { b.child(crate::dotscope::working("prov-check", &t)) } else { b.child(lucide("refresh-cw").size_3p5()) })

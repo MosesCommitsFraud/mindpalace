@@ -423,7 +423,14 @@ impl Workspace {
                                                 .hover(move |s| s.bg(hover))
                                                 .shadow(vec![BoxShadow { color: glow, offset: point(px(0.), px(0.)), blur_radius: px(10.), spread_radius: px(-2.), inset: false }])
                                         })
-                                        .child(gpui_kit::component::Icon::empty().data(SEND_SVG).size(px(14.)).text_color(fg))
+                                        .map(|d| {
+                                            // while the AI formulates, Hex's dots work inside the send button
+                                            if busy {
+                                                d.bg(a(t.foreground, if t.dark { 0.06 } else { 0.05 })).child(crate::dotscope::working_mini("formulating", &t))
+                                            } else {
+                                                d.child(gpui_kit::component::Icon::empty().data(SEND_SVG).size(px(14.)).text_color(fg))
+                                            }
+                                        })
                                         .on_click(cx.listener(|this, _, window, cx| this.formulate(window, cx)));
                                     if enabled {
                                         // lights up once when it becomes available
@@ -436,18 +443,8 @@ impl Workspace {
                     ),
             )
             .when(busy, |d| {
-                // Hex's Processing look while the AI works, instead of a spinner
-                d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .px_1()
-                        .t_sm()
-                        .text_color(t.muted_foreground)
-                        .child(crate::dotscope::working("formulating", &t))
-                        .child(format!("{} formuliert …", self.ai_label())),
-                )
+                // the dots run in the send button; here only what is happening
+                d.child(div().px_1().mono().t_px(12., 16.).text_color(t.faint).child(format!("{} formuliert …", self.ai_label())))
             })
             .when_some(self.proposals(cx), |d, p| d.child(p))
     }

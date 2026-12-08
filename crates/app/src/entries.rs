@@ -159,7 +159,19 @@ impl Workspace {
         // @container/toolbar: the bar is the page column plus -mx-1/px-1
         let bar_w = (self.page_width.get() + 8.5) / crate::REM;
         let (seg_labels, toggle_label, sort_label) = (bar_w >= 36., bar_w >= 42., bar_w >= 48.);
+        // mono counts beside the filter labels
+        let seg_count = |f: Filter| -> usize {
+            base.iter()
+                .filter(|e| match f {
+                    Filter::All => true,
+                    Filter::Thoughts => !e.is_task(),
+                    Filter::Open => e.is_task() && !e.done,
+                    Filter::Done => e.is_task() && e.done,
+                })
+                .count()
+        };
         let segment = |id: &'static str, label: &'static str, f: Filter, cx: &mut Context<Self>| {
+            let n = seg_count(f);
             let tk = cx.tokens().clone();
             let on = self.filter == f;
             // segmented toggle: pressed = background (dark: input/72), hover = background/55 (dark: input/32)
@@ -191,9 +203,19 @@ impl Workspace {
                         d.text_color(tk.muted_foreground).hover(move |s| s.bg(hover_bg).text_color(fg))
                     }
                 })
+                .gap_1p5()
+                // the active tab carries a lit Hex dot
+                .when(on, |d| {
+                    let dot = lit_dot(true, 4., &tk);
+                    d.child(dot.with_animation(
+                        SharedString::from(format!("seg-dot-{id}")),
+                        Animation::new(crate::ui::anim_ms(260)).with_easing(ease_out_quint()),
+                        |el, d| el.opacity(d).size(px(1. + 3. * d)),
+                    ))
+                })
                 .map(|d| {
                     if seg_labels {
-                        d.child(label)
+                        d.child(label).child(div().mono().t_px(11., 14.).text_color(if on { tk.muted_foreground } else { tk.faint }).child(n.to_string()))
                     } else {
                         let icon = match f {
                             Filter::All => "layers",
@@ -208,6 +230,11 @@ impl Workspace {
                     this.filter = f;
                     cx.notify();
                 }))
+                .with_animation(
+                    SharedString::from(format!("seg-{id}-{on}")),
+                    Animation::new(crate::ui::anim_ms(220)).with_easing(ease_out_quint()),
+                    move |el, d| if on { el.opacity(0.55 + 0.45 * d) } else { el },
+                )
         };
         let chip = |id: SharedString, code: Option<&str>, label: &str, n: Option<usize>, cx: &mut Context<Self>| {
             let tk = cx.tokens().clone();
@@ -469,8 +496,14 @@ impl Workspace {
             self.data.topic(&focus_id).and_then(|c| self.folder_info(c, entries, all, d, filter_active)).map(|x| x.sub).unwrap_or_else(|| f.sub.clone())
         };
 
+        let ctx_id = topic.id.clone();
         let heading = div()
             .id(SharedString::from(format!("folder-{}", topic.id)))
+            .on_mouse_down(MouseButton::Right, cx.listener(move |ws, ev: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                let items = ws.topic_menu_entries(&ctx_id);
+                ws.open_ctx_menu(ev.position, items, Some(format!("topic:{ctx_id}")), cx);
+            }))
             .mx(px(-4.25))
             .flex()
             .h_9()
@@ -488,7 +521,7 @@ impl Workspace {
                     }
                 }, cx)
             }))
-            .child(lucide(&topic_icon_name(topic.icon.as_deref(), f.open)).size_4().flex_shrink_0().text_color(t.faint))
+            .child(lucide(&topic_icon_name(topic.icon.as_deref(), f.open)).size_4().flex_shrink_0().text_color(t.foreground))
             .child(
                 div()
                     .id(SharedString::from(format!("folder-name-{}", topic.id)))
@@ -731,22 +764,30 @@ impl Workspace {
         let ordered: Vec<&Entry> =
             tasks.iter().copied().filter(|e| e.urgent).chain(tasks.iter().copied().filter(|e| !e.urgent)).chain(thoughts).chain(done).collect();
         div().flex().flex_col().children(ordered.into_iter().enumerate().map(|(i, e)| {
-            // a row glides in when it appears (new entry, page switch), the first few slightly staggered
-            let delay = (i as f32 * 0.07).min(0.42);
-            self.entry_row(e, group_topic, cx).when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.5))).with_animation(
-                SharedString::from(format!("row-in-{}", e.id)),
-                Animation::new(crate::ui::anim_ms(300)).with_easing(ease_out_quint()),
-                move |el, d| {
-                    let d = ((d - delay) / (1. - delay)).clamp(0., 1.);
-                    el.opacity(d).relative().top(px(6. * (1. - d)))
-                },
-            )
+            // only a just-created entry glides in (pages glide as a whole); other rows stay plain elements
+            let row = self.entry_row(e, group_topic, cx).when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.5)));
+            if time::now_ms() - e.created_at < 1500 {
+                row.with_animation(
+                    SharedString::from(format!("row-in-{}", e.id)),
+                    Animation::new(crate::ui::anim_ms(320)).with_easing(ease_out_quint()),
+                    |el, d| el.opacity(d).relative().top(px(8. * (1. - d))),
+                )
+                .into_any_element()
+            } else {
+                row.into_any_element()
+            }
         }))
     }
 
     /// EntryRow.tsx "Mehr" menu.
     fn entry_menu(&self, e: &Entry, trigger: impl IntoElement, cx: &mut Context<Self>) -> gpui_kit::component::popover::Popover {
-        use crate::select::{MenuEntry, menu_keyed};
+        let items = self.entry_menu_entries(e);
+        crate::select::menu_keyed(SharedString::from(format!("menu-{}", e.id)), Some(format!("entry:{}", e.id)), trigger, items, rems(14.), cx)
+    }
+
+    /// The rows of an entry's menu ("…" button and right-click).
+    pub fn entry_menu_entries(&self, e: &Entry) -> Vec<crate::select::MenuEntry> {
+        use crate::select::MenuEntry;
         let is_task = e.is_task();
         let id = e.id.clone();
         let copy_text = format!("{}{}", e.title, if e.body.is_empty() { String::new() } else { format!("\n{}", e.body) });
@@ -807,7 +848,7 @@ impl Workspace {
         }
         let tid = id.clone();
         items.push(MenuEntry::item("trash", "In den Papierkorb", move |ws, cx| ws.trash_entry(&tid, cx)).destructive());
-        menu_keyed(SharedString::from(format!("menu-{}", e.id)), Some(format!("entry:{}", e.id)), trigger, items, rems(14.), cx)
+        items
     }
 
     /// AssigneeTag (EntryRow.tsx): the code with its person's name as tooltip; a click opens the person on
@@ -846,7 +887,19 @@ impl Workspace {
     fn entry_row(&self, e: &Entry, group_topic: Option<&str>, cx: &mut Context<Self>) -> Stateful<Div> {
         let editing = self.edit.as_ref().is_some_and(|ed| ed.id == e.id);
         let row = self.entry_row_inner(e, group_topic, cx);
-        if editing { row } else { crate::dnd::drag_entry(row, &e.id, &e.title, e.is_task()) }
+        if editing {
+            return row;
+        }
+        // right-click: the row's menu at the pointer (built only when asked)
+        let rid = e.id.clone();
+        let row = row.on_mouse_down(MouseButton::Right, cx.listener(move |ws, ev: &MouseDownEvent, _, cx| {
+            cx.stop_propagation();
+            if let Some(entry) = ws.data.entries.iter().find(|x| x.id == rid).cloned() {
+                let items = ws.entry_menu_entries(&entry);
+                ws.open_ctx_menu(ev.position, items, Some(format!("entry:{rid}")), cx);
+            }
+        }));
+        crate::dnd::drag_entry(row, &e.id, &e.title, e.is_task())
     }
 
     fn entry_row_inner(&self, e: &Entry, group_topic: Option<&str>, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -1023,7 +1076,7 @@ impl Workspace {
                                                 .child(div().truncate().child(p)),
                                         )
                                     })
-                                    .when(!e.subtasks.is_empty(), |d| d.child(div().id(SharedString::from(format!("meter-{}", e.id))).tip(format!("{sub_done} von {} Unteraufgaben erledigt{}", e.subtasks.len(), if expanded { "" } else { " – anzeigen" })).flex().h_5().items_center().px_1().rounded_sm().child(div().flex().items_center().gap_1p5().mono().t_px(12., 16.).text_color(a(t.foreground, 0.7)).child(dot_cells(sub_done as f32 / e.subtasks.len() as f32, 11., &t)).child(div().flex().child(sub_done.to_string()).child(div().text_color(t.faint).child(format!("/{}", e.subtasks.len())))))))
+                                    .when(!e.subtasks.is_empty(), |d| d.child(div().id(SharedString::from(format!("meter-{}", e.id))).tip(format!("{sub_done} von {} Unteraufgaben erledigt{}", e.subtasks.len(), if expanded { "" } else { " – anzeigen" })).flex().h_5().items_center().px_1().rounded_sm().child(progress_count(format!("subtasks-{}", e.id), sub_done, e.subtasks.len(), if lg { rems(3.) } else { rems(1.75) }, &t))))
                                     .children(self.reminder_marks(e, cx))
                                     .when_some(e.due.clone().filter(|_| !e.done), |d, due| {
                                         d.child(
@@ -1042,31 +1095,30 @@ impl Workspace {
                         let text = if e.body.is_empty() { e.bullets[0].clone() } else { e.body.clone() };
                         d.child(
                             div()
-                                .mt_0p5()
+                                .mt_1()
                                 .flex()
                                 .w_full()
                                 .min_w_0()
                                 .items_center()
                                 .gap_2()
-                                .t_xs()
+                                .t_px(13., 13. * 1.625)
                                 .text_color(t.muted_foreground)
                                 .child(div().truncate().child(text))
                                 .when(!e.bullets.is_empty(), |d| d.child(div().flex_shrink_0().mono().t_px(11.5, 15.).text_color(t.faint).child(format!("{} Punkte ▸", e.bullets.len())))),
                         )
                     })
                     .when(expanded && (!e.body.is_empty() || !e.bullets.is_empty()), |d| {
-                        d.child(reveal_part(
+                        // the body text stays where the preview line was (no fade, no jump); only the bullets below are new
+                        d.child(
                             div()
                                 .mt_1()
                                 .t_px(13., 13. * 1.625)
                                 .text_color(a(t.foreground, 0.8))
                                 .when(!e.body.is_empty(), |d| d.child(div().child(e.body.clone())))
                                 .when(!e.bullets.is_empty(), |d| {
-                                    d.child(div().mt_1().flex().flex_col().gap_0p5().children(e.bullets.iter().map(|b| bullet(b, &t))))
+                                    d.child(reveal_part(div().mt_1().flex().flex_col().gap_0p5().children(e.bullets.iter().map(|b| bullet(b, &t))), &format!("entry:{}", e.id), "bullets"))
                                 }),
-                            &format!("entry:{}", e.id),
-                            "body",
-                        ))
+                        )
                     })
                     .when_some(self.link_row(e, !matches!(self.selection, Selection::Archive(_)), cx), |d, row| d.child(row.mt_1p5()))
                     .when(expanded && is_task && !e.subtasks.is_empty(), |d| {

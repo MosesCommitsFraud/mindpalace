@@ -133,8 +133,10 @@ fn strip_fx(key: String, frac: f32, rows: usize, pitch_pt: f32, fx: Fx, marker: 
             let time = now();
             STRIPS.with(|m| {
                 let mut m = m.borrow_mut();
+                // a new bar starts at its value: no fill-in on first show, so a page that glides in does not
+                // re-rasterize its bars every frame
                 let st = m.entry(key.clone()).or_insert_with(|| StripState {
-                    shown: 0.0,
+                    shown: frac,
                     last: time,
                     img: None,
                     sig: (0, 0, 0, 0, 0),
@@ -264,16 +266,22 @@ fn working_tuning() -> Tuning {
 /// An AI request is running: Hex's Processing look on the page (no plate): the braid turns while light flows
 /// through it, and it grows in from the middle when it appears. `key` keeps its state while it stays on screen.
 pub fn working(key: impl Into<String>, t: &Tokens) -> impl IntoElement {
-    const PITCH_PT: f32 = 3.2;
-    let key: String = key.into();
-    let look = page_look(t);
-    let tuning = working_tuning();
-    let zoom = PITCH_PT / tuning.spacing;
+    working_with(key.into(), working_tuning(), 3.2, page_look(t))
+}
+
+/// The same Processing look as a small square (7×5 dots), to sit inside a button (send, while the AI works).
+pub fn working_mini(key: impl Into<String>, t: &Tokens) -> impl IntoElement {
+    let tuning = Tuning { columns: 7.0, rows: 5.0, width: 20.0, processing_width: 20.0, height: 15.0, processing: Processing::Flow, ..Tuning::default() };
+    working_with(key.into(), tuning, 2.6, page_look(t))
+}
+
+fn working_with(key: String, tuning: Tuning, pitch_pt: f32, look: Look) -> impl IntoElement {
+    let zoom = pitch_pt / tuning.spacing;
     canvas(
         |_, _, _| (),
         move |bounds, _, window, cx| {
             let s = window.scale_factor();
-            let k = (PITCH_PT * s).round().max(4.0) / tuning.spacing;
+            let k = (pitch_pt * s).round().max(4.0) / tuning.spacing;
             let time = now();
             FIELDS.with(|m| {
                 let mut m = m.borrow_mut();

@@ -51,8 +51,9 @@ fn row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div> {
 }
 
 /// ICON: size-4, --sidebar-icon-color
-fn row_icon(name: &str, cx: &App) -> Icon {
-    lucide(name).size_4().flex_shrink_0().text_color(cx.tokens().sidebar_icon)
+fn row_icon(name: &str, _cx: &App) -> Icon {
+    // no own colour: the icon takes its row's text colour (user, 2026-12-08)
+    lucide(name).size_4().flex_shrink_0()
 }
 
 fn count(n: usize, cx: &App) -> Div {
@@ -310,13 +311,19 @@ impl Workspace {
             .on_hover(self.hover_listener(hover_key, cx))
             .pl(row_inset() + px(depth as f32 * LEVEL))
             .on_click(cx.listener(move |this, _, _, cx| this.select(Selection::Topic(id.clone()), cx)));
+        let ctx_id = topic.id.clone();
+        r = r.on_mouse_down(MouseButton::Right, cx.listener(move |ws, ev: &MouseDownEvent, _, cx| {
+            cx.stop_propagation();
+            let items = ws.topic_menu_entries(&ctx_id);
+            ws.open_ctx_menu(ev.position, items, Some(format!("topic:{ctx_id}")), cx);
+        }));
         r = crate::dnd::drag_topic(r, &topic.id, &topic.name);
         r = self.drop_target(r, Some(topic.id.clone()), true, cx);
         if !selected {
             r = if depth == 0 { r.text_color(a(t.sidebar_foreground, 0.86)) } else { r.text_color(t.sidebar_muted_foreground) };
         }
         r = if depth == 0 {
-            let (border, bg, fg) = tile_tint(hue, &t);
+            let (border, bg, _) = tile_tint(hue, &t);
             r.child(
                 div()
                     .mx(px(-2.))
@@ -329,10 +336,10 @@ impl Workspace {
                     .border_1()
                     .border_color(a(border, 0.8))
                     .bg(if selected { a(bg, 0.6) } else { bg })
-                    .child(lucide(&icon).size_3().text_color(fg)),
+                    .child(lucide(&icon).size_3()),
             )
         } else {
-            r.child(lucide(&icon).size_4().flex_shrink_0().text_color(t.sidebar_muted_foreground))
+            r.child(lucide(&icon).size_4().flex_shrink_0())
         };
         r = r
             .child(div().min_w_0().flex_1().truncate().child(topic.name.clone()))
@@ -457,7 +464,7 @@ impl Workspace {
                 .justify_center()
                 .rounded_control()
                 .hover(move |s| s.bg(hover))
-                .child(lucide(icon).size_4().text_color(cx.tokens().sidebar_icon))
+                .child(lucide(icon).size_4().text_color(cx.tokens().sidebar_muted_foreground))
         };
         let hover = t.sidebar_row_hover;
         let chat_open = self.chat_open;
@@ -497,7 +504,7 @@ impl Workspace {
                             this.clear_search(window, cx);
                             cx.notify();
                         }))
-                        .child(lucide("messages-square").size_4().flex_shrink_0().text_color(t.sidebar_icon))
+                        .child(lucide("messages-square").size_4().flex_shrink_0())
                         .child(div().truncate().child("Fragen")),
                 )
                 .child(icon_btn("save-state", if self.save_error.is_some() { "folder-x" } else { "folder-check" }, cx).on_click(cx.listener(|this, _, _, cx| this.open_data_folder(cx))))

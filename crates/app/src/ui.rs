@@ -73,27 +73,6 @@ pub fn lit_dot(on: bool, size: f32, t: &Tokens) -> Div {
     }
 }
 
-/// A small LED matrix for small progress (subtasks): 3×3 cells that fill row by row, lit cells with Hex's halo,
-/// the rest faint. Reads as a little display, not as a spinner. Static quads: nothing repaints.
-pub fn dot_cells(frac: f32, size: f32, t: &Tokens) -> Div {
-    let n = 9;
-    let lit = if frac >= 1. { n } else { ((frac.clamp(0., 1.) * n as f32).round() as usize).min(n - 1).max(if frac > 0. { 1 } else { 0 }) };
-    let gap = (size * 0.12).max(1.);
-    let cell = (size - 2. * gap) / 3.;
-    let glow = a(t.foreground, if t.dark { 0.45 } else { 0.22 });
-    div().flex().flex_col().flex_shrink_0().size(px(size)).gap(px(gap)).children((0..3).map(|row| {
-        div().flex().gap(px(gap)).children((0..3).map(move |col| {
-            let on = row * 3 + col < lit;
-            let d = div().size(px(cell)).rounded(px(cell * 0.3));
-            if on {
-                d.bg(t.foreground).shadow(vec![BoxShadow { color: glow, offset: point(px(0.), px(0.)), blur_radius: px(cell * 1.6), spread_radius: px(0.), inset: false }])
-            } else {
-                d.bg(a(t.foreground, if t.dark { 0.15 } else { 0.12 }))
-            }
-        }))
-    }))
-}
-
 /// Hex's small loader: three dots that light up one after another, a phosphor tail fading behind.
 pub fn dot_loader(id: impl Into<ElementId>, size: f32, t: &Tokens) -> impl IntoElement {
     let fg = t.foreground;
@@ -519,8 +498,19 @@ pub fn page_title(icon: Icon, title: &str, meta: Option<String>, t: &Tokens) -> 
         .flex_col()
         .min_w_0()
         .gap(px(2.))
-        .child(div().flex().min_w_0().items_center().gap_2().child(icon.size(px(18.)).flex_shrink_0()).child(div().min_w_0().overflow_hidden().text_size(px(22.)).line_height(px(28.)).semibold().text_color(t.foreground).child(tracked(title, px(-0.45)))))
-        .when_some(meta, |d, m| d.child(div().pl(px(26.)).mono().t_px(11.5, 15.).text_color(t.faint).child(m.to_uppercase())))
+        .child(
+            div()
+                .flex()
+                .h(px(28.))
+                .min_w_0()
+                .items_center()
+                .gap_2()
+                .text_color(t.foreground)
+                // the icon in the title's own ink, nudged onto the x-height centre of the 22px title
+                .child(div().flex().flex_shrink_0().size(px(20.)).items_center().justify_center().mt(px(1.)).child(icon.size(px(19.)).text_color(t.foreground)))
+                .child(div().min_w_0().overflow_hidden().text_size(px(22.)).line_height(px(28.)).semibold().child(tracked(title, px(-0.45)))),
+        )
+        .when_some(meta, |d, m| d.child(div().pl(px(28.)).mono().t_px(11.5, 15.).text_color(t.faint).child(m.to_uppercase())))
 }
 
 /// A Hex plate: the raised surface for cards, the composer and popovers. Hairline border, 10px radius, a lit

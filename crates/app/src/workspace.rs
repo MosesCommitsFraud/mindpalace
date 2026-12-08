@@ -45,6 +45,8 @@ pub struct Workspace {
     pub menu_open: Option<String>,
     /// The submenu shown in the open menu (index of its row), select.rs.
     pub menu_sub: Option<usize>,
+    /// The open right-click menu (select.rs).
+    pub ctx_menu: Option<crate::select::CtxMenu>,
     /// Person cards on the Bearbeiter page that were folded / unfolded by the user (this session).
     pub people_toggled: std::collections::HashSet<String>,
     /// Width of the main area (window minus sidebar), for the Electron app's container-query breakpoints.
@@ -225,6 +227,7 @@ impl Workspace {
             hovered: None,
             menu_open: None,
             menu_sub: None,
+            ctx_menu: None,
             people_toggled: Default::default(),
             main_width: 919.,
             viewport: (1200., 800.),
@@ -829,6 +832,7 @@ impl Render for Workspace {
             .children(self.render_person_editor(cx))
             .children(self.render_import_dialog(cx))
             .children(self.render_toast(cx))
+            .children(self.render_ctx_menu(cx))
             .when(self.settings_open, |d| {
                 // Caption buttons stay on top of modals (Electron renders WindowControls last, above everything).
                 d.child(self.render_settings(cx)).child(div().absolute().top_0().right_0().h(px(40.)).child(window_controls(self.maximized, &t)))

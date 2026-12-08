@@ -604,7 +604,14 @@ impl Workspace {
                                                 .shadow(vec![BoxShadow { color: glow, offset: point(px(0.), px(0.)), blur_radius: px(10.), spread_radius: px(-2.), inset: false }])
                                                 .on_click(cx.listener(|this, _, window, cx| this.send_chat(window, cx)))
                                         })
-                                        .child(gpui_kit::component::Icon::empty().data(crate::main_view::SEND_SVG).size(px(14.)).text_color(fg))
+                                        .map(|d| {
+                                            // while the answer is on its way the dots work inside the send button
+                                            if busy {
+                                                d.bg(a(t.foreground, if t.dark { 0.06 } else { 0.05 })).child(crate::dotscope::working_mini("chat-send-busy", &t))
+                                            } else {
+                                                d.child(gpui_kit::component::Icon::empty().data(crate::main_view::SEND_SVG).size(px(14.)).text_color(fg))
+                                            }
+                                        })
                                 }),
                         ),
                     ),
@@ -708,7 +715,6 @@ fn working_row(secs: u64, t: &crate::theme::Tokens) -> impl IntoElement {
                 .px_1()
                 .t_sm()
                 .text_color(fg)
-                .child(crate::dotscope::working("chat-working", t))
                 .child(div().mono().t_px(12.5, 16.).child(label)),
         )
 }
