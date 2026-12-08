@@ -107,6 +107,10 @@ pub struct Workspace {
     pub person_edit: Option<crate::person_editor::PersonEdit>,
     /// Folder picked in the onboarding.
     pub onboarding_dir: Option<std::path::PathBuf>,
+    /// @-drawer state: tab, highlighted row, "@" position the user closed it at.
+    pub mention_kind: crate::mention::MentionKind,
+    pub mention_index: usize,
+    pub mention_dismissed: Option<usize>,
     _subs: Vec<Subscription>,
 }
 
@@ -123,7 +127,10 @@ impl Workspace {
         let composer = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 8).placeholder("Gedanke oder Aufgabe notieren … @ für Bearbeiter oder Thema"));
         let sub = cx.subscribe_in(&composer, window, |this, _, ev: &InputEvent, window, cx| {
             if let InputEvent::PressEnter { shift: false, .. } = ev {
-                this.formulate(window, cx);
+                // Enter with the @-drawer open picks the highlighted row instead of sending
+                if !this.mention_enter(window, cx) {
+                    this.formulate(window, cx);
+                }
             }
         });
         let chats = settings.data_dir().map(|d| storage::load_chats(&d)).unwrap_or_default();
@@ -224,6 +231,9 @@ impl Workspace {
             summarizing: None,
             person_edit: None,
             onboarding_dir: None,
+            mention_kind: Default::default(),
+            mention_index: 0,
+            mention_dismissed: None,
             _subs: vec![sub, search_sub, inline_sub, palette_sub],
         };
         // Capture.tsx autoFocus: the composer has the keyboard at startup
@@ -617,7 +627,9 @@ impl Render for Workspace {
                 let k = &ev.keystroke;
                 let m = &k.modifiers;
                 let in_text = this.text_focused(window, cx);
-                if this.person_edit.is_some() && k.key == "escape" {
+                if this.mention_key(k, window, cx) {
+                    // the @-drawer used the key
+                } else if this.person_edit.is_some() && k.key == "escape" {
                     this.close_person_editor(window, cx);
                 } else if this.person_edit.is_some() && k.key == "enter" {
                     this.save_person(window, cx);

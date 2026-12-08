@@ -82,7 +82,7 @@ impl Workspace {
         }
     }
 
-    pub fn render_main(&self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub fn render_main(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.tokens().clone();
         let d = Derived::new(&self.data);
         let base = self.base_entries(&d);
@@ -119,7 +119,7 @@ impl Workspace {
             .max_w(px(page_w))
             .child(self.page_header(&d, cx))
             .when_some(self.load_error.clone(), |d, e| d.child(div().t_sm().text_color(t.destructive_foreground).child(e)))
-            .when(show_capture, |el| el.child(self.capture(cx)))
+            .when(show_capture, |el| el.child(div().flex().flex_col().child(self.capture(cx)).children(self.render_mention(window, cx))))
             .when(!two_col && !trash, |el| el.child(self.details_card(st, cx)))
             .when(!trash, |el| el.child(self.render_entries(&base, &d, cx)))
             .when(trash, |el| el.child(self.render_trash(cx)));

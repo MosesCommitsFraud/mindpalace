@@ -13,6 +13,7 @@ mod entries;
 mod history;
 mod icon_picker;
 mod main_view;
+mod mention;
 mod onboarding;
 mod palette;
 mod people;
