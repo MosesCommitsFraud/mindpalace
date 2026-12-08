@@ -12,20 +12,12 @@ use mindpalace_core::time;
 
 /// GROUP: rounded-xl card with hairline-divided rows.
 fn group(t: &Tokens) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .overflow_hidden()
-        .rounded_xl()
-        .border_1()
-        .border_color(a(t.border, 0.6))
-        .bg(over(a(t.card, 0.4), t.background))
-        .shadow_xs5()
+    surface_card(t)
 }
 
-/// DONE_TONE (Progress.tsx).
+/// Done tone: monochrome, the ink colour (a lit dot marks completion).
 fn done_tone(t: &Tokens) -> Hsla {
-    if t.dark { crate::theme::oklch(78., 0.14, 150.).into() } else { crate::theme::oklch(55., 0.14, 150.).into() }
+    t.foreground
 }
 
 /// AssigneePill (Assignee.tsx): colored code tag.
@@ -36,11 +28,12 @@ pub fn assignee_pill(code: &str, data: &MindpalaceData, t: &Tokens) -> Div {
         .h_5()
         .flex_shrink_0()
         .items_center()
-        .rounded_sm()
+        .rounded(px(4.))
         .px_1p5()
-        .text_size(rems(0.6875))
-        .line_height(rems(0.6875))
-        .semibold()
+        .mono()
+        .text_size(px(10.5))
+        .line_height(px(12.))
+        .font_weight(FontWeight::MEDIUM)
         .bg(bg)
         .text_color(fg)
         .child(code.to_string())
@@ -60,23 +53,16 @@ fn progress_count(key: String, done: usize, total: usize, line_w: Rems, t: &Toke
         .flex_shrink_0()
         .items_center()
         .gap_1p5()
-        .t_xs()
+        .mono()
+        .t_px(11., 14.)
         .text_color(if complete { tone } else { a(t.foreground, 0.7) })
         .child(if complete {
-            div()
-                .flex()
-                .size_3p5()
-                .flex_shrink_0()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .bg(tone)
-                .child(lucide("check").size_2p5().text_color(t.background))
-                .into_any_element()
+            // complete: one lit Hex dot
+            lit_dot(true, 6., t).into_any_element()
         } else {
             div().w(line_w).flex_shrink_0().child(crate::dotscope::strip(key, if total > 0 { done as f32 / total as f32 } else { 0. }, 1, 3.2, t)).into_any_element()
         })
-        .child(div().flex().child(done.to_string()).child(div().text_color(t.muted_foreground).child(format!("/{total}"))))
+        .child(div().flex().child(done.to_string()).child(div().text_color(t.faint).child(format!("/{total}"))))
 }
 
 fn sort_tasks<'a>(mut v: Vec<&'a Entry>, sort: &str) -> Vec<&'a Entry> {
@@ -161,9 +147,8 @@ impl Workspace {
             let tk = cx.tokens().clone();
             let on = self.filter == f;
             // segmented toggle: pressed = background (dark: input/72), hover = background/55 (dark: input/32)
-            let group_bg = over(a(tk.input, 0.4), tk.background);
-            let hover_bg = if tk.dark { over(a(tk.input, 0.32), group_bg) } else { over(a(tk.background, 0.55), group_bg) };
-            let on_bg = if tk.dark { over(a(tk.input, 0.72), group_bg) } else { tk.background };
+            let hover_bg = a(tk.foreground, 0.04);
+            let on_bg = tk.card;
             let fg = tk.foreground;
             div()
                 .id(id)
@@ -172,20 +157,19 @@ impl Workspace {
                 .items_center()
                 .justify_center()
                 .px(r(0.625) - px(1.))
-                .rounded_md()
+                .rounded(px(6.))
                 .border_1()
                 .border_color(transparent_black())
                 .cursor_pointer()
                 .t_sm()
-                .medium()
                 .map(|d| {
                     if on {
-                        d.bg(on_bg).text_color(tk.foreground).shadow(vec![BoxShadow {
-                            color: hsla(0., 0., 0., 0.1),
+                        d.bg(on_bg).text_color(tk.foreground).border_color(tk.border).shadow(vec![BoxShadow {
+                            color: tk.plate_edge,
                             offset: point(px(0.), px(1.)),
-                            blur_radius: px(2.),
+                            blur_radius: px(0.),
                             spread_radius: px(0.),
-                            inset: false,
+                            inset: true,
                         }])
                     } else {
                         d.text_color(tk.muted_foreground).hover(move |s| s.bg(hover_bg).text_color(fg))
@@ -246,7 +230,7 @@ impl Workspace {
                     .min_w_0()
                     .items_center()
                     .gap_1p5()
-                    .child(div().flex_shrink_0().t_base().semibold().text_color(t.foreground).child("Einträge"))
+                    .child(div().flex_shrink_0().mr_1().child(caps("Einträge", &t)))
                     .child(
                         button("toggle-all", BtnVariant::GhostMuted, BtnSize::Xs, cx)
                             .child(lucide(if any_open { "chevrons-down-up" } else { "chevrons-up-down" }).size_3p5())
@@ -307,9 +291,11 @@ impl Workspace {
                                 div()
                                     .flex()
                                     .gap_0p5()
-                                    .rounded_lg()
-                                    .bg(over(a(t.input, 0.4), t.background))
-                                    .p_0p5()
+                                    .rounded(px(8.))
+                                    .border_1()
+                                    .border_color(a(t.border, 0.6))
+                                    .bg(a(t.foreground, if t.dark { 0.025 } else { 0.035 }))
+                                    .p(px(2.))
                                     .child(segment("f-all", "Alle", Filter::All, cx))
                                     .child(segment("f-thoughts", "Gedanken", Filter::Thoughts, cx))
                                     .child(segment("f-open", "Offen", Filter::Open, cx))
@@ -324,7 +310,7 @@ impl Workspace {
                         .min_w_0()
                         .items_center()
                         .gap_1()
-                        .child(div().mr_1().t_xs().text_color(t.muted_foreground).child("Bearbeiter"))
+                        .child(div().mr_1p5().child(caps("Bearbeiter", &t)))
                         .children(chips),
                 )
             })
@@ -488,11 +474,10 @@ impl Workspace {
                     .flex_shrink_0()
                     .items_center()
                     .justify_center()
-                    .rounded_md()
+                    .rounded(px(6.))
                     .border_1()
                     .border_color(tb)
                     .bg(tbg)
-                    .shadow_xs5()
                     .child(lucide(&topic_icon_name(topic.icon.as_deref(), f.open)).size_3p5().text_color(tfg)),
             )
             .child(
@@ -525,8 +510,9 @@ impl Workspace {
                     .flex_shrink_0()
                     .items_center()
                     .gap_2p5()
-                    .t_xs()
-                    .text_color(t.muted_foreground)
+                    .mono()
+                    .t_px(11., 14.)
+                    .text_color(t.faint)
                     .when(f.task_count > 0, |d| {
                         d.child(
                             div()
@@ -603,12 +589,12 @@ impl Workspace {
                         .h_11()
                         .items_center()
                         .justify_center()
-                        .rounded_xl()
+                        .rounded(px(10.))
                         .border_1()
                         .border_dashed()
-                        .border_color(a(t.border, 0.7))
+                        .border_color(t.border)
                         .t_xs()
-                        .text_color(t.muted_foreground)
+                        .text_color(t.faint)
                         .child("Leer. Einträge hierher ziehen."),
                 )
             } else {
@@ -967,9 +953,10 @@ impl Workspace {
                                     .when_some(e.due.clone().filter(|_| !e.done), |d, due| {
                                         d.child(
                                             div()
-                                                .t_xs()
-                                                .when(overdue, |d| d.medium().text_color(t.destructive))
-                                                .when(!overdue, |d| d.text_color(a(t.foreground, 0.7)))
+                                                .mono()
+                                                .t_px(11., 14.)
+                                                .when(overdue, |d| d.text_color(t.destructive))
+                                                .when(!overdue, |d| d.text_color(t.muted_foreground))
                                                 .child(time::format_due(&due)),
                                         )
                                     })
@@ -989,7 +976,7 @@ impl Workspace {
                                 .t_xs()
                                 .text_color(t.muted_foreground)
                                 .child(div().truncate().child(text))
-                                .when(!e.bullets.is_empty(), |d| d.child(div().flex_shrink_0().text_color(a(t.foreground, 0.6)).child(format!("{} Punkte ▸", e.bullets.len())))),
+                                .when(!e.bullets.is_empty(), |d| d.child(div().flex_shrink_0().mono().t_px(10.5, 14.).text_color(t.faint).child(format!("{} Punkte ▸", e.bullets.len())))),
                         )
                     })
                     .when(expanded && (!e.body.is_empty() || !e.bullets.is_empty()), |d| {

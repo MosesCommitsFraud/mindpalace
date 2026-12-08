@@ -33,6 +33,10 @@ pub trait Tw: Styled + Sized {
     fn semibold(self) -> Self {
         self.font_weight(FontWeight::SEMIBOLD)
     }
+    /// Hex's mono for numbers, labels, paths and key hints.
+    fn mono(self) -> Self {
+        self.font_family(MONO)
+    }
     /// Control radius (Hex/OpenCode `radius.md`): buttons, inputs, selects, menu rows.
     fn rounded_control(self) -> Self {
         self.rounded(px(6.))
@@ -44,6 +48,24 @@ pub trait Tw: Styled + Sized {
 }
 
 impl<T: Styled + Sized> Tw for T {}
+
+/// The mono face (Hex uses ui-monospace; Cascadia ships with Windows 11, GPUI falls back otherwise).
+pub const MONO: &str = "Cascadia Mono";
+
+/// A Hex section label: small mono capitals, tracked, in the faint text colour ("THEMEN", "FORTSCHRITT").
+pub fn caps(text: &str, t: &Tokens) -> Div {
+    tracked(&text.to_uppercase(), px(0.9)).mono().t_px(10.5, 14.).font_weight(FontWeight::MEDIUM).text_color(t.faint)
+}
+
+/// A lit dot (Hex's dot matrix, one cell): a small foreground dot with a soft halo. `on` = lit, otherwise a dim cell.
+pub fn lit_dot(on: bool, size: f32, t: &Tokens) -> Div {
+    let d = div().flex_shrink_0().size(px(size)).rounded_full();
+    if on {
+        d.bg(t.foreground).shadow(vec![BoxShadow { color: a(t.foreground, if t.dark { 0.55 } else { 0.28 }), offset: point(px(0.), px(0.)), blur_radius: px(size * 1.6), spread_radius: px(0.), inset: false }])
+    } else {
+        d.bg(a(t.foreground, if t.dark { 0.16 } else { 0.14 }))
+    }
+}
 
 /// Any Lucide icon by its kebab-case name ("folder-open"); size and color via Styled.
 pub fn lucide(name: &str) -> Icon {
@@ -267,6 +289,7 @@ pub fn button(id: impl Into<ElementId>, variant: BtnVariant, size: BtnSize, cx: 
 
 /// A keyboard hint chip ("Esc", "Strg K"), Linear-style.
 pub fn kbd(text: &str, t: &Tokens) -> Div {
+    // a tiny keycap: hairline, lit top edge, mono glyphs
     div()
         .flex()
         .flex_shrink_0()
@@ -279,8 +302,9 @@ pub fn kbd(text: &str, t: &Tokens) -> Div {
         .border_1()
         .border_color(t.border)
         .bg(if t.dark { a(t.foreground, 0.04) } else { t.card })
-        .t_px(11., 14.)
-        .medium()
+        .shadow(vec![BoxShadow { color: a(t.foreground, if t.dark { 0.08 } else { 0.1 }), offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: false }])
+        .mono()
+        .t_px(10.5, 14.)
         .text_color(t.muted_foreground)
         .child(text.to_string())
 }
@@ -306,15 +330,17 @@ pub fn selection_bar(key: impl Into<ElementId>, t: &Tokens) -> impl IntoElement 
 
 /// A raised card (settings sections, lists): hairline border, 10px radius, no heavy shadow.
 pub fn surface_card(t: &Tokens) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .overflow_hidden()
-        .rounded(px(10.))
-        .border_1()
-        .border_color(t.border)
-        .bg(t.card)
-        .shadow(vec![BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.0 } else { 0.03 }), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false }])
+    plate(t).flex().flex_col().overflow_hidden()
+}
+
+/// A Hex plate: the raised surface for cards, the composer and popovers. Hairline border, 10px radius, a lit
+/// top edge (inset highlight) and, in light mode, a whisper of shadow.
+pub fn plate(t: &Tokens) -> Div {
+    let mut sh = vec![BoxShadow { color: t.plate_edge, offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true }];
+    if !t.dark {
+        sh.push(BoxShadow { color: hsla(0., 0., 0., 0.035), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false });
+    }
+    div().rounded(px(10.)).border_1().border_color(t.border).bg(t.card).shadow(sh)
 }
 
 /// Icon size for a button size (the `[&_svg]:size-*` rules).

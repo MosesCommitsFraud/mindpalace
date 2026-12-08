@@ -21,7 +21,6 @@ fn row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div> {
     let t = cx.tokens();
     let hover = t.sidebar_row_hover;
     let id: ElementId = id.into();
-    let bar_key = ElementId::from((id.clone(), "sel"));
     let r = div()
         .id(id)
         .group("row")
@@ -40,10 +39,14 @@ fn row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div> {
         .border_1()
         .border_color(transparent_black());
     if selected {
-        // Linear-style selection: a flat tint plus a thin lit bar at the edge (Hex glow, fades in once)
-        r.bg(t.sidebar_row_active).text_color(t.sidebar_foreground).medium().child(selection_bar(bar_key, t))
+        // Hex plate: the chosen row is a small raised plate with a hairline and a lit top edge; it fades in once
+        let edge = t.plate_edge;
+        r.bg(t.sidebar_row_active)
+            .border_color(t.border)
+            .shadow(vec![BoxShadow { color: edge, offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true }])
+            .text_color(t.sidebar_foreground)
     } else {
-        r.hover(move |s| s.bg(hover))
+        r.text_color(t.sidebar_muted_foreground).hover(move |s| s.bg(hover))
     }
 }
 
@@ -53,7 +56,7 @@ fn row_icon(name: &str, cx: &App) -> Icon {
 }
 
 fn count(n: usize, cx: &App) -> Div {
-    div().ml_auto().flex_shrink_0().t_xs().text_color(cx.tokens().sidebar_muted_foreground).child(n.to_string())
+    div().ml_auto().flex_shrink_0().mono().t_px(11., 14.).text_color(cx.tokens().faint).child(n.to_string())
 }
 
 fn chevron(open: bool, cx: &App) -> Div {
@@ -68,7 +71,7 @@ impl Workspace {
         let t = cx.tokens();
         let selected = self.selection == sel;
         row(id, selected, cx)
-            .when(!selected, |r| r.medium().text_color(a(t.sidebar_foreground, 0.9)))
+            .when(!selected, |r| r.text_color(a(t.sidebar_foreground, 0.86)))
             .child(row_icon(icon, cx))
             .child(div().flex_1().truncate().child(label.to_string()))
             .when(n > 0, |r| r.child(count(n, cx)))
@@ -130,22 +133,16 @@ impl Workspace {
                     div()
                         .id("home")
                         .flex()
-                        .items_end()
-                        .gap_2()
+                        .items_center()
+                        .gap_2p5()
                         .cursor_pointer()
                         .hover(|s| s.opacity(0.8))
                         .on_click(cx.listener(|this, _, _, cx| this.select(Selection::All, cx)))
                         .child(img(logo).size(px(16.)).flex_shrink_0())
                         // wordmark: Outfit 600 with kerning and tracking -0.025em, outlined to SVG (20.92px font size); its baseline
                         // sits on the logo's bottom edge
-                        .child(
-                            gpui_kit::component::Icon::empty()
-                                .path("brand/wordmark.svg")
-                                .w(px(5048. / 1000. * 20.92))
-                                .h(px(1.26 * 20.92))
-                                .mb(px(-0.26 * 20.92 + 3.2))
-                                .text_color(t.foreground),
-                        ),
+                        // Hex's wordmark: small, heavy, widely tracked capitals
+                        .child(tracked("MINDPALACE", px(2.)).t_px(12.5, 16.).font_weight(FontWeight(640.)).text_color(t.foreground)),
                 ),
             )
             // Search, new note, undo/redo.
@@ -161,11 +158,11 @@ impl Workspace {
                         row("search", false, cx)
                             .gap_2()
                             .cursor_text()
-                            .medium()
-                            .text_color(a(t.sidebar_foreground, 0.9))
+                            .text_color(t.sidebar_muted_foreground)
                             .on_click(cx.listener(|this, _, window, cx| this.focus_search(window, cx)))
                             .child(row_icon("search", cx))
                             .child(div().flex_1().min_w_0().child(gpui_kit::component::input::Input::new(&self.search_input).appearance(false).px_0().t_sm()))
+                            .when(self.search.is_empty(), |d| d.child(div().flex().gap_0p5().child(kbd("Strg", &t)).child(kbd("K", &t))))
                             .when(!self.search.is_empty(), |d| {
                                 d.child(
                                     button("search-clear", BtnVariant::GhostMuted, BtnSize::IconMicro, cx).child(lucide("x").size_3()).on_click(cx.listener(|this, _, window, cx| {
@@ -198,8 +195,6 @@ impl Workspace {
                     })
                     .child(
                         row("new-note", false, cx)
-                            .medium()
-                            .text_color(a(t.sidebar_foreground, 0.9))
                             .on_click(cx.listener(|this, _, window, cx| this.open_new_note(window, cx)))
                             .child(row_icon("square-pen", cx))
                             .child(div().flex_1().truncate().child("Neue Notiz")),
@@ -211,8 +206,6 @@ impl Workspace {
                             .child(
                                 row("undo", false, cx)
                                     .flex_1()
-                                    .medium()
-                                    .text_color(a(t.sidebar_foreground, 0.9))
                                     .when(self.undo_stack.is_empty(), |d| d.opacity(0.64))
                                     .tip(self.undo_stack.last().map(|(l, _)| format!("Rückgängig: {l} (Strg+Z)")).unwrap_or_else(|| "Nichts rückgängig zu machen".into()))
                                     .on_click(cx.listener(|this, _, _, cx| this.undo(cx)))
@@ -249,12 +242,10 @@ impl Workspace {
                             .flex_shrink_0()
                             .items_center()
                             .gap_2()
+                            .mt_1()
                             .pl(rems(0.625))
                             .pr_1()
-                            .t_xs()
-                            .medium()
-                            .text_color(t.sidebar_muted_foreground)
-                            .child(div().flex_1().truncate().child("Themen"))
+                            .child(div().flex_1().child(caps("Themen", &t)))
                             .child(
                                 button("new-topic", BtnVariant::GhostMuted, BtnSize::IconXs, cx)
                                     .tip("Neues Thema")
@@ -310,7 +301,7 @@ impl Workspace {
         r = crate::dnd::drag_topic(r, &topic.id, &topic.name);
         r = self.drop_target(r, Some(topic.id.clone()), true, cx);
         if !selected {
-            r = if depth == 0 { r.medium().text_color(a(t.sidebar_foreground, 0.9)) } else { r.text_color(a(t.sidebar_foreground, 0.8)) };
+            r = if depth == 0 { r.text_color(a(t.sidebar_foreground, 0.86)) } else { r.text_color(t.sidebar_muted_foreground) };
         }
         r = if depth == 0 {
             let (border, bg, fg) = tile_tint(hue, &t);
@@ -324,8 +315,8 @@ impl Workspace {
                     .justify_center()
                     .rounded(px(5.))
                     .border_1()
-                    .border_color(border)
-                    .bg(bg)
+                    .border_color(a(border, 0.8))
+                    .bg(if selected { a(bg, 0.6) } else { bg })
                     .child(lucide(&icon).size_3().text_color(fg)),
             )
         } else {
@@ -334,7 +325,7 @@ impl Workspace {
         r = r
             .child(div().min_w_0().flex_1().truncate().child(topic.name.clone()))
             .when(agg.urgent > 0, |r| r.child(priority_icon(4, 12., cx)))
-            .when(agg.open > 0 && !hovered, |r| r.child(div().flex_shrink_0().t_xs().text_color(t.sidebar_muted_foreground).child(agg.open.to_string())))
+            .when(agg.open > 0 && !hovered, |r| r.child(div().flex_shrink_0().mono().t_px(11., 14.).text_color(t.faint).child(agg.open.to_string())))
             .when(hovered, |r| r.child(slide_in(
                 hover_slot()
                     .child(self.topic_menu(
@@ -404,7 +395,7 @@ impl Workspace {
             .when(e.priority > 0, |r| r.child(priority_icon(e.priority, 12., cx)))
             .child(div().min_w_0().flex_1().truncate().child(e.title.clone()))
             .when(!e.subtasks.is_empty(), |r| {
-                r.child(div().flex_shrink_0().t_xs().text_color(a(t.sidebar_muted_foreground, 0.8)).child(format!("{done}/{}", e.subtasks.len())))
+                r.child(div().flex_shrink_0().mono().t_px(11., 14.).text_color(t.faint).child(format!("{done}/{}", e.subtasks.len())))
             })
             .child(
                 div()
@@ -472,11 +463,16 @@ impl Workspace {
                         .rounded_control()
                         .px_2()
                         .t_sm()
-                        .medium()
-                        .text_color(a(t.sidebar_foreground, 0.9))
                         .border_1()
                         .border_color(transparent_black())
-                        .map(|d| if chat_open { d.bg(t.sidebar_row_active).shadow_xs5().border_color(a(t.sidebar_border, 0.7)) } else { d.hover(move |s| s.bg(hover)) })
+                        .map(|d| {
+                            if chat_open {
+                                let edge = t.plate_edge;
+                                d.bg(t.sidebar_row_active).text_color(t.sidebar_foreground).border_color(t.border).shadow(vec![BoxShadow { color: edge, offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true }])
+                            } else {
+                                d.text_color(t.sidebar_muted_foreground).hover(move |s| s.bg(hover))
+                            }
+                        })
                         .on_click(cx.listener(|this, _, window, cx| {
                             let next = crate::history::Location { sel: this.selection.clone(), chat: !this.chat_open };
                             this.remember_location(&next);

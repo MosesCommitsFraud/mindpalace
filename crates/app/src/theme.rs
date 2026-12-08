@@ -131,20 +131,25 @@ pub struct Tokens {
     pub toolbar_control_hover: Hsla,
     pub scrollbar_thumb: Hsla,
     pub placeholder: Hsla,
+    /// Third text level (Hex #777b82): meta, counts, hints.
+    pub faint: Hsla,
+    /// The lit top edge of a plate (inset highlight), Hex's machined look.
+    pub plate_edge: Hsla,
 }
 
 impl Global for Tokens {}
 
 impl Tokens {
-    /// Monochrome light palette (Linear/Hex direction): neutral greys, black as the action colour.
+    /// Light palette in Hex's language: warm paper canvas, white plates with hairlines, near-black ink.
     pub fn light() -> Self {
-        let fg = hex(0x18181b);
-        let muted_fg = hex(0x71717a);
-        // a light grey canvas so white cards read as raised (Hex / OpenCode)
-        let bg = hex(0xfafafa);
-        let sidebar = hex(0xf4f4f5);
-        let border = hex(0xe6e6e8);
-        let accent = hex(0xf1f1f2);
+        let fg = hex(0x0c0d0f);
+        let muted_fg = hex(0x63666c);
+        let faint = hex(0x8d9096);
+        let bg = hex(0xf6f6f4);
+        let sidebar = hex(0xf6f6f4);
+        let ink = |p: f32| mix_srgb(fg, p, TRANSPARENT);
+        let border = mix_srgb(fg, 0.1, bg);
+        let accent = mix_srgb(fg, 0.05, bg);
         Self {
             dark: false,
             background: bg.into(),
@@ -152,15 +157,15 @@ impl Tokens {
             card: WHITE.into(),
             popover: WHITE.into(),
             primary: fg.into(),
-            primary_foreground: WHITE.into(),
-            secondary: hex(0xf4f4f5).into(),
+            primary_foreground: hex(0xf6f6f4).into(),
+            secondary: mix_srgb(fg, 0.06, bg).into(),
             secondary_foreground: fg.into(),
-            muted: hex(0xf4f4f5).into(),
+            muted: mix_srgb(fg, 0.045, bg).into(),
             muted_foreground: muted_fg.into(),
             accent: accent.into(),
             border: border.into(),
-            input: hex(0xdedee1).into(),
-            ring: hex(0xa1a1aa).into(),
+            input: mix_srgb(fg, 0.15, bg).into(),
+            ring: hex(0x9b9da3).into(),
             destructive: oklch(63.7, 0.237, 25.331).into(),
             destructive_foreground: oklch(50.5, 0.213, 27.518).into(),
             success: oklch(69.6, 0.17, 162.48).into(),
@@ -172,42 +177,44 @@ impl Tokens {
             sidebar_foreground: fg.into(),
             sidebar_muted_foreground: muted_fg.into(),
             sidebar_control_surface: accent.into(),
-            sidebar_row_hover: hex(0xebebed).into(),
-            sidebar_row_active: hex(0xe4e4e7).into(),
+            sidebar_row_hover: ink(0.04).into(),
+            sidebar_row_active: WHITE.into(),
             sidebar_border: border.into(),
-            sidebar_icon: mix_srgb(muted_fg, 0.85, sidebar).into(),
+            sidebar_icon: faint.into(),
             toolbar_border: border.into(),
             toolbar_control: WHITE.into(),
             toolbar_control_hover: accent.into(),
-            scrollbar_thumb: hex(0xd4d4d8).into(),
-            placeholder: hex(0xa1a1aa).into(),
+            scrollbar_thumb: ink(0.16).into(),
+            placeholder: faint.into(),
+            faint: faint.into(),
+            plate_edge: C { r: 1., g: 1., b: 1., a: 0.9 }.into(),
         }
     }
 
-    /// Monochrome dark palette: near-black canvas, white as the action colour.
+    /// Dark palette from Hex: #070707 canvas, near-black plates with fine light hairlines, warm #f2f2ef ink.
     pub fn dark() -> Self {
-        let fg = hex(0xf4f4f5);
-        let muted_fg = hex(0x8b8b93);
-        let bg = hex(0x0b0b0c);
-        let sidebar = hex(0x0e0e0f);
-        let surface = hex(0x141415);
-        let w = |p: f32| mix_oklab(WHITE, p, TRANSPARENT);
+        let fg = hex(0xf2f2ef);
+        let muted_fg = hex(0x9b9da3);
+        let faint = hex(0x6f737a);
+        let bg = hex(0x070707);
+        let plate = hex(0x0e0e0f);
+        let w = |p: f32| mix_srgb(fg, p, TRANSPARENT);
         Self {
             dark: true,
             background: bg.into(),
             foreground: fg.into(),
-            card: surface.into(),
-            popover: hex(0x18181b).into(),
+            card: plate.into(),
+            popover: hex(0x111112).into(),
             primary: fg.into(),
-            primary_foreground: hex(0x0c0c0d).into(),
-            secondary: w(0.05).into(),
+            primary_foreground: hex(0x0c0d0f).into(),
+            secondary: w(0.06).into(),
             secondary_foreground: fg.into(),
             muted: w(0.04).into(),
             muted_foreground: muted_fg.into(),
             accent: w(0.06).into(),
-            border: w(0.08).into(),
-            input: w(0.12).into(),
-            ring: hex(0x52525b).into(),
+            border: w(0.1).into(),
+            input: w(0.14).into(),
+            ring: hex(0x4a4c52).into(),
             destructive: mix_srgb(oklch(63.7, 0.237, 25.331), 0.9, WHITE).into(),
             destructive_foreground: oklch(70.4, 0.191, 22.216).into(),
             success: oklch(69.6, 0.17, 162.48).into(),
@@ -215,19 +222,21 @@ impl Tokens {
             warning: oklch(76.9, 0.188, 70.08).into(),
             warning_foreground: oklch(82.8, 0.189, 84.429).into(),
             info: muted_fg.into(),
-            sidebar: sidebar.into(),
+            sidebar: bg.into(),
             sidebar_foreground: fg.into(),
             sidebar_muted_foreground: muted_fg.into(),
             sidebar_control_surface: w(0.04).into(),
-            sidebar_row_hover: w(0.045).into(),
-            sidebar_row_active: w(0.07).into(),
+            sidebar_row_hover: w(0.04).into(),
+            sidebar_row_active: plate.into(),
             sidebar_border: w(0.07).into(),
-            sidebar_icon: mix_srgb(muted_fg, 0.85, sidebar).into(),
+            sidebar_icon: faint.into(),
             toolbar_border: w(0.08).into(),
-            toolbar_control: surface.into(),
-            toolbar_control_hover: w(0.05).into(),
-            scrollbar_thumb: C { r: 1., g: 1., b: 1., a: 0.2 }.into(),
-            placeholder: hex(0x63636b).into(),
+            toolbar_control: plate.into(),
+            toolbar_control_hover: w(0.06).into(),
+            scrollbar_thumb: w(0.18).into(),
+            placeholder: faint.into(),
+            faint: faint.into(),
+            plate_edge: w(0.06).into(),
         }
     }
 

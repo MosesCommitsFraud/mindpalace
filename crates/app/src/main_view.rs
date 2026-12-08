@@ -187,8 +187,8 @@ impl Workspace {
             .min_w_0()
             .items_center()
             .gap_2p5()
-            .child(div().flex().flex_shrink_0().items_center().child(lucide(&icon).size_5().text_color(icon_color)))
-            .child(div().min_w_0().overflow_hidden().t_xl().semibold().text_color(t.foreground).child(tracked(&title, px(-0.53))))
+            .child(plate(&t).flex().flex_shrink_0().size_8().items_center().justify_center().rounded(px(8.)).child(lucide(&icon).size_4().text_color(icon_color)))
+            .child(div().min_w_0().overflow_hidden().t_px(20., 28.).semibold().text_color(t.foreground).child(tracked(&title, px(-0.4))))
             .child(
                 div()
                     .ml_auto()
@@ -258,7 +258,6 @@ impl Workspace {
                 .px_2()
                 .rounded_control()
                 .t_sm()
-                .medium()
                 .text_color(tk.muted_foreground)
                 .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                 .child(lucide(icon).size_3p5())
@@ -279,11 +278,15 @@ impl Workspace {
                     .border_color(outline)
                     .shadow(if focused {
                         vec![
+                            BoxShadow { color: t.plate_edge, offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true },
                             BoxShadow { color: a(t.foreground, if t.dark { 0.10 } else { 0.06 }), offset: point(px(0.), px(0.)), blur_radius: px(14.), spread_radius: px(0.), inset: false },
                             BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.3 } else { 0.05 }), offset: point(px(0.), px(4.)), blur_radius: px(12.), spread_radius: px(-4.), inset: false },
                         ]
                     } else {
-                        vec![BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.0 } else { 0.04 }), offset: point(px(0.), px(1.)), blur_radius: px(3.), spread_radius: px(0.), inset: false }]
+                        vec![
+                            BoxShadow { color: t.plate_edge, offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true },
+                            BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.0 } else { 0.04 }), offset: point(px(0.), px(1.)), blur_radius: px(3.), spread_radius: px(0.), inset: false },
+                        ]
                     })
                     .child(
                         // Body px-4 pt-4 pb-2 around a textarea with leading-relaxed (1.625) and 2 rows minimum. The kit
@@ -570,17 +573,19 @@ impl Workspace {
                     .w_full()
                     .items_center()
                     .gap_2()
-                    .t_px(13., 19.5)
-                    .child(div().medium().text_color(a(t.foreground, 0.8)).child(if complete { "Alles erledigt" } else { "Fortschritt" }))
+                    .child(caps(if complete { "Alles erledigt" } else { "Fortschritt" }, t))
+                    .when(complete, |d| d.child(lit_dot(true, 5., t)))
                     .child(
                         div()
                             .ml_auto()
                             .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .text_color(t.muted_foreground)
-                            .child(format!("{} von {} Aufgaben", st.done, tasks))
-                            .when(!complete, |d| d.child(div().medium().text_color(a(t.foreground, 0.8)).child(format!("{pct} %")))),
+                            .items_baseline()
+                            .gap_2()
+                            .mono()
+                            .t_px(11.5, 16.)
+                            .text_color(t.faint)
+                            .child(format!("{}/{} Aufgaben", st.done, tasks))
+                            .when(!complete, |d| d.child(div().t_px(13., 16.).text_color(t.foreground).child(format!("{pct}%")))),
                     ),
             )
             .when(!complete, |d| {
@@ -618,13 +623,12 @@ impl Workspace {
                             .rounded_lg()
                             .px(r(0.625))
                             .t_px(13., 19.5)
-                            .medium()
-                            .text_color(a(t.foreground, 0.8))
+                            .text_color(a(t.foreground, 0.86))
                             .cursor_pointer()
                             .hover(move |s| s.bg(row_hover))
-                            .child(lucide("file-text").size_4().flex_shrink_0().text_color(t.muted_foreground))
+                            .child(lucide("file-text").size_4().flex_shrink_0().text_color(t.faint))
                             .child(div().min_w_0().flex_1().truncate().child("Zusammenfassung"))
-                            .child(div().t_xs().font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(time::format_date_time(s.at)))
+                            .child(div().mono().t_px(11., 14.).text_color(t.faint).child(time::format_date_time(s.at)))
                             .child(lucide("chevron-right").size_4().flex_shrink_0().text_color(t.muted_foreground)),
                     )
                     .child({
@@ -651,14 +655,14 @@ impl Workspace {
     fn details_card(&self, st: Stats, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
         let tasks = st.open + st.done;
-        let line = a(t.border, 0.5);
+        let line = a(t.border, 0.8);
         let wide = self.page_width.get() >= 42. * crate::REM;
         let summary = self.summary_row(cx);
         let cells: Vec<AnyElement> = Self::stat_rows(st)
             .into_iter()
             .enumerate()
             .map(|(i, (icon, value, label, red))| {
-                let hover = over(a(t.accent, 0.4), t.background);
+                let hover = a(t.foreground, if t.dark { 0.03 } else { 0.025 });
                 let cell = div().id(("stat", i)).flex().flex_1().min_w_0().cursor_pointer().hover(move |s| s.bg(hover)).when(i > 0, |d| d.border_l_1().border_color(line));
                 if wide {
                     cell.flex_col()
@@ -666,7 +670,8 @@ impl Workspace {
                         .gap_0p5()
                         .px_4()
                         .py_3()
-                        .child(div().t_lg().semibold().text_color(if red { t.destructive } else { t.foreground }).child(value.to_string()))
+                        .gap_1()
+                        .child(div().mono().t_px(22., 26.).text_color(if red { t.destructive } else if value == 0 { t.faint } else { t.foreground }).child(value.to_string()))
                         .child(div().max_w_full().truncate().t_xs().text_color(t.muted_foreground).child(label))
                         .into_any_element()
                 } else {
@@ -676,20 +681,12 @@ impl Workspace {
                         .px_2()
                         .py_2p5()
                         .child(Self::stat_icon(icon, red, &t, cx))
-                        .child(div().t_base().semibold().text_color(if red { t.destructive } else { t.foreground }).child(value.to_string()))
+                        .child(div().mono().t_base().text_color(if red { t.destructive } else { t.foreground }).child(value.to_string()))
                         .into_any_element()
                 }
             })
             .collect();
-        div()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .rounded_xl()
-            .border_1()
-            .border_color(a(t.border, 0.6))
-            .bg(over(a(t.card, 0.4), t.background))
-            .shadow_xs5()
+        surface_card(&t)
             .when(tasks > 0, |el| el.child(div().border_b_1().border_color(line).map(|d| if wide { d.px_4() } else { d.px_3() }).py(r(0.625)).child(Self::progress_block(st, &t))))
             .child(div().flex().children(cells))
             .when_some(summary, |el, s| el.child(div().border_t_1().border_color(line).child(s)))
@@ -702,15 +699,7 @@ impl Workspace {
         let line = a(t.border, 0.65);
         let row_hover = if t.dark { hsla(0., 0., 1., 0.08) } else { hsla(0., 0., 0., 0.035) };
         let summary = self.summary_row(cx);
-        div()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .rounded_2xl()
-            .border_1()
-            .border_color(if t.dark { a(gpui_kit::white(), 0.1) } else { a(t.border, 0.8) })
-            .bg(t.popover)
-            .shadow(vec![BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.5 } else { 0.08 }), offset: point(px(0.), px(8.)), blur_radius: px(24.), spread_radius: px(-12.), inset: false }])
+        surface_card(&t)
             .when(tasks > 0, |el| el.child(div().border_b_1().border_color(line).px_4().pt(r(0.875)).pb_3().child(Self::progress_block(st, &t))))
             .child(div().flex().flex_col().p_1p5().children(Self::stat_rows(st).into_iter().enumerate().map(|(i, (icon, value, label, red))| {
                 div()
@@ -724,13 +713,12 @@ impl Workspace {
                     .rounded_lg()
                     .px(r(0.625))
                     .t_px(13., 19.5)
-                    .medium()
-                    .text_color(a(t.foreground, 0.8))
+                    .text_color(t.muted_foreground)
                     .cursor_pointer()
                     .hover(move |s| s.bg(row_hover))
                     .child(Self::stat_icon(icon, red, &t, cx))
                     .child(div().min_w_0().flex_1().truncate().child(label))
-                    .child(div().text_color(if red { t.destructive } else { t.foreground }).child(value.to_string()))
+                    .child(div().mono().text_color(if red { t.destructive } else if value == 0 { t.faint } else { t.foreground }).child(value.to_string()))
             })))
             .when_some(summary, |el, s| el.child(div().border_t_1().border_color(line).child(s)))
     }
