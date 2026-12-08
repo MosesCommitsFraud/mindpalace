@@ -297,7 +297,7 @@ fn slide_down(el: Div) -> impl IntoElement {
 
 #[cfg(test)]
 mod tests {
-    #[test]
+    #[::core::prelude::v1::test]
     fn token_needs_whitespace_before_at() {
         assert_eq!(super::token_at("Hallo @ms", 9), Some((6, "ms".into())));
         assert_eq!(super::token_at("@", 1), Some((0, String::new())));

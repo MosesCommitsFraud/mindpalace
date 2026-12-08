@@ -322,7 +322,7 @@ mod tests {
         [(c.r * 255.).round() as u8, (c.g * 255.).round() as u8, (c.b * 255.).round() as u8]
     }
 
-    #[test]
+    #[::core::prelude::v1::test]
     fn oklch_matches_browser() {
         // Values rendered by Chromium (canvas) in the Electron app.
         let near = |c: C, e: [u8; 3]| {
@@ -337,7 +337,7 @@ mod tests {
         assert_eq!(rgb8(oklch(100., 0., 0.)), [255, 255, 255]);
     }
 
-    #[test]
+    #[::core::prelude::v1::test]
     fn mix_with_transparent_keeps_color() {
         let c = mix_oklab(WHITE, 0.08, TRANSPARENT);
         assert!((c.a - 0.08).abs() < 1e-4);

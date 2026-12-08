@@ -69,7 +69,7 @@ impl Hotkey {
 
 #[cfg(test)]
 mod tests {
-    #[test]
+    #[::core::prelude::v1::test]
     fn electron_accelerators_parse() {
         for a in ["Alt+Shift+N", "CommandOrControl+Shift+Space", "Ctrl+Alt+M"] {
             assert!(global_hotkey::hotkey::HotKey::from_str(&super::translate(a)).is_ok(), "{a}");

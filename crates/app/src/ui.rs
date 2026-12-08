@@ -369,7 +369,7 @@ pub fn logo_svg(dark: bool) -> String {
 mod tests {
     use super::*;
 
-    #[test]
+    #[::core::prelude::v1::test]
     fn hue_matches_js_hash() {
         // JS: for (ch of "ifjtsdkb8co4") h = (h*31 + code) >>> 0
         let mut h: u64 = 0;
