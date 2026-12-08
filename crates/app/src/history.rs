@@ -234,7 +234,7 @@ impl Workspace {
             .right_4()
             .bottom_4()
             .flex()
-            .max_w(rems(32.))
+            .max_w(rems(40.))
             .items_center()
             .gap_3()
             .rounded(px(12.))

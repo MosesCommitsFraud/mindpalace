@@ -301,6 +301,17 @@ impl Workspace {
         this.refresh_usage(cx);
         this.apply_debug_view();
         this.debug_settings_search(window, cx);
+        // MINDPALACE_DEBUG_TOAST="text": an undo toast every few seconds (screenshots)
+        if let Ok(text) = std::env::var("MINDPALACE_DEBUG_TOAST") {
+            // shown again every 5 s, so a late screenshot still catches one
+            cx.spawn(async move |this, cx| loop {
+                cx.background_executor().timer(std::time::Duration::from_millis(5000)).await;
+                if this.update(cx, |ws, cx| ws.show_toast(text.clone(), crate::history::ToastKind::Undo, cx)).is_err() {
+                    break;
+                }
+            })
+            .detach();
+        }
         this
     }
 
