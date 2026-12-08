@@ -175,6 +175,15 @@ impl Workspace {
                                 cx.notify();
                             })),
                     )
+                    .child({
+                        // how much of this person's work is done, as a short dot bar
+                        let all = self.data.entries.iter().filter(|e| e.is_task() && !e.archived && e.assignee.as_deref() == code.map(|c| c.as_str())).count();
+                        let done = all.saturating_sub(tasks.len());
+                        div()
+                            .w(rems(3.))
+                            .flex_shrink_0()
+                            .when(all > 0, |d| d.child(crate::dotscope::strip(format!("person-{key}"), done as f32 / all as f32, 1, 3.2, &t)))
+                    })
                     .child(
                         div()
                             .mono()
