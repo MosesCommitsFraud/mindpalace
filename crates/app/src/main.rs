@@ -10,6 +10,7 @@ mod dnd;
 mod editor;
 mod entries;
 mod history;
+mod icon_picker;
 mod main_view;
 mod onboarding;
 mod palette;

@@ -3,6 +3,7 @@ pub mod ai;
 pub mod capture;
 pub mod chat;
 pub mod http;
+pub mod icons;
 pub mod local_caps;
 pub mod local_model;
 pub mod markdown;

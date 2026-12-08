@@ -120,6 +120,8 @@ impl Workspace {
         let i = id.to_string();
         v.push(MenuEntry::item_win("pencil", "Umbenennen", move |ws, window, cx| ws.start_inline(Inline::Rename { topic: i.clone() }, window, cx)));
         let i = id.to_string();
+        v.push(MenuEntry::item_win("shapes", "Symbol …", move |ws, window, cx| ws.open_palette(crate::palette::Palette::IconPick(i.clone()), window, cx)));
+        let i = id.to_string();
         v.push(MenuEntry::item_win("folder-plus", "Unterthema anlegen", move |ws, window, cx| ws.start_inline(Inline::NewTopic { parent: Some(i.clone()) }, window, cx)));
         let i = id.to_string();
         v.push(MenuEntry::item_win("square-check", "Aufgabe anlegen", move |ws, window, cx| ws.start_inline(Inline::NewTask { topic: i.clone() }, window, cx)));
