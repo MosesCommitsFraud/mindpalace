@@ -252,3 +252,112 @@ mod tests {
         assert!(p.contains("- Kunden › LITEF › Produkte"));
     }
 }
+
+/// ai.ts SUMMARY_SCHEMA.
+pub fn summary_schema() -> Value {
+    let s = serde_json::json!({ "type": "string" });
+    serde_json::json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items", "facts"],
+        "properties": {
+            "items": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["who", "when", "what"], "properties": { "who": s, "when": s, "what": s } } },
+            "facts": { "type": "array", "items": s }
+        }
+    })
+}
+
+/// ai.ts buildEntriesSummaryPrompt: summary over any set of entries.
+pub fn build_entries_summary_prompt(data: &MindpalaceData, what: &str, list: &[&crate::model::Entry]) -> String {
+    let idx = crate::markdown::TopicIndex::new(&data.topics);
+    let fmt = |e: &crate::model::Entry| {
+        let state = if e.is_task() { if e.done { "erledigt" } else if e.urgent { "offen, dringend" } else { "offen" } } else { "Gedanke" };
+        let mut s = format!("- [{state}] {}", e.title);
+        if let Some(a) = &e.assignee {
+            s += &format!(" [{a}]");
+        }
+        if let Some(d) = &e.due {
+            s += &format!(" (fällig {d})");
+        }
+        s += &format!(" — Ort: {}", idx.path_label(e.topic_id.as_deref()));
+        if !e.body.is_empty() {
+            s += &format!("\n  {}", e.body);
+        }
+        for b in &e.bullets {
+            s += &format!("\n  • {b}");
+        }
+        for st in &e.subtasks {
+            s += &format!("\n  {} {}", if st.done { "☑" } else { "☐" }, st.text);
+        }
+        s
+    };
+    let entries = list.iter().map(|e| fmt(e)).collect::<Vec<_>>().join("\n");
+    format!(
+        "Fasse {what} knallhart zusammen: wer macht was bis wann. Unten stehen die Gedanken und Aufgaben dazu.
+- items: jede offene Aufgabe bzw. offene Unteraufgabe als eine Zeile, die zusammengehöriges bündelt. Erledigtes weglassen.
+  - who: Kürzel des Bearbeiters genau wie in [ ] angegeben, sonst leerer String.
+  - when: Fälligkeit als JJJJ-MM-TT, sonst leerer String. Nichts erfinden.
+  - what: was konkret zu tun ist, im Infinitiv, max. ~70 Zeichen.
+- facts: höchstens 4 harte Fakten aus den Gedanken (Entscheidungen, Zahlen, Termine), je ein kurzer Satz. Leer lassen, wenn es keine gibt.
+VERBOTEN: Einleitungen, Beschreibungen worum es im Thema geht oder was für Aufgaben das sind (also nicht „X bündelt Aufgaben rund um …“), Bewertungen, allgemeine Ratschläge.
+Reiner Text ohne Markdown-Zeichen.
+{STYLE_RULES}
+
+Heute: {}
+Einträge:
+{}",
+        crate::time::local_date_stamp(),
+        if entries.is_empty() { "- (keine)".to_string() } else { entries }
+    )
+}
+
+/// ai.ts buildSummaryPrompt: a topic with its subtopics.
+pub fn build_summary_prompt(data: &MindpalaceData, topic_id: &str) -> String {
+    let ids = data.subtree_ids(topic_id);
+    let list: Vec<&crate::model::Entry> = data.entries.iter().filter(|e| !e.archived && e.topic_id.as_ref().is_some_and(|t| ids.contains(t))).collect();
+    build_entries_summary_prompt(data, &format!("das Thema „{}“", data.topic_path(topic_id)), &list)
+}
+
+/// MainView.tsx summarize: the stored text ("Wer · Wann · Was" rows "who | YYYY-MM-DD | what", then facts).
+pub fn summary_text(result: &Value) -> String {
+    let clean = |x: &str| x.replace(['|', '\n'], " ").split_whitespace().collect::<Vec<_>>().join(" ");
+    let get = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let mut items: Vec<(String, String, String)> = result
+        .get("items")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .map(|i| {
+                    let when = get(i, "when").trim().to_string();
+                    let ok = when.len() == 10 && when.as_bytes()[4] == b'-' && when.as_bytes()[7] == b'-' && when.chars().filter(char::is_ascii_digit).count() == 8;
+                    (clean(&get(i, "who")), if ok { when } else { String::new() }, clean(&get(i, "what")))
+                })
+                .filter(|(_, _, w)| !w.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    items.sort_by(|a, b| (if a.1.is_empty() { "9999" } else { &a.1 }).cmp(if b.1.is_empty() { "9999" } else { &b.1 }));
+    let facts: Vec<String> = result.get("facts").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(clean).filter(|f| !f.is_empty()).collect()).unwrap_or_default();
+    let mut lines = vec!["Wer · Wann · Was".to_string()];
+    lines.extend(items.into_iter().map(|(who, when, what)| format!("- {who} | {when} | {what}")));
+    if !facts.is_empty() {
+        lines.push(String::new());
+        lines.push("Festgehalten".into());
+        lines.extend(facts.into_iter().map(|f| format!("- {f}")));
+    }
+    lines.join("\n")
+}
+
+#[cfg(test)]
+mod summary_tests {
+    #[test]
+    fn summary_text_sorts_by_date_and_drops_bad_dates() {
+        let v = serde_json::json!({ "items": [
+            { "who": "MS", "when": "", "what": "Später" },
+            { "who": "MH", "when": "2026-12-09", "what": "Spesen | erstellen" },
+            { "who": "", "when": "morgen", "what": "X" }
+        ], "facts": ["Budget 5k"] });
+        let t = super::summary_text(&v);
+        assert_eq!(t, "Wer · Wann · Was\n- MH | 2026-12-09 | Spesen erstellen\n- MS |  | Später\n-  |  | X\n\nFesthalten".replace("Festhalten", "Festgehalten\n- Budget 5k"));
+    }
+}

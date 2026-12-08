@@ -99,6 +99,8 @@ pub struct Workspace {
     pub palette: Option<crate::palette::Palette>,
     pub palette_input: Entity<InputState>,
     pub palette_index: usize,
+    /// Summary key being generated ("all", "unsorted" or a topic id).
+    pub summarizing: Option<String>,
     _subs: Vec<Subscription>,
 }
 
@@ -211,6 +213,7 @@ impl Workspace {
             palette: None,
             palette_input,
             palette_index: 0,
+            summarizing: None,
             _subs: vec![sub, search_sub, inline_sub, palette_sub],
         };
         // Capture.tsx autoFocus: the composer has the keyboard at startup

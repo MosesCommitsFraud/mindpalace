@@ -200,8 +200,10 @@ impl Workspace {
                         let full = self.page_width.get() >= 42. * crate::REM;
                         d.child(
                             button("summarize", BtnVariant::Outline, if full { BtnSize::Sm } else { BtnSize::IconSm }, cx)
+                                .when(self.summarizing.is_some(), |b| b.opacity(0.6))
                                 .child(provider_icon(&self.settings).size_4())
-                                .when(full, |b| b.child(label)),
+                                .when(full, |b| b.child(if self.summarizing.is_some() { "Fasse zusammen …".to_string() } else { label }))
+                                .on_click(cx.listener(|this, _, _, cx| this.summarize(cx))),
                         )
                     })
                     .when(matches!(self.selection, Selection::Trash) && !self.data.trash.is_empty(), |d| {
@@ -588,7 +590,22 @@ impl Workspace {
                             .child(div().t_xs().font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(time::format_date_time(s.at)))
                             .child(lucide("chevron-right").size_4().flex_shrink_0().text_color(t.muted_foreground)),
                     )
-                    .child(button("summary-menu", BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("ellipsis").size(btn_icon_size(BtnSize::IconXs)))),
+                    .child({
+                        use crate::select::MenuEntry;
+                        let copy = s.text.clone();
+                        crate::select::menu(
+                            "summary-menu-p",
+                            button("summary-menu", BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("ellipsis").size(btn_icon_size(BtnSize::IconXs))),
+                            vec![
+                                MenuEntry::item("refresh-cw", "Neu zusammenfassen", |ws, cx| ws.summarize(cx)),
+                                MenuEntry::item("copy", "Kopieren", move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))),
+                                MenuEntry::Separator,
+                                MenuEntry::item("trash", "Entfernen", |ws, cx| ws.remove_summary(cx)).destructive(),
+                            ],
+                            rems(13.),
+                            cx,
+                        )
+                    }),
             ),
         )
     }

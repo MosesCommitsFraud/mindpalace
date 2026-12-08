@@ -16,6 +16,7 @@ mod providers_page;
 mod settings_view;
 mod select;
 mod sidebar;
+mod summary;
 mod state;
 mod theme;
 mod topics;
