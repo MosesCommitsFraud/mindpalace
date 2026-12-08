@@ -72,12 +72,7 @@ fn progress_count(key: String, done: usize, total: usize, line_w: Rems, t: &Toke
         .mono()
         .t_px(12., 16.)
         .text_color(if complete { tone } else { a(t.foreground, 0.7) })
-        .child(if complete {
-            // complete: one lit Hex dot
-            lit_dot(true, 6., t).into_any_element()
-        } else {
-            div().w(line_w).flex_shrink_0().child(crate::dotscope::strip(key, if total > 0 { done as f32 / total as f32 } else { 0. }, 1, 3.2, t)).into_any_element()
-        })
+        .child(div().w(line_w).flex_shrink_0().child(crate::dotscope::strip(key, if total > 0 { done as f32 / total as f32 } else { 0. }, 1, 3.2, t)))
         .child(div().flex().child(done.to_string()).child(div().text_color(t.faint).child(format!("/{total}"))))
 }
 
@@ -204,15 +199,6 @@ impl Workspace {
                     }
                 })
                 .gap_1p5()
-                // the active tab carries a lit Hex dot
-                .when(on, |d| {
-                    let dot = lit_dot(true, 4., &tk);
-                    d.child(dot.with_animation(
-                        SharedString::from(format!("seg-dot-{id}")),
-                        Animation::new(crate::ui::anim_ms(260)).with_easing(ease_out_quint()),
-                        |el, d| el.opacity(d).size(px(1. + 3. * d)),
-                    ))
-                })
                 .map(|d| {
                     if seg_labels {
                         d.child(label).child(div().mono().t_px(11., 14.).text_color(if on { tk.muted_foreground } else { tk.faint }).child(n.to_string()))
@@ -799,11 +785,12 @@ impl Workspace {
         if is_task && !e.done {
             let label = ["Keine Priorität", "Niedrig", "Mittel", "Hoch", "Dringend"][e.priority.min(4) as usize];
             let mut prio = vec![];
+            const PRIO_ICON: [&str; 5] = ["prio:0", "prio:1", "prio:2", "prio:3", "prio:4"];
             for (p, name) in [(4u8, "Dringend"), (3, "Hoch"), (2, "Mittel"), (1, "Niedrig"), (0, "Keine Priorität")] {
                 let id = id.clone();
-                prio.push(MenuEntry::item("chevron-right", name, move |ws, cx| ws.set_priority(&id, p, cx)).no_icon().checked(name == label));
+                prio.push(MenuEntry::item(PRIO_ICON[p as usize], name, move |ws, cx| ws.set_priority(&id, p, cx)).checked(name == label));
             }
-            items.push(MenuEntry::sub("signal", "Priorität", prio).detail(label));
+            items.push(MenuEntry::sub(PRIO_ICON[e.priority.min(4) as usize], "Priorität", prio).detail(label));
         }
         let mut remind = self.reminder_menu(e);
         if !remind.is_empty() {

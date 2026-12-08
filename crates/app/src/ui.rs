@@ -207,8 +207,43 @@ pub fn topic_icon_name(key: Option<&str>, open: bool) -> String {
     }
 }
 
-/// PriorityIcon.tsx: Linear-style bars, red square for Dringend. `size` in px (default 14).
+/// A dot-column level meter (Hex): `max` columns of LED cells growing in height, the first `level` lit with the
+/// halo, the rest faint cells. Fits a `size` px square. Used for priority and thinking effort. Static quads.
+pub fn dot_level(level: usize, max: usize, size: f32, color: Hsla, t: &Tokens) -> Div {
+    let max = max.max(1);
+    let rows = 4usize;
+    let gap = (size * 0.09).max(1.);
+    let cell = ((size - (rows as f32 - 1.) * gap) / rows as f32).max(1.5);
+    let w = max as f32 * cell + (max as f32 - 1.) * gap;
+    let glow = a(color, if t.dark { 0.55 } else { 0.3 });
+    let faint = a(t.foreground, if t.dark { 0.16 } else { 0.13 });
+    div().flex().flex_shrink_0().items_end().gap(px(gap)).w(px(w)).h(px(size)).children((0..max).map(move |i| {
+        // column i is (i+1)/max of the full height, at least one cell
+        let h = (((i + 1) * rows) as f32 / max as f32).ceil().max(1.) as usize;
+        let on = i < level;
+        div().flex().flex_col().gap(px(gap)).children((0..h).map(move |_| {
+            let d = div().size(px(cell)).rounded(px(cell * 0.3));
+            if on {
+                d.bg(color).shadow(vec![BoxShadow { color: glow, offset: point(px(0.), px(0.)), blur_radius: px(cell * 1.5), spread_radius: px(0.), inset: false }])
+            } else {
+                d.bg(faint)
+            }
+        }))
+    }))
+}
+
+/// Priority as a dot-column meter: three columns; Dringend lights all three in red. `size` in px (default 14).
 pub fn priority_icon(p: u8, size: f32, cx: &App) -> AnyElement {
+    let t = cx.tokens();
+    match p {
+        4 => dot_level(3, 3, size, t.destructive, t).into_any_element(),
+        p => dot_level(p as usize, 3, size, t.foreground, t).into_any_element(),
+    }
+}
+
+/// PriorityIcon.tsx: Linear-style bars, red square for Dringend. `size` in px (default 14).
+#[allow(dead_code)]
+fn priority_bars(p: u8, size: f32, cx: &App) -> AnyElement {
     let t = cx.tokens();
     let s = size / 14.;
     let rect = |x: f32, y: f32, w: f32, h: f32, r: f32, c: Hsla| div().absolute().left(px(x * s)).top(px(y * s)).w(px(w * s)).h(px(h * s)).rounded(px(r * s)).bg(c);

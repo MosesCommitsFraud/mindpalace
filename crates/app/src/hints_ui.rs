@@ -51,7 +51,6 @@ fn hint_bar(t: &Tokens, icon: &str, info: bool) -> Div {
         .t_sm()
         .text_color(t.foreground)
         // info hints carry a lit dot (Hex), quiet ones just their icon
-        .when(info, |d| d.child(lit_dot(true, 5., t)))
         .child(lucide(icon).size_4().flex_shrink_0().text_color(if info { t.foreground } else { t.muted_foreground }))
 }
 

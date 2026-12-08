@@ -15,11 +15,17 @@ pub struct SelectOption {
     pub value: String,
     pub label: String,
     pub icon: Option<Rc<dyn Fn() -> Icon>>,
+    /// Drawn in place of the icon (a dot meter), with the popup's tokens.
+    pub glyph: Option<Rc<dyn Fn(&crate::theme::Tokens) -> AnyElement>>,
 }
 
 impl SelectOption {
     pub fn new(value: impl Into<String>, label: impl Into<String>) -> Self {
-        Self { value: value.into(), label: label.into(), icon: None }
+        Self { value: value.into(), label: label.into(), icon: None, glyph: None }
+    }
+    pub fn glyph(mut self, f: impl Fn(&crate::theme::Tokens) -> AnyElement + 'static) -> Self {
+        self.glyph = Some(Rc::new(f));
+        self
     }
     pub fn icon(mut self, f: impl Fn() -> Icon + 'static) -> Self {
         self.icon = Some(Rc::new(f));
@@ -184,14 +190,6 @@ pub fn segmented(
                         d.text_color(t.muted_foreground).hover(move |s| s.text_color(hover))
                     }
                 })
-                // the chosen segment carries a lit dot that grows in
-                .when(on, |d| {
-                    d.child(lit_dot(true, 4., &t).with_animation(
-                        SharedString::from(format!("segdot-{id}-{i}")),
-                        Animation::new(crate::ui::anim_ms(260)).with_easing(ease_out_quint()),
-                        |el, d| el.opacity(d).size(px(1. + 3. * d)),
-                    ))
-                })
                 .child(label.to_string())
                 .on_click(cx.listener(move |ws, _, window, cx| {
                     f(ws, &v, window, cx);
@@ -283,6 +281,7 @@ pub fn select(
                 .when(selected, |d| d.medium().bg(a(t.foreground, 0.08)))
                 .hover(move |s| s.bg(hover))
                 .when_some(o.icon.clone(), |d, f| d.child(div().flex().flex_shrink_0().text_color(a(t.muted_foreground, 0.8)).child(f().size_4())))
+                .when_some(o.glyph.clone(), |d, f| d.child(div().flex().w_4().flex_shrink_0().justify_center().child(f(&t))))
                 .child(div().min_w_0().flex_1().truncate().child(o.label.clone()))
                 .when(selected, |d| d.child(lucide("check").size_3p5().flex_shrink_0()))
                 .on_click(cx.listener(move |state, _, window, cx| {
@@ -348,18 +347,13 @@ impl MenuEntry {
     }
 }
 
-/// The menus' dot cursor: a small lit dot in the row's left gutter, visible while the row is hovered.
-fn dot_cursor(group: SharedString, t: &crate::theme::Tokens) -> Div {
-    div()
-        .absolute()
-        .left(px(3.))
-        .top_0()
-        .bottom_0()
-        .flex()
-        .items_center()
-        .opacity(0.)
-        .group_hover(group, |s| s.opacity(1.))
-        .child(lit_dot(true, 3., t))
+/// A menu row's icon: a Lucide name, or "prio:N" for the priority dot meter.
+fn menu_icon(name: &str, t: &crate::theme::Tokens) -> AnyElement {
+    match name.strip_prefix("prio:").and_then(|n| n.parse::<usize>().ok()) {
+        Some(4) => div().flex().w_4().flex_shrink_0().justify_center().child(dot_level(3, 3, 13., t.destructive, t)).into_any_element(),
+        Some(p) => div().flex().w_4().flex_shrink_0().justify_center().child(dot_level(p, 3, 13., t.foreground, t)).into_any_element(),
+        None => lucide(name).size_4().flex_shrink_0().into_any_element(),
+    }
 }
 
 /// An open right-click menu: where, which rows, and an opened submenu.
@@ -435,7 +429,7 @@ impl Workspace {
                     .px_2()
                     .t_sm()
                     .hover(move |s| s.bg(hover))
-                    .when_some(*icon, |d, ic| d.child(lucide(ic).size_4().flex_shrink_0()))
+                    .when_some(*icon, |d, ic| d.child(menu_icon(ic, &t)))
                     .child(div().min_w_0().flex_1().child(label.clone()))
                     .when_some(detail.clone(), |d, x| d.child(div().pl_3().mono().t_px(12., 16.).text_color(t.faint).child(x)))
                     .child(lucide("chevron-right").size_3p5().flex_shrink_0().text_color(t.muted_foreground))
@@ -449,24 +443,21 @@ impl Workspace {
                 MenuEntry::Item { icon, label, detail, destructive, checked, action } => {
                     let fg = if *destructive { t.destructive_foreground } else { t.foreground };
                     let action = action.clone();
-                    let grp = SharedString::from(format!("ctx-item-{i}"));
                     div()
                         .id(("ctx-item", i))
-                        .group(grp.clone())
-                        .relative()
+                            .relative()
                         .flex()
                         .min_h(px(30.))
                         .cursor_pointer()
                         .items_center()
                         .gap_2()
                         .rounded_control()
-                        .pl(px(12.))
-                        .pr_2()
-                        .child(dot_cursor(grp, &t))
+                        .px_2()
+
                         .t_sm()
                         .text_color(fg)
                         .hover(move |s| s.bg(hover))
-                        .when_some(*icon, |d, ic| d.child(lucide(ic).size_4().flex_shrink_0()))
+                        .when_some(*icon, |d, ic| d.child(menu_icon(ic, &t)))
                         .child(div().min_w_0().flex_1().child(label.clone()))
                         .when_some(detail.clone(), |d, x| d.child(div().pl_3().mono().t_px(12., 16.).text_color(t.faint).child(x)))
                         .when(*checked, |d| d.child(lucide("check").size_3p5().flex_shrink_0()))
@@ -608,7 +599,7 @@ fn menu_rows(entries: &[MenuEntry], id: &'static str, ws: &WeakEntity<Workspace>
                     .t_sm()
                     .text_color(t.foreground)
                     .hover(move |s| s.bg(hover))
-                    .when_some(*icon, |d, i| d.child(lucide(i).size_4().flex_shrink_0()))
+                    .when_some(*icon, |d, i| d.child(menu_icon(i, t)))
                     .child(div().min_w_0().flex_1().child(label.clone()))
                     .when_some(detail.clone(), |d, x| d.child(div().ml_auto().pl_3().mono().t_px(12., 16.).text_color(t.faint).child(x)))
                     .child(lucide("chevron-right").size_3p5().flex_shrink_0().text_color(t.muted_foreground))
@@ -627,10 +618,8 @@ fn menu_rows(entries: &[MenuEntry], id: &'static str, ws: &WeakEntity<Workspace>
                 let icon_fg = fg;
                 let ws = ws.clone();
                 let action = action.clone();
-                let grp = SharedString::from(format!("{id}-{i}"));
                 div()
                     .id((id, i))
-                    .group(grp.clone())
                     .relative()
                     .flex()
                     .min_h_7()
@@ -638,14 +627,13 @@ fn menu_rows(entries: &[MenuEntry], id: &'static str, ws: &WeakEntity<Workspace>
                     .items_center()
                     .gap_2()
                     .rounded(rems(0.25))
-                    .pl(px(12.))
-                    .pr_2()
-                    .child(dot_cursor(grp, t))
+                    .px_2()
+
                     .py_1()
                     .t_sm()
                     .text_color(fg)
                     .hover(move |s| s.bg(hover))
-                    .when_some(*icon, |d, i| d.child(lucide(i).size_4().flex_shrink_0().text_color(icon_fg)))
+                    .when_some(*icon, |d, i| d.child(div().flex().text_color(icon_fg).child(menu_icon(i, t))))
                     .child(div().min_w_0().flex_1().child(label.clone()))
                     .when_some(detail.clone(), |d, x| d.child(div().ml_auto().pl_3().mono().t_px(12., 16.).text_color(t.faint).child(x)))
                     .when(*checked, |d| d.child(lucide("check").size_3p5().ml_auto().flex_shrink_0()))

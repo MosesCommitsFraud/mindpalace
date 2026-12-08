@@ -46,17 +46,9 @@ fn relative_time(ts: i64) -> String {
 }
 
 /// DevBench EffortGlyph: rising 2px bars on whole pixels, filled up to the current level.
-pub fn effort_glyph(count: usize, filled: usize, color: Hsla) -> Div {
-    let height = 14.;
-    let max_bar = height - 2.;
-    let step = (max_bar / 2. / (count.max(2) - 1) as f32).round().max(1.);
-    let width = 4. * count as f32 - 2.;
-    let mut d = div().relative().flex_shrink_0().w(px(width)).h(px(height));
-    for i in 0..count {
-        let h = max_bar - (count - 1 - i) as f32 * step;
-        d = d.child(div().absolute().left(px(i as f32 * 4.)).top(px(max_bar - h)).w(px(2.)).h(px(h)).bg(a(color, if i < filled { 1. } else { 0.4 })));
-    }
-    d
+/// The thinking level as a dot-column meter: one column per level, lit up to the chosen one.
+pub fn effort_glyph(count: usize, filled: usize, color: Hsla, t: &crate::theme::Tokens) -> Div {
+    crate::ui::dot_level(filled, count, 13., color, t)
 }
 
 impl Workspace {
@@ -576,7 +568,7 @@ impl Workspace {
                                             .child(div().min_w_0().truncate().child(name))
                                             .map(|d| match glyph {
                                                 Some(Glyph::Word(w)) => d.child(div().flex_shrink_0().max_w(rems(6.)).truncate().child(w)),
-                                                Some(Glyph::Bars(count, filled)) => d.child(div().ml(px(-2.)).child(effort_glyph(count, filled, t.muted_foreground))),
+                                                Some(Glyph::Bars(count, filled)) => d.child(div().ml(px(-2.)).child(effort_glyph(count, filled, t.foreground, &t))),
                                                 None => d,
                                             })
                                             .child(lucide("chevron-down").size_3().opacity(0.7)),
@@ -1251,6 +1243,7 @@ impl Workspace {
                                     .cursor_pointer()
                                     .t_sm()
                                     .hover(move |s| s.bg(hover))
+                                    .child(crate::ui::dot_level(i + 1, efforts.len(), 12., if on { t.foreground } else { t.muted_foreground }, &t))
                                     .child(div().min_w_0().flex_1().truncate().child(o.label.clone()))
                                     .map(|d| {
                                         if on {

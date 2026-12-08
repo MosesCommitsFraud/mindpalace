@@ -22,7 +22,13 @@ pub struct Toast {
     pub id: u64,
     pub text: String,
     pub kind: ToastKind,
+    /// Playing its exit (fades and drops away) before it is removed.
+    pub leaving: bool,
 }
+
+/// How long a toast stays, and how long its exit plays.
+const TOAST_MS: u64 = 6000;
+const TOAST_EXIT_MS: u64 = 220;
 
 /// A place back / forward can return to.
 #[derive(Clone, PartialEq)]
@@ -71,10 +77,22 @@ impl Workspace {
     pub fn show_toast(&mut self, text: impl Into<String>, kind: ToastKind, cx: &mut Context<Self>) {
         self.toast_seq += 1;
         let id = self.toast_seq;
-        self.toast = Some(Toast { id, text: text.into(), kind });
+        self.toast = Some(Toast { id, text: text.into(), kind, leaving: false });
         cx.notify();
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(6000)).await;
+            cx.background_executor().timer(Duration::from_millis(TOAST_MS)).await;
+            this.update(cx, |this, cx| this.dismiss_toast(id, cx)).ok();
+        })
+        .detach();
+    }
+
+    /// Lets toast `id` play its exit, then removes it.
+    pub fn dismiss_toast(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(t) = self.toast.as_mut().filter(|t| t.id == id && !t.leaving) else { return };
+        t.leaving = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(crate::ui::anim_ms(TOAST_EXIT_MS)).await;
             this.update(cx, |this, cx| {
                 if this.toast.as_ref().is_some_and(|t| t.id == id) {
                     this.toast = None;
@@ -166,76 +184,110 @@ impl Workspace {
     }
 
     /// The toast in the bottom-right corner (App.tsx Toast).
+    /// The toast: a dark Hex HUD plate in both themes, the message, mono key hints for undo/redo and a row of eight
+    /// dots that go dark one by one while it stays. Glides up in and drops away out.
     pub fn render_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let toast = self.toast.as_ref()?;
         let t = cx.tokens().clone();
         let kind = toast.kind;
-        let line = a(t.foreground, if t.dark { 0.5 } else { 0.35 });
+        let id = toast.id;
+        // the HUD's own ink: always dark, like Hex's plates
+        let (plate, ink, dim, edge) = (hsla(0., 0., 0.055, 1.), hsla(60. / 360., 0.09, 0.94, 1.), hsla(220. / 360., 0.04, 0.6, 1.), hsla(0., 0., 1., 0.12));
+        let glow = hsla(0., 0., 1., 0.5);
+        let action = |id: &'static str, icon: &'static str, label: &'static str, keys: &'static str, _cx: &mut Context<Self>| {
+            let hover = hsla(0., 0., 1., 0.08);
+            div()
+                .id(id)
+                .flex()
+                .h(px(26.))
+                .items_center()
+                .gap_1p5()
+                .px_2()
+                .rounded(px(6.))
+                .border_1()
+                .border_color(edge)
+                .cursor_pointer()
+                .text_color(ink)
+                .t_sm()
+                .hover(move |s| s.bg(hover))
+                .child(lucide(icon).size_3p5())
+                .child(label)
+                .child(div().mono().t_px(10.5, 14.).text_color(dim).child(keys))
+        };
+        // the time left as dots: eight cells, lit ones glow, they go out from the right
+        let countdown = div().flex().items_center().gap(px(3.)).children((0..8usize).map(move |i| {
+            div().size(px(4.)).rounded_full().bg(ink).with_animation(
+                ("toast-cell", (id as usize) * 8 + i),
+                Animation::new(crate::ui::anim_ms(TOAST_MS)),
+                move |el, d| {
+                    let left = ((1. - d) * 8.).ceil() as usize;
+                    if i < left {
+                        el.opacity(0.9).shadow(vec![BoxShadow { color: glow, offset: point(px(0.), px(0.)), blur_radius: px(6.), spread_radius: px(0.), inset: false }])
+                    } else {
+                        el.opacity(0.16)
+                    }
+                },
+            )
+        }));
         let el = div()
             .absolute()
             .right_4()
             .bottom_4()
-            .overflow_hidden()
-            // a phosphor line that burns down while the toast stays (6 s)
-            .child(
-                div().absolute().left_0().bottom_0().h(px(1.5)).w_full().bg(line).with_animation(
-                    ("toast-life", toast.id as usize),
-                    Animation::new(crate::ui::anim_ms(6000)),
-                    |el, d| el.w(relative(1. - d)).opacity(1. - 0.6 * d),
-                ),
-            )
             .flex()
-            .max_w(rems(30.))
+            .max_w(rems(32.))
             .items_center()
-            .gap_2()
-            .rounded(px(10.))
+            .gap_3()
+            .rounded(px(12.))
             .border_1()
-            .border_color(modal_border(&t))
-            .bg(t.popover)
-            .py_2()
-            .pl(rems(0.875))
-            .pr_2()
-            .t_sm()
-            .shadow(modal_shadow(&t))
-            .child(lit_dot(true, 5., &t))
-            .child(div().min_w_0().flex_1().truncate().text_color(t.foreground).child(toast.text.clone()))
+            .border_color(edge)
+            .bg(plate)
+            .pl(px(14.))
+            .pr(px(8.))
+            .py(px(8.))
+            .shadow(vec![
+                BoxShadow { color: hsla(0., 0., 1., 0.08), offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true },
+                BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.7 } else { 0.28 }), offset: point(px(0.), px(18.)), blur_radius: px(40.), spread_radius: px(-10.), inset: false },
+            ])
+            .child(countdown)
+            .child(div().min_w_0().flex_1().truncate().t_sm().text_color(ink).child(toast.text.clone()))
             .when(kind == ToastKind::Undo, |d| {
-                d.child(
-                    button("toast-undo", BtnVariant::Outline, BtnSize::Xs, cx)
-                        .gap_1()
-                        .child(lucide("undo-2").size_3p5())
-                        .child("Rückgängig")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toast = None;
-                            this.undo(cx);
-                            this.toast = None;
-                        })),
-                )
+                d.child(action("toast-undo", "undo-2", "Rückgängig", "Strg Z", cx).on_click(cx.listener(|this, _, _, cx| {
+                    this.toast = None;
+                    this.undo(cx);
+                    this.toast = None;
+                })))
             })
             .when(kind == ToastKind::Redo, |d| {
-                d.child(
-                    button("toast-redo", BtnVariant::Outline, BtnSize::Xs, cx)
-                        .gap_1()
-                        .child(lucide("redo-2").size_3p5())
-                        .child("Wiederholen")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.redo(cx);
-                            this.toast = None;
-                        })),
-                )
+                d.child(action("toast-redo", "redo-2", "Wiederholen", "Strg Y", cx).on_click(cx.listener(|this, _, _, cx| {
+                    this.redo(cx);
+                    this.toast = None;
+                })))
             })
             .child(
-                button("toast-close", BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("x").size_3p5()).on_click(cx.listener(|this, _, _, cx| {
-                    this.toast = None;
-                    cx.notify();
-                })),
+                div()
+                    .id("toast-close")
+                    .flex()
+                    .size(px(24.))
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .text_color(dim)
+                    .hover(move |s| s.bg(hsla(0., 0., 1., 0.08)).text_color(ink))
+                    .child(lucide("x").size_3p5())
+                    .on_click(cx.listener(move |this, _, _, cx| this.dismiss_toast(id, cx))),
             );
-        let id = toast.id;
-        Some(
-            el.with_animation(("toast", id as usize), Animation::new(crate::ui::anim_ms(320)).with_easing(ease_out_quint()), |el, d| {
-                el.opacity(d).bottom(px(16. - 22. * (1. - d)))
+        let el = if toast.leaving {
+            el.with_animation(("toast-out", id as usize), Animation::new(crate::ui::anim_ms(TOAST_EXIT_MS)).with_easing(ease_in_out), |el, d| {
+                el.opacity(1. - d).bottom(px(16. - 14. * d))
             })
-            .into_any_element(),
-        )
+            .into_any_element()
+        } else {
+            el.with_animation(("toast", id as usize), Animation::new(crate::ui::anim_ms(360)).with_easing(ease_out_quint()), |el, d| {
+                el.opacity(d).bottom(px(16. - 26. * (1. - d)))
+            })
+            .into_any_element()
+        };
+        Some(el)
     }
 }

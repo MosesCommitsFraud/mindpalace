@@ -222,7 +222,7 @@ pub fn date_picker(
                         .when(!in_month, |d| d.text_color(a(t.muted_foreground, 0.5)))
                         .when(in_month && !sel, |d| d.hover(move |s| s.bg(hover)))
                         // today: a lit dot under the number (Hex)
-                        .when(is_today && !sel, |d| d.relative().text_color(t.foreground).child(div().absolute().bottom(px(3.)).left_0().right_0().flex().justify_center().child(lit_dot(true, 3., &t))))
+                        .when(is_today && !sel, |d| d.text_color(t.foreground).font_weight(FontWeight::SEMIBOLD).border_1().border_color(a(t.foreground, 0.3)))
                         .when(sel, |d| d.bg(t.primary).text_color(t.primary_foreground).medium())
                         .child(d.day().to_string())
                         .on_click(cx.listener(move |state, _, window, cx| {

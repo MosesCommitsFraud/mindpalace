@@ -96,7 +96,7 @@ pub fn section_with(title: &str, description: Option<&str>, action: Option<AnyEl
                 .gap_x_4()
                 .gap_y_0p5()
                 .px_1()
-                .child(div().flex().flex_1().min_w(rems(8.)).min_h_6().items_center().gap_2().child(lit_dot(true, 4., t)).child(caps(title, t)).child(div().flex_1().h_px().bg(a(t.border, 0.8))))
+                .child(div().flex().flex_1().min_w(rems(8.)).min_h_6().items_center().gap_2().child(caps(title, t)).child(div().flex_1().h_px().bg(a(t.border, 0.8))))
                 .when_some(action, |d, a| d.child(div().flex().min_h_6().items_center().justify_end().child(a)))
                 .when_some(description, |d, s| d.child(div().w_full().t_xs().text_color(a(t.muted_foreground, 0.85)).child(s.to_string()))),
         )
@@ -369,7 +369,7 @@ impl Workspace {
                         .items_center()
                         .gap_1p5()
                         .child(m.name.clone())
-                        .when(is_active, |d| d.child(div().flex().h_5().items_center().gap_1p5().px_1().child(crate::ui::lit_dot(true, 5., &t)).child(crate::ui::caps("Aktiv", &t).text_color(t.foreground))));
+                        .when(is_active, |d| d.child(div().flex().h_5().items_center().gap_1p5().px_1().child(crate::ui::caps("Aktiv", &t).text_color(t.foreground))));
                     let mut desc = format!("{}{}", m.note.as_deref().map(|n| format!("{n} ")).unwrap_or_default(), m.facts());
                     let status: Option<AnyElement> = progress.as_ref().and_then(|p| match p.state {
                         ProgressState::Error => Some(div().t_xs().text_color(t.destructive_foreground).child(p.message.clone().unwrap_or_default()).into_any_element()),
@@ -655,7 +655,6 @@ impl Workspace {
                                             .when(self.narrow, |d| d.justify_center().px_0())
                                             .child(lucide(icon).size_4().flex_shrink_0())
                                             .when(!self.narrow, |d| d.child(div().flex_1().truncate().child(*label)))
-                                            .when(active && !self.narrow, |d| d.child(lit_dot(true, 4., &t)))
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.settings_tab = target;
                                                 this.settings_search.scroll.set_offset(point(px(0.), px(0.)));
