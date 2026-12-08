@@ -38,11 +38,18 @@ pub struct SettingsFrame {
 const NAV: [(SettingsTab, &str, &str); 7] = [
     (SettingsTab::General, "Allgemein", "settings-2"),
     (SettingsTab::Appearance, "Darstellung", "palette"),
-    (SettingsTab::Providers, "Provider", "bot"),
+    (SettingsTab::Providers, "Anbieter", "bot"),
     (SettingsTab::Usage, "Nutzung", "chart-column"),
     (SettingsTab::Dictation, "Diktieren", "mic"),
     (SettingsTab::Notifications, "Benachrichtigungen", "bell"),
     (SettingsTab::Updates, "Über & Updates", "info"),
+];
+
+/// The nav in groups that fit this app (user, 2026-12-08: less generic): how you capture, the AI behind it, the app.
+const NAV_GROUPS: [(&str, &[SettingsTab]); 3] = [
+    ("Erfassen", &[SettingsTab::General, SettingsTab::Dictation, SettingsTab::Notifications]),
+    ("KI", &[SettingsTab::Providers, SettingsTab::Usage]),
+    ("App", &[SettingsTab::Appearance, SettingsTab::Updates]),
 ];
 
 /// Tabs whose name contains the query (Electron's nav filter).
@@ -624,7 +631,10 @@ impl Workspace {
                                     .gap_2()
                                     .p_2()
                                     .when(!self.narrow, |d| d.child(self.settings_search_field(cx)))
-                                    .child(div().flex().flex_col().gap_0p5().children(NAV.iter().filter(|n| self.narrow || nav_matches(&self.settings_search.query).contains(&n.0)).map(|(id, label, icon)| {
+                                    .child({
+                                        let matches = nav_matches(&self.settings_search.query);
+                                        let grouped = !self.narrow && self.settings_search.query.trim().is_empty();
+                                        let item = |id: &SettingsTab, label: &&'static str, icon: &&'static str, cx: &mut Context<Self>| {
                                         let active = *id == tab;
                                         let target = *id;
                                         div()
@@ -649,7 +659,20 @@ impl Workspace {
                                                 this.settings_search.scroll.set_offset(point(px(0.), px(0.)));
                                                 cx.notify();
                                             }))
-                                    })))
+                                        };
+                                        let mut col = div().flex().flex_col().gap_0p5();
+                                        for (gi, (group, tabs)) in NAV_GROUPS.iter().enumerate() {
+                                            if grouped {
+                                                col = col.child(div().px(r(0.625)).when(gi > 0, |d| d.pt_3()).pb_1().child(caps(group, &t)));
+                                            }
+                                            for tab_id in tabs.iter() {
+                                                if let Some((id, label, icon)) = NAV.iter().find(|n| n.0 == *tab_id).filter(|n| self.narrow || matches.contains(&n.0)) {
+                                                    col = col.child(item(id, label, icon, cx));
+                                                }
+                                            }
+                                        }
+                                        col
+                                    })
                                     .when(!self.narrow, |d| d.children(self.settings_search_results(cx))),
                             ),
                     )

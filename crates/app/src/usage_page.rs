@@ -241,21 +241,16 @@ impl Workspace {
             content = content.child(self.usage_pool(u, now, cx));
         }
         if !notices.is_empty() {
-            let warn_bg = over(a(t.warning, if t.dark { 0.12 } else { 0.08 }), t.background);
+            // a quiet plate: only the mark carries the warning colour
             content = content.child(
-                div()
+                plate(&t)
                     .flex()
                     .items_start()
                     .gap_2p5()
-                    .rounded_xl()
-                    .border_1()
-                    .border_color(a(t.warning, 0.32))
-                    .bg(warn_bg)
                     .px(r(1.))
                     .py_3()
-                    .text_color(t.warning_foreground)
-                    .child(lucide("triangle-alert").size_4().mt_0p5().flex_shrink_0())
-                    .child(div().flex().flex_col().gap_1().t_sm().medium().children(notices)),
+                    .child(lucide("triangle-alert").size_4().mt_0p5().flex_shrink_0().text_color(t.warning_foreground))
+                    .child(div().flex().flex_col().gap_1().t_sm().text_color(t.foreground).children(notices)),
             );
         }
         content

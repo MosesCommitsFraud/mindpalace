@@ -438,8 +438,6 @@ impl Workspace {
     fn folder_section(&self, f: &FolderInfo, entries: &[&Entry], all: &[&Entry], d: &Derived, filter_active: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
         let topic = f.topic;
-        let hue = topic_hue(Derived::root_of(&self.data, &topic.id));
-        let (tb, tbg, tfg) = tile_tint(hue, &t);
         let toggle_id = topic.id.clone();
         let open_topic_id = topic.id.clone();
 
@@ -484,19 +482,7 @@ impl Workspace {
                     }
                 }, cx)
             }))
-            .child(
-                div()
-                    .flex()
-                    .size_6()
-                    .flex_shrink_0()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(tb)
-                    .bg(tbg)
-                    .child(lucide(&topic_icon_name(topic.icon.as_deref(), f.open)).size_3p5().text_color(tfg)),
-            )
+            .child(lucide(&topic_icon_name(topic.icon.as_deref(), f.open)).size_4().flex_shrink_0().text_color(t.faint))
             .child(
                 div()
                     .id(SharedString::from(format!("folder-name-{}", topic.id)))
@@ -1019,7 +1005,7 @@ impl Workspace {
                                                 .child(div().truncate().child(p)),
                                         )
                                     })
-                                    .when(!e.subtasks.is_empty(), |d| d.child(div().id(SharedString::from(format!("meter-{}", e.id))).tip(format!("{sub_done} von {} Unteraufgaben erledigt{}", e.subtasks.len(), if expanded { "" } else { " – anzeigen" })).flex().h_5().items_center().px_1().rounded_sm().child(div().flex().items_center().gap_1p5().mono().t_px(12., 16.).text_color(a(t.foreground, 0.7)).child(dot_ring(sub_done as f32 / e.subtasks.len() as f32, 14., &t)).child(div().flex().child(sub_done.to_string()).child(div().text_color(t.faint).child(format!("/{}", e.subtasks.len())))))))
+                                    .when(!e.subtasks.is_empty(), |d| d.child(div().id(SharedString::from(format!("meter-{}", e.id))).tip(format!("{sub_done} von {} Unteraufgaben erledigt{}", e.subtasks.len(), if expanded { "" } else { " – anzeigen" })).flex().h_5().items_center().px_1().rounded_sm().child(div().flex().items_center().gap_1p5().mono().t_px(12., 16.).text_color(a(t.foreground, 0.7)).child(dot_cells(sub_done as f32 / e.subtasks.len() as f32, 11., &t)).child(div().flex().child(sub_done.to_string()).child(div().text_color(t.faint).child(format!("/{}", e.subtasks.len())))))))
                                     .children(self.reminder_marks(e, cx))
                                     .when_some(e.due.clone().filter(|_| !e.done), |d, due| {
                                         d.child(
