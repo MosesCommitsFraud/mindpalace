@@ -453,7 +453,6 @@ impl Workspace {
                         .gap_2()
                         .rounded_control()
                         .px_2()
-
                         .t_sm()
                         .text_color(fg)
                         .hover(move |s| s.bg(hover))
@@ -628,7 +627,6 @@ fn menu_rows(entries: &[MenuEntry], id: &'static str, ws: &WeakEntity<Workspace>
                     .gap_2()
                     .rounded(rems(0.25))
                     .px_2()
-
                     .py_1()
                     .t_sm()
                     .text_color(fg)
