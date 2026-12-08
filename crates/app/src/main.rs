@@ -35,12 +35,11 @@ fn main() {
             ])
             .expect("fonts");
         let settings = mindpalace_core::settings::Settings::load();
-        let mode = match std::env::var("MINDPALACE_DEBUG_THEME").as_deref() {
-            Ok("dark") => mindpalace_core::settings::ThemeMode::Dark,
-            Ok("light") => mindpalace_core::settings::ThemeMode::Light,
-            _ => settings.theme(),
-        };
-        cx.set_global(theme::Tokens::for_appearance(mode, cx.window_appearance()));
+        let mut settings = settings;
+        if let Ok(m) = std::env::var("MINDPALACE_DEBUG_THEME") {
+            settings.set("/theme", serde_json::json!(m)); // in memory only
+        }
+        cx.set_global(theme::Tokens::for_settings(&settings, cx.window_appearance()));
         // gpui-kit's Root sets the window's rem size from its theme on every frame.
         {
             let kit = gpui_kit::component::Theme::global_mut(cx);

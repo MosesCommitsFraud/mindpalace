@@ -49,6 +49,13 @@ fn preview_of(colors: &Value) -> PreviewColors {
     }
 }
 
+/// Colours of a built-in theme for one appearance (its own appearance or its variant), None for "default".
+pub fn theme_colors(id: &str, dark: bool) -> Option<&'static Value> {
+    let t = data()["themes"].as_array()?.iter().find(|t| t["id"].as_str() == Some(id))?;
+    let own = t["appearance"].as_str() == Some(if dark { "dark" } else { "light" });
+    if own { Some(&t["colors"]) } else { t.get("variants").and_then(|v| v.get(if dark { "dark" } else { "light" })) }
+}
+
 /// STANDARD_THEME_CARDS ("DevBench") followed by the built-in themes.
 pub fn theme_cards() -> &'static Vec<ThemeCard> {
     static CARDS: OnceLock<Vec<ThemeCard>> = OnceLock::new();
@@ -232,8 +239,17 @@ impl Workspace {
                 M::Dark => frame.child(wireframe_pane(&dc, wf_w, wf_h)),
             };
             let hover = over(a(t.accent, 0.1), t.background);
+            let value = match m {
+                M::System => "system",
+                M::Light => "light",
+                M::Dark => "dark",
+            };
             div()
                 .id(label)
+                .on_click(cx.listener(move |ws, _, window, cx| {
+                    ws.set_setting("/theme", serde_json::json!(value), cx);
+                    ws.apply_theme(window, cx);
+                }))
                 .flex()
                 .flex_col()
                 .items_stretch()
@@ -254,9 +270,19 @@ impl Workspace {
 
         let theme_cards_el = cards.iter().map(|card| {
             let orbs = [(false, card.light), (true, card.dark)].into_iter().filter_map(|(dark, c)| c.map(|c| (dark, c))).map(|(dark, c)| {
+                let half_id = card.id.clone();
                 let picked = if dark { std::ptr::eq(dark_owner, card) } else { std::ptr::eq(light_owner, card) };
                 let edge = if dark { hsla(0., 0., 1., 0.14) } else { hsla(0., 0., 0., 0.10) };
                 div()
+                    .id(SharedString::from(format!("orb-{}-{dark}", card.id)))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |ws, _, window, cx| {
+                        // one appearance of this theme (DevBench theme halves)
+                        cx.stop_propagation();
+                        let key = if dark { "/themeHalves/dark" } else { "/themeHalves/light" };
+                        ws.set_setting(key, serde_json::json!(half_id), cx);
+                        ws.apply_theme(window, cx);
+                    }))
                     .relative()
                     .flex()
                     .size(px(68.))
@@ -294,11 +320,21 @@ impl Workspace {
                         )
                     })
             });
+            let card_id = card.id.clone();
+            let active = std::ptr::eq(light_owner, card) && std::ptr::eq(dark_owner, card);
             div()
+                .id(SharedString::from(format!("theme-{}", card.id)))
+                .cursor_pointer()
+                .on_click(cx.listener(move |ws, _, window, cx| {
+                    // the whole theme replaces the light/dark mix
+                    ws.set_setting("/themeId", serde_json::json!(card_id), cx);
+                    ws.set_setting("/themeHalves", serde_json::json!({}), cx);
+                    ws.apply_theme(window, cx);
+                }))
                 .overflow_hidden()
                 .rounded_xl()
                 .border_1()
-                .border_color(a(t.border, 0.7))
+                .border_color(if active { t.ring } else { a(t.border, 0.7) })
                 .bg(over(a(t.card, 0.6), t.background))
                 .child(div().flex().min_h_16().items_center().justify_center().gap_2p5().px_3().pt_3().children(orbs))
                 .child(div().px_3().pb_3().pt_2().t_sm().medium().text_color(t.foreground).child(card.label.clone()))

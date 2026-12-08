@@ -226,6 +226,64 @@ impl Tokens {
         }
     }
 
+    /// Tokens for the settings: appearance mode, then the theme for that appearance (themeHalves win over themeId);
+    /// "default" keeps DevBench's standard palette. Mapping as in devbench.css html[data-theme-id].
+    pub fn for_settings(s: &mindpalace_core::settings::Settings, system: WindowAppearance) -> Self {
+        let base = Self::for_appearance(s.theme(), system);
+        let dark = base.dark;
+        let (hl, hd) = s.theme_halves();
+        let id = if dark { hd } else { hl }.unwrap_or_else(|| s.theme_id().to_string());
+        match crate::appearance::theme_colors(&id, dark) {
+            Some(c) => base.with_theme(c),
+            None => base,
+        }
+    }
+
+    fn with_theme(mut self, c: &serde_json::Value) -> Self {
+        let get = |k: &str| c.get(k).and_then(|v| v.as_str()).and_then(css).map(Hsla::from);
+        macro_rules! set {
+            ($field:ident, $key:expr) => {
+                if let Some(v) = get($key) {
+                    self.$field = v;
+                }
+            };
+        }
+        set!(background, "canvas");
+        set!(foreground, "text");
+        set!(card, "surface");
+        set!(popover, "surfaceOverlay");
+        set!(primary, "messageAction");
+        set!(primary_foreground, "messageActionForeground");
+        set!(secondary, "secondary");
+        set!(secondary_foreground, "secondaryForeground");
+        set!(muted, "muted");
+        set!(muted_foreground, "mutedForeground");
+        set!(placeholder, "placeholder");
+        set!(accent, "accentSurface");
+        set!(border, "border");
+        set!(input, "input");
+        set!(ring, "focus");
+        set!(destructive, "error");
+        set!(destructive_foreground, "errorForeground");
+        set!(warning, "warning");
+        set!(warning_foreground, "warningForeground");
+        set!(sidebar, "sidebar");
+        set!(sidebar_foreground, "sidebarForeground");
+        set!(sidebar_muted_foreground, "sidebarMutedForeground");
+        set!(sidebar_control_surface, "sidebarControlSurface");
+        set!(sidebar_row_hover, "sidebarRowHover");
+        set!(sidebar_row_active, "sidebarRowActive");
+        set!(sidebar_border, "sidebarBorder");
+        set!(toolbar_border, "toolbarBorder");
+        set!(toolbar_control, "toolbarControl");
+        set!(toolbar_control_hover, "toolbarControlHover");
+        // --sidebar-icon-color: muted sidebar text mixed 85% into the sidebar
+        let m: C = Rgba::from(self.sidebar_muted_foreground).into_c();
+        let sb: C = Rgba::from(self.sidebar).into_c();
+        self.sidebar_icon = mix_srgb(m, 0.85, sb).into();
+        self
+    }
+
     pub fn for_appearance(mode: mindpalace_core::settings::ThemeMode, system: WindowAppearance) -> Self {
         use mindpalace_core::settings::ThemeMode::*;
         let dark = match mode {
@@ -234,6 +292,15 @@ impl Tokens {
             System => matches!(system, WindowAppearance::Dark | WindowAppearance::VibrantDark),
         };
         if dark { Self::dark() } else { Self::light() }
+    }
+}
+
+trait IntoC {
+    fn into_c(self) -> C;
+}
+impl IntoC for Rgba {
+    fn into_c(self) -> C {
+        C { r: self.r, g: self.g, b: self.b, a: self.a }
     }
 }
 

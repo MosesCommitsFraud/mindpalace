@@ -252,6 +252,15 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Re-resolves the colour tokens after a theme setting changed (and the logo's colour with them).
+    pub fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let tokens = crate::theme::Tokens::for_settings(&self.settings, window.appearance());
+        self.logo = Arc::new(Image::from_bytes(ImageFormat::Svg, logo_svg(tokens.dark).into_bytes()));
+        cx.set_global(tokens);
+        window.refresh();
+        cx.notify();
+    }
+
     /// NavControls toggleSidebar: overlay on narrow windows, fold/unfold otherwise.
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         if self.narrow {
