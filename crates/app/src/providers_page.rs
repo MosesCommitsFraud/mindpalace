@@ -228,6 +228,7 @@ impl Workspace {
                     .when(is_sel, |d| {
                         let edge = t.plate_edge;
                         d.shadow(vec![BoxShadow { color: edge, offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true }])
+
                     })
                     .child(div().flex().size_5().items_center().justify_center().child(provider_icon_for(id, s).size(px(18.))))
                     .child(
@@ -397,15 +398,15 @@ impl Workspace {
                 .child(heading("Einrichtung"))
                 .child(setting_row(
                     "Server-URL",
-                    Some("Adresse des OpenAI-kompatiblen Servers (vLLM, Ollama, LM Studio …). Ohne Pfad wird /v1 ergänzt.".into()),
+                    None,
                     None,
                     Some(text_field(&f.local_url, &t)),
                     &t,
                 ))
-                .child(setting_row("Anzeigename", Some("So heißt das Modell in Mindpalace, z. B. in der Anbieterauswahl.".into()), None, Some(text_field(&f.local_name, &t)), &t))
+                .child(setting_row("Anzeigename", None, None, Some(text_field(&f.local_name, &t)), &t))
                 .child(setting_row(
                     "Modell",
-                    Some("Vom Server gemeldete Modelle. „Automatisch“ nimmt das erste.".into()),
+                    None,
                     None,
                     Some(
                         select(
@@ -452,10 +453,10 @@ impl Workspace {
                 ));
             }
             col = col
-                .child(setting_row("API-Schlüssel", Some("Optional. Wird als Bearer-Token mitgeschickt.".into()), None, Some(text_field(&f.local_key, &t)), &t))
+                .child(setting_row("API-Schlüssel", None, None, Some(text_field(&f.local_key, &t)), &t))
                 .child(setting_row(
                     "Icon",
-                    Some("Wird am Modellnamen erkannt (wie in Talos). Eigenes Icon optional: PNG, SVG, JPG oder WebP bis 256 KB.".into()),
+                    None,
                     icon_name.map(|n| {
                         div()
                             .flex()

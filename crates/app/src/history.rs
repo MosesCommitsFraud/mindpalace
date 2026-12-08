@@ -184,8 +184,8 @@ impl Workspace {
     }
 
     /// The toast in the bottom-right corner (App.tsx Toast).
-    /// The toast: a dark Hex HUD plate in both themes, the message, mono key hints for undo/redo and a row of eight
-    /// dots that go dark one by one while it stays. Glides up in and drops away out.
+    /// The toast: a dark Hex HUD plate in both themes, the message, mono key hints for undo/redo and a hairline that
+    /// burns down while it stays. Glides up in and drops away out.
     pub fn render_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let toast = self.toast.as_ref()?;
         let t = cx.tokens().clone();
@@ -193,7 +193,6 @@ impl Workspace {
         let id = toast.id;
         // the HUD's own ink: always dark, like Hex's plates
         let (plate, ink, dim, edge) = (hsla(0., 0., 0.055, 1.), hsla(60. / 360., 0.09, 0.94, 1.), hsla(220. / 360., 0.04, 0.6, 1.), hsla(0., 0., 1., 0.12));
-        let glow = hsla(0., 0., 1., 0.5);
         let action = |id: &'static str, icon: &'static str, label: &'static str, keys: &'static str, _cx: &mut Context<Self>| {
             let hover = hsla(0., 0., 1., 0.08);
             div()
@@ -214,25 +213,17 @@ impl Workspace {
                 .child(label)
                 .child(div().mono().t_px(10.5, 14.).text_color(dim).child(keys))
         };
-        // the time left as dots: eight cells, lit ones glow, they go out from the right
-        let countdown = div().flex().items_center().gap(px(3.)).children((0..8usize).map(move |i| {
-            div().size(px(4.)).rounded_full().bg(ink).with_animation(
-                ("toast-cell", (id as usize) * 8 + i),
-                Animation::new(crate::ui::anim_ms(TOAST_MS)),
-                move |el, d| {
-                    let left = ((1. - d) * 8.).ceil() as usize;
-                    if i < left {
-                        el.opacity(0.9).shadow(vec![BoxShadow { color: glow, offset: point(px(0.), px(0.)), blur_radius: px(6.), spread_radius: px(0.), inset: false }])
-                    } else {
-                        el.opacity(0.16)
-                    }
-                },
-            )
-        }));
         let el = div()
             .absolute()
             .right_4()
             .bottom_4()
+            .overflow_hidden()
+            // the time left: a hairline burning down along the bottom edge
+            .child(div().absolute().left_0().bottom_0().h_px().w_full().bg(hsla(0., 0., 1., 0.35)).with_animation(
+                ("toast-life", id as usize),
+                Animation::new(crate::ui::anim_ms(TOAST_MS)),
+                |el, d| el.w(relative(1. - d)),
+            ))
             .flex()
             .max_w(rems(40.))
             .items_center()
@@ -248,7 +239,6 @@ impl Workspace {
                 BoxShadow { color: hsla(0., 0., 1., 0.08), offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true },
                 BoxShadow { color: hsla(0., 0., 0., if t.dark { 0.7 } else { 0.28 }), offset: point(px(0.), px(18.)), blur_radius: px(40.), spread_radius: px(-10.), inset: false },
             ])
-            .child(countdown)
             .child(div().min_w_0().flex_1().truncate().t_sm().text_color(ink).child(toast.text.clone()))
             .when(kind == ToastKind::Undo, |d| {
                 d.child(action("toast-undo", "undo-2", "Rückgängig", "Strg Z", cx).on_click(cx.listener(|this, _, _, cx| {

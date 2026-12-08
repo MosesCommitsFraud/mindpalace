@@ -259,47 +259,6 @@ impl Glyph {
         "..#####..",
     ]);
 
-    /// A topic: a folder.
-    pub const FOLDER: Glyph = Glyph(&[
-        "###......",
-        "#..#####.",
-        "#.......#",
-        "#.......#",
-        "#.......#",
-        "#.......#",
-        "#########",
-    ]);
-    /// All entries: stacked layers.
-    pub const LAYERS: Glyph = Glyph(&[
-        "...###...",
-        ".##...##.",
-        "#..###..#",
-        ".##...##.",
-        "#..###..#",
-        ".##...##.",
-        "...###...",
-    ]);
-    /// Unsorted: an inbox tray.
-    pub const INBOX: Glyph = Glyph(&[
-        "#.......#",
-        "#.......#",
-        "#.......#",
-        "###...###",
-        "#..###..#",
-        "#.......#",
-        "#########",
-    ]);
-    /// People: a person.
-    pub const PERSON: Glyph = Glyph(&[
-        "...###...",
-        "..#...#..",
-        "..#...#..",
-        "...###...",
-        ".........",
-        ".#######.",
-        "#.......#",
-    ]);
-
     pub fn columns(&self) -> usize {
         self.0.first().map_or(0, |r| r.len())
     }

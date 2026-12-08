@@ -4322,6 +4322,7 @@ dependencies = [
  "mindpalace-core",
  "mindpalace-dictation",
  "mindpalace-dotscope",
+ "resvg",
  "rust-embed",
  "serde",
  "serde_json",

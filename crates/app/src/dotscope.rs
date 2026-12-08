@@ -417,10 +417,6 @@ pub enum EmptyGlyph {
     Search,
     Trash,
     Archive,
-    Folder,
-    Layers,
-    Inbox,
-    Person,
 }
 
 /// A small static dot-matrix picture for an empty state: dim lit dots over a faint grid.
@@ -434,18 +430,6 @@ pub fn glyph(kind: EmptyGlyph, t: &Tokens) -> impl IntoElement {
     )
 }
 
-/// The glyph beside a page title: title-sized (2.6pt pitch), brighter, lit once along the scan when the page
-/// appears (`key` changes with the page), then a cached still picture.
-pub fn heading_glyph(kind: EmptyGlyph, key: impl Into<SharedString>, t: &Tokens) -> impl IntoElement {
-    let t = t.clone();
-    let key: SharedString = key.into();
-    div().with_animation(
-        SharedString::from(format!("head-glyph-{key}")),
-        Animation::new(crate::ui::anim_ms(700)).with_easing(ease_out_quint()),
-        move |el, d| el.child(glyph_at(kind, d, 3.2, 0.9, &t)),
-    )
-}
-
 fn glyph_at(kind: EmptyGlyph, reveal: f32, pitch_pt: f32, level: f32, t: &Tokens) -> impl IntoElement {
     #[allow(non_snake_case)]
     let PITCH_PT: f32 = pitch_pt;
@@ -454,10 +438,6 @@ fn glyph_at(kind: EmptyGlyph, reveal: f32, pitch_pt: f32, level: f32, t: &Tokens
         EmptyGlyph::Search => &Glyph::SEARCH,
         EmptyGlyph::Trash => &Glyph::TRASH,
         EmptyGlyph::Archive => &Glyph::ARCHIVE,
-        EmptyGlyph::Folder => &Glyph::FOLDER,
-        EmptyGlyph::Layers => &Glyph::LAYERS,
-        EmptyGlyph::Inbox => &Glyph::INBOX,
-        EmptyGlyph::Person => &Glyph::PERSON,
     };
     let look = page_look(t);
     let floor = if t.dark { 0.1 } else { 0.08 };

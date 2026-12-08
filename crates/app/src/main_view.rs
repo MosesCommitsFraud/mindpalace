@@ -206,25 +206,8 @@ impl Workspace {
             .min_w_0()
             .items_center()
             .gap_2p5()
-            // a dot-matrix glyph beside the title (lit once when the page appears)
             .child(page_title(
-                {
-                    use crate::dotscope::EmptyGlyph as G;
-                    let _ = (&icon, icon_color);
-                    let kind = if searching {
-                        G::Search
-                    } else {
-                        match &self.selection {
-                            Selection::Topic(_) => G::Folder,
-                            Selection::Archive(_) => G::Archive,
-                            Selection::Trash => G::Trash,
-                            Selection::Unsorted => G::Inbox,
-                            Selection::People => G::Person,
-                            Selection::All => G::Layers,
-                        }
-                    };
-                    crate::dotscope::heading_glyph(kind, format!("{:?}-{searching}", self.selection), &t)
-                },
+                title_icon(lucide(&icon).text_color(icon_color), &t),
                 &title,
                 meta,
                 &t,
@@ -520,7 +503,7 @@ impl Workspace {
                     .w_full()
                     .items_center()
                     .gap_2()
-                    .child(caps(if complete { "Alles erledigt" } else { "Fortschritt" }, t))
+                    .when(complete, |d| d.child(caps("Alles erledigt", t)))
                     .child(
                         div()
                             .ml_auto()

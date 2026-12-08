@@ -74,7 +74,7 @@ impl Workspace {
                     .min_h_9()
                     .items_center()
                     .gap_2p5()
-                    .child(page_title(crate::dotscope::heading_glyph(crate::dotscope::EmptyGlyph::Person, "people", &t), "Bearbeiter", None, &t))
+                    .child(page_title(title_icon(lucide("users-round"), &t), "Bearbeiter", None, &t))
                     .child(
                         div()
                             .ml_auto()
@@ -245,7 +245,6 @@ impl Workspace {
                 .py_12()
                 .child(crate::dotscope::glyph(crate::dotscope::EmptyGlyph::Trash, &t))
                 .child(div().t_sm().medium().child("Der Papierkorb ist leer"))
-                .child(div().t_xs().text_color(t.muted_foreground).child(format!("Gelöschtes bleibt hier {TRASH_DAYS} Tage.")))
                 .into_any_element();
         }
         let now = time::now_ms();
@@ -310,7 +309,6 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_2p5()
-            .child(div().px_1().t_xs().text_color(t.muted_foreground).child(format!("Elemente werden nach {TRASH_DAYS} Tagen automatisch endgültig gelöscht.")))
             .child(card(&t).children(rows))
             .into_any_element()
     }

@@ -838,6 +838,7 @@ impl Render for Workspace {
                         ),
                 )
             })
+            .child(crate::smooth_scroll::interceptor())
             .children(self.render_dictation_bubble())
             .children(self.render_palette(cx))
             .children(self.render_person_editor(cx))

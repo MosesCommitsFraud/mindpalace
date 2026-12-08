@@ -33,6 +33,7 @@ mod settings_search;
 mod settings_view;
 mod select;
 mod sidebar;
+mod smooth_scroll;
 mod summary;
 mod state;
 mod theme;

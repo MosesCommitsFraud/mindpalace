@@ -224,7 +224,7 @@ impl Workspace {
                     .pl_4()
                     .pr_2()
                     .window_control_area(WindowControlArea::Drag)
-                    .child(div().min_w_0().flex_1().child(caps("Fragen", &t)))
+                    .child(div().min_w_0().flex_1())
                     .child(
                         button("new-chat", BtnVariant::GhostMuted, BtnSize::IconSm, cx)
                             .occlude()
@@ -269,7 +269,7 @@ impl Workspace {
                     .px_2()
                     .pb_3()
                     .when(self.chats.chats.is_empty(), |d| {
-                        d.child(div().px_2().py_3().t_xs().text_color(t.sidebar_muted_foreground).child("Noch keine Chats. Stell rechts deine erste Frage."))
+                        d.child(div().px_2().py_3().t_xs().text_color(t.sidebar_muted_foreground).child("Noch keine Chats"))
                     })
                     .children(groups.into_iter().map(|(label, items)| {
                         div()
@@ -386,7 +386,6 @@ impl Workspace {
 
     fn empty_chat(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
-        let count = self.data.entries.iter().filter(|e| !e.archived).count();
         div()
             .mx_auto()
             .flex()
@@ -404,14 +403,6 @@ impl Workspace {
                 let (size, lh) = if self.viewport.0 < 640. { (24., 32.) } else { (30., 36.) };
                 div().w_full().text_center().text_size(px(size)).line_height(px(lh)).text_color(t.foreground).child("Was möchtest du wissen?")
             })
-            .child(
-                div()
-                    .mt_2()
-                    .text_center()
-                    .t_sm()
-                    .text_color(t.muted_foreground)
-                    .child(format!("Fragen über alle {count} Einträge – offene Aufgaben, Termine, Bearbeiter, Zusammenfassungen.")),
-            )
             .child(div().mt_6().flex().flex_wrap().justify_center().gap_2().children(SUGGESTIONS.iter().enumerate().map(|(i, s)| {
                 let q = s.to_string();
                 button(("suggest", i), BtnVariant::Outline, BtnSize::Sm, cx).font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(*s).on_click(cx.listener(move |this, _, _, cx| this.ask_chat(q.clone(), cx)))
@@ -609,14 +600,6 @@ impl Workspace {
                                 }),
                         ),
                     ),
-            )
-            .child(
-                div()
-                    .mt_1p5()
-                    .text_center()
-                    .text_size(rems(0.6875))
-                    .text_color(a(t.muted_foreground, 0.8))
-                    .child("Antworten basieren nur auf deinen Einträgen. Quellen anklicken, um zum Eintrag zu springen."),
             )
     }
 

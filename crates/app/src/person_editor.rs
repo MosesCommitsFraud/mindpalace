@@ -155,7 +155,6 @@ impl Workspace {
             .child(field("Kürzel", &pe.code_input))
             .child(field("Voller Name", &pe.name_input))
             .child(field("Weitere Namen", &pe.alias_input))
-            .child(div().t_xs().text_color(t.muted_foreground).child("Namen helfen der KI, diktierte Namen dem Kürzel zuzuordnen."))
             .when_some(pe.error.clone(), |d, e| d.child(div().t_xs().text_color(t.destructive_foreground).child(e)))
             .child(
                 div()
