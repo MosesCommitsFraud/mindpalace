@@ -52,6 +52,11 @@ pub struct Workspace {
     pub chat_composer: Entity<TextareaState>,
     pub settings_open: bool,
     pub settings_tab: crate::settings_view::SettingsTab,
+    /// Provider status (claude, codex, local) from the background check; empty while checking.
+    pub provider_status: Vec<mindpalace_core::provider_status::ProviderStatus>,
+    pub provider_checking: bool,
+    pub provider_selected: Option<String>,
+    pub local_caps: Vec<mindpalace_core::local_caps::LocalModelCaps>,
     _subs: Vec<Subscription>,
 }
 
@@ -96,8 +101,13 @@ impl Workspace {
             chat_composer,
             settings_open: false,
             settings_tab: crate::settings_view::SettingsTab::General,
+            provider_status: vec![],
+            provider_checking: false,
+            provider_selected: None,
+            local_caps: vec![],
             _subs: vec![sub],
         };
+        this.refresh_provider_status(cx);
         this.apply_debug_view();
         this
     }
@@ -156,6 +166,33 @@ impl Workspace {
         {
             self.expanded.insert(e.id.clone());
         }
+    }
+
+    /// Checks Claude Code, Codex and the local server in the background (lib/providers.ts refreshStatus).
+    pub fn refresh_provider_status(&mut self, cx: &mut Context<Self>) {
+        if self.provider_checking {
+            return;
+        }
+        self.provider_checking = true;
+        let settings = self.settings.clone();
+        cx.spawn(async move |this, cx| {
+            let keys = crate::assets::model_icon_keys().clone();
+            let (status, caps) = cx
+                .background_spawn(async move {
+                    let status = mindpalace_core::provider_status::all_provider_status(&settings, settings.codex_home(), settings.local_api_key());
+                    let caps = mindpalace_core::local_caps::local_model_caps(&settings, settings.local_api_key(), &keys, false);
+                    (status, caps)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.provider_status = status;
+                this.local_caps = caps;
+                this.provider_checking = false;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub fn select(&mut self, sel: Selection, cx: &mut Context<Self>) {

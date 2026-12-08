@@ -564,6 +564,7 @@ impl Workspace {
             }
             SettingsTab::Appearance => self.appearance_page(cx),
             SettingsTab::Dictation => self.dictation_page(cx),
+            SettingsTab::Providers => self.providers_page(cx),
             SettingsTab::Updates => {
                 let s = &self.settings;
                 vec![section(

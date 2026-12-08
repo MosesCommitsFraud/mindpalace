@@ -81,3 +81,16 @@ mod tests {
         assert_eq!(pick_icon_key(&available, "x", None, Some("deepseek-ai"), None).as_deref(), Some("deepseek"));
     }
 }
+
+/// "qwen" → "Qwen", "deepseek" → "DeepSeek" for the settings hint; plain capitalisation otherwise.
+pub fn icon_key_label(key: &str) -> String {
+    let known = [
+        ("deepseek", "DeepSeek"), ("openai", "OpenAI"), ("lmstudio", "LM Studio"), ("huggingface", "Hugging Face"), ("meta", "Meta"),
+        ("zhipu", "Zhipu"), ("chatglm", "ChatGLM"), ("ollama", "Ollama"), ("nvidia", "NVIDIA"), ("ibm", "IBM"), ("xai", "xAI"),
+    ];
+    if let Some((_, l)) = known.iter().find(|(k, _)| *k == key) {
+        return l.to_string();
+    }
+    let mut c = key.chars();
+    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}

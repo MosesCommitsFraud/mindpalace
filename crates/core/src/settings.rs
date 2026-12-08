@@ -142,6 +142,13 @@ impl Settings {
         self.str("/globalHotkey")
     }
 
+    pub fn local_api_key(&self) -> &str {
+        self.str("/providers/local/apiKey")
+    }
+    pub fn codex_home(&self) -> &str {
+        self.str("/providers/codex/homePath")
+    }
+
     pub fn auto_check_updates(&self) -> bool {
         self.raw.pointer("/autoCheckUpdates").and_then(Value::as_bool).unwrap_or(true)
     }
