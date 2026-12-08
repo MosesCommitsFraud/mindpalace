@@ -535,6 +535,8 @@ impl Workspace {
                         div().px(r(1.) - px(9.)).pt(r(1.) - px(3.) + r(0.875 * 0.1875)).pb(r(0.5)).child(
                             div()
                                 .min_h(r(0.875 * 1.625 * 2.) - r(0.875 * 0.1875) + px(2.))
+                                .relative()
+                                .child(self.mention_marks(&self.chat_composer, cx))
                                 .child(Textarea::new(&self.chat_composer).appearance(false).with_size(Size::Size(px(crate::REM)))),
                         ),
                     )
@@ -1484,6 +1486,13 @@ impl Workspace {
                 hl.push((range, style));
             }
         }
+        // @mentions and „topics“ as tinted tokens, where nothing else styles the text
+        for (r, bg, fg) in crate::mention::mention_ranges(&s, &self.data, &t) {
+            if !hl.iter().any(|(h, _)| h.start < r.end && r.start < h.end) {
+                hl.push((r, HighlightStyle { background_color: Some(bg), color: Some(fg), font_weight: Some(FontWeight::MEDIUM), ..Default::default() }));
+            }
+        }
+        hl.sort_by_key(|(r, _)| r.start);
         let styled = StyledText::new(s).with_highlights(hl);
         if clicks.is_empty() {
             return div().child(styled).into_any_element();

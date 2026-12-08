@@ -703,7 +703,7 @@ impl Workspace {
                                 let mut page = self.settings_page(tab, cx);
                                 self.settings_search.end_page();
                                 let icon = NAV.iter().find(|n| n.0 == tab).map(|n| n.2).unwrap_or("settings-2");
-                                page.insert(0, div().pr(px(80.)).child(page_title(lucide(icon), label, self.settings_status_line(tab, cx), &t)).into_any_element());
+                                page.insert(0, div().pr(px(80.)).child(page_title(title_icon(lucide(icon), &t), label, self.settings_status_line(tab, cx), &t)).into_any_element());
                                 div()
                                     .id("settings-scroll")
                                     .flex_1()

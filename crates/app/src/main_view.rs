@@ -206,7 +206,29 @@ impl Workspace {
             .min_w_0()
             .items_center()
             .gap_2p5()
-            .child(page_title(lucide(&icon).text_color(icon_color), &title, meta, &t))
+            // a dot-matrix glyph beside the title (lit once when the page appears)
+            .child(page_title(
+                {
+                    use crate::dotscope::EmptyGlyph as G;
+                    let _ = (&icon, icon_color);
+                    let kind = if searching {
+                        G::Search
+                    } else {
+                        match &self.selection {
+                            Selection::Topic(_) => G::Folder,
+                            Selection::Archive(_) => G::Archive,
+                            Selection::Trash => G::Trash,
+                            Selection::Unsorted => G::Inbox,
+                            Selection::People => G::Person,
+                            Selection::All => G::Layers,
+                        }
+                    };
+                    crate::dotscope::heading_glyph(kind, format!("{:?}-{searching}", self.selection), &t)
+                },
+                &title,
+                meta,
+                &t,
+            ))
             .child(
                 div()
                     .ml_auto()
@@ -320,6 +342,8 @@ impl Workspace {
                             .child(
                                 div()
                                     .min_h(r(0.875 * 1.625 * 2.) - r(0.875 * (1.625 - 1.25) / 2.) + px(2.))
+                                    .relative()
+                                    .child(self.mention_marks(&self.composer, cx))
                                     .child(Textarea::new(&self.composer).appearance(false).with_size(Size::Size(px(crate::REM)))),
                             ),
                     )

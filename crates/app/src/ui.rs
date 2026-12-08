@@ -527,7 +527,12 @@ pub fn modal_border(t: &Tokens) -> Hsla {
 
 /// A page title (Linear / Hex): a small inline icon, the title in the heading size and, beneath, one mono meta line
 /// with counts. No icon tile, no card.
-pub fn page_title(icon: Icon, title: &str, meta: Option<String>, t: &Tokens) -> Div {
+/// A Lucide icon as a page title's leading mark, in the title's ink.
+pub fn title_icon(icon: Icon, t: &Tokens) -> AnyElement {
+    div().flex().flex_shrink_0().size(px(20.)).items_center().justify_center().mt(px(1.)).child(icon.size(px(19.)).text_color(t.foreground)).into_any_element()
+}
+
+pub fn page_title(lead: impl IntoElement, title: &str, meta: Option<String>, t: &Tokens) -> Div {
     div()
         .flex()
         .flex_col()
@@ -542,10 +547,11 @@ pub fn page_title(icon: Icon, title: &str, meta: Option<String>, t: &Tokens) -> 
                 .gap_2()
                 .text_color(t.foreground)
                 // the icon in the title's own ink, nudged onto the x-height centre of the 22px title
-                .child(div().flex().flex_shrink_0().size(px(20.)).items_center().justify_center().mt(px(1.)).child(icon.size(px(19.)).text_color(t.foreground)))
+                .gap_2p5()
+                .child(div().flex().flex_shrink_0().items_center().child(lead))
                 .child(div().min_w_0().overflow_hidden().text_size(px(22.)).line_height(px(28.)).semibold().child(tracked(title, px(-0.45)))),
         )
-        .when_some(meta, |d, m| d.child(div().pl(px(28.)).mono().t_px(11.5, 15.).text_color(t.faint).child(m.to_uppercase())))
+        .when_some(meta, |d, m| d.child(div().pl(px(42.)).mono().t_px(11.5, 15.).text_color(t.faint).child(m.to_uppercase())))
 }
 
 /// A Hex plate: the raised surface for cards, the composer and popovers. Hairline border, 10px radius, a lit

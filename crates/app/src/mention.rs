@@ -400,8 +400,92 @@ fn slide(el: Div, up: bool, start: usize) -> impl IntoElement {
     )
 }
 
+/// Mention tokens in `text` as (byte range, tint, ink): "@CODE" of a known person in the person's colour, „Topic“
+/// names of existing topics in a neutral tint.
+pub fn mention_ranges(text: &str, data: &mindpalace_core::model::MindpalaceData, t: &crate::theme::Tokens) -> Vec<(std::ops::Range<usize>, Hsla, Hsla)> {
+    let mut out = vec![];
+    let u16_at = |byte: usize| byte;
+    let bytes: Vec<(usize, char)> = text.char_indices().collect();
+    let mut i = 0;
+    while i < bytes.len() {
+        let (b, c) = bytes[i];
+        let prev_ok = i == 0 || bytes[i - 1].1.is_whitespace() || matches!(bytes[i - 1].1, '(' | '„' | '"');
+        if c == '@' && prev_ok {
+            let mut j = i + 1;
+            while j < bytes.len() && (bytes[j].1.is_alphanumeric() || matches!(bytes[j].1, '_' | '-')) {
+                j += 1;
+            }
+            let end = bytes.get(j).map_or(text.len(), |x| x.0);
+            let code = &text[b + 1..end];
+            if !code.is_empty() && data.assignees.iter().any(|a| a.eq_ignore_ascii_case(code)) {
+                let (bg, fg) = crate::entries::assignee_tint(&code.to_uppercase(), data, t);
+                out.push((u16_at(b)..u16_at(end), bg, fg));
+            }
+            i = j;
+            continue;
+        }
+        if c == '„' {
+            if let Some(k) = bytes[i + 1..].iter().position(|x| x.1 == '“') {
+                let j = i + 1 + k;
+                let name = &text[bytes[i + 1].0.min(bytes[j].0)..bytes[j].0];
+                if data.topics.iter().any(|tp| tp.name == name) {
+                    let end = bytes[j].0 + '“'.len_utf8();
+                    out.push((u16_at(b)..u16_at(end), a(t.foreground, if t.dark { 0.14 } else { 0.08 }), t.foreground));
+                }
+                i = j + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+impl Workspace {
+    /// Tinted backgrounds behind the mention tokens of a composer (painted under its text): the field's own text
+    /// layout gives the token rectangles, so they follow wrapping and scrolling.
+    pub fn mention_marks(&self, state: &Entity<TextareaState>, cx: &App) -> impl IntoElement + use<> {
+        let t = cx.tokens().clone();
+        let text = state.read(cx).value().to_string();
+        // the field's geometry speaks UTF-16
+        let u16_at = |byte: usize| text[..byte].encode_utf16().count();
+        let ranges: Vec<(std::ops::Range<usize>, Hsla)> = mention_ranges(&text, &self.data, &t).into_iter().map(|(r, bg, _)| (u16_at(r.start)..u16_at(r.end), bg)).collect();
+        let state = state.clone();
+        canvas(
+            |_, _, _| (),
+            move |_, _, window, cx| {
+                if ranges.is_empty() {
+                    return;
+                }
+                let rects: Vec<(Bounds<Pixels>, Hsla)> = state.update(cx, |st, cx| {
+                    let Some(b) = st.text_bounds() else { return vec![] };
+                    ranges.iter().filter_map(|(r, c)| st.bounds_for_range(r.clone(), b, window, cx).map(|rb| (rb, *c))).collect()
+                });
+                for (rb, c) in rects {
+                    // the IME rect spans the whole line height; pad a little sideways, inset vertically
+                    let r = Bounds::from_corners(point(rb.origin.x - px(2.), rb.origin.y + px(2.)), point(rb.origin.x + rb.size.width + px(2.), rb.origin.y + rb.size.height - px(1.)));
+                    window.paint_quad(fill(r, c).corner_radii(px(4.)));
+                }
+            },
+        )
+        .absolute()
+        .inset_0()
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[::core::prelude::v1::test]
+    fn mention_tokens_only_for_known_people() {
+        let mut d = mindpalace_core::model::MindpalaceData::default();
+        d.assignees = vec!["MH".into()];
+        let t = crate::theme::Tokens::dark();
+        let text = "Frag @mh und @xy, mail@mh";
+        let r = super::mention_ranges(text, &d, &t);
+        assert_eq!(r.len(), 1);
+        assert_eq!(&text[r[0].0.clone()], "@mh");
+    }
+
     #[::core::prelude::v1::test]
     fn token_needs_whitespace_before_at() {
         assert_eq!(super::token_at("Hallo @ms", 9), Some((6, "ms".into())));

@@ -74,12 +74,7 @@ impl Workspace {
                     .min_h_9()
                     .items_center()
                     .gap_2p5()
-                    .child(page_title(
-                        lucide("users-round").text_color(t.muted_foreground),
-                        "Bearbeiter",
-                        Some(format!("{} Personen · {} ohne Bearbeiter", codes.len(), unassigned.len())),
-                        &t,
-                    ))
+                    .child(page_title(crate::dotscope::heading_glyph(crate::dotscope::EmptyGlyph::Person, "people", &t), "Bearbeiter", None, &t))
                     .child(
                         div()
                             .ml_auto()
