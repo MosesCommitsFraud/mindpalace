@@ -103,10 +103,8 @@ impl Workspace {
                     .flex_shrink_0()
                     .items_center()
                     .gap_3()
-                    .border_b_1()
-                    .border_color(t.border)
                     .pl_5()
-                    .pr_2()
+                    .pr(px(96.))
                     .child(
                         div()
                             .flex()
@@ -115,8 +113,8 @@ impl Workspace {
                             .gap_2p5()
                             .t_sm()
                             // WorkspaceBreadcrumb: "Nutzung / <filter>"
-                            .child(div().text_color(t.muted_foreground).child("Nutzung"))
-                            .child(div().text_color(t.faint).child("/"))
+                            // the page's title line, with the provider filter beside it
+                            .child(div().t_px(20., 28.).semibold().text_color(t.foreground).child(tracked("Nutzung", px(-0.3))))
                             .child(crate::select::menu(
                                 "usage-filter",
                                 div()

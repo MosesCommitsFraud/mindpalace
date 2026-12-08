@@ -1337,6 +1337,17 @@ pub fn format_usd(v: f64) -> String {
     s
 }
 
+/// Fixed conversion rate for showing the providers' dollar prices in euros (approximate, labelled as such).
+pub const USD_EUR: f64 = 0.86;
+
+/// A dollar amount shown in euros, German format: "≈ 1.061,73 €".
+pub fn format_eur(usd: f64) -> String {
+    let v = usd * USD_EUR;
+    let neg = v < 0.;
+    let cents = (v.abs() * 100.).round() as u64;
+    format!("≈ {}{},{:02} €", if neg { "-" } else { "" }, group_thousands(&(cents / 100).to_string()), cents % 100)
+}
+
 /// "1.234".
 pub fn format_count(v: u64) -> String {
     group_thousands(&v.to_string())
@@ -1629,6 +1640,7 @@ mod tests {
     fn formats_like_the_electron_page() {
         assert_eq!(format_usd(1234.567), "1.234,57 $");
         assert_eq!(format_usd(0.), "0,00 $");
+        assert_eq!(format_eur(100.), "≈ 86,00 €");
         assert_eq!(format_tokens(999), "999");
         assert_eq!(format_tokens(1500), "1,5K");
         assert_eq!(format_tokens(999_999), "1M");

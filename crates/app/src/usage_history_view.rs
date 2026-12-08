@@ -80,7 +80,7 @@ impl Workspace {
         };
         let by_cost = self.ui.usage_metric != "tokens";
         let dim = self.usage_history.loading;
-        let fig = |v: f64, tok: u64| if by_cost { uh::format_usd(v) } else { uh::format_tokens(tok) };
+        let fig = |v: f64, tok: u64| if by_cost { uh::format_eur(v) } else { uh::format_tokens(tok) };
         let hourly = r.window.hourly.is_some();
         let providers = r.active_providers(by_cost);
         // Electron: figures and chart side by side from lg (a 1024px window), stacked below
@@ -116,7 +116,7 @@ impl Workspace {
             let sub = if by_cost {
                 format!("{} · {} der Kosten · {} Tokens", uh::sessions_label(p.sessions), uh::format_percent(share), uh::format_tokens(p.tokens))
             } else {
-                format!("{} · {} der Tokens · {}", uh::sessions_label(p.sessions), uh::format_percent(share), uh::format_usd(p.cost_usd))
+                format!("{} · {} der Tokens · {}", uh::sessions_label(p.sessions), uh::format_percent(share), uh::format_eur(p.cost_usd))
             };
             left = left.child(
                 div()
@@ -170,8 +170,9 @@ impl Workspace {
                 .child(metric("Aus Cache", uh::format_tokens(r.totals.cached_input)))
                 .child(metric("Ohne Cache", uh::format_tokens(r.totals.uncached_input)))
                 .child(metric("Ausgabe", uh::format_tokens(r.totals.output)))
-                .child(metric("Cache-Ersparnis", uh::format_usd(r.cache_savings_usd))),
-        );
+                .child(metric("Cache-Ersparnis", uh::format_eur(r.cache_savings_usd))),
+        )
+        .child(div().mono().t_px(11., 14.).text_color(t.faint).child(format!("Kosten in Euro, umgerechnet aus US-Dollar (1 $ = {} €, gerundet)", format!("{:.2}", uh::USD_EUR).replace('.', ","))));
 
         // share bars
         let shares = (r.total_tokens() > 0).then(|| {
@@ -259,7 +260,7 @@ impl Workspace {
             if v == 0. {
                 "0".to_string()
             } else if by_cost {
-                if max >= 10. { format!("{} $", uh::format_count(v.round() as u64)) } else { uh::format_usd(v) }
+                if max >= 10. { format!("{} €", uh::format_count((v * uh::USD_EUR).round() as u64)) } else { uh::format_eur(v) }
             } else {
                 uh::format_tokens(v as u64)
             }
@@ -299,9 +300,9 @@ impl Workspace {
                         .text_color(t.muted_foreground)
                         .child(div().size(px(6.)).rounded_full().bg(ink(*pv, &t)))
                         .child(pv.label())
-                        .child(div().mono().text_color(t.foreground).child(if by_cost { uh::format_usd(f.cost_usd) } else { uh::format_tokens(f.tokens) }))
+                        .child(div().mono().text_color(t.foreground).child(if by_cost { uh::format_eur(f.cost_usd) } else { uh::format_tokens(f.tokens) }))
                 }))
-                .child(div().mono().text_color(t.faint).child(if by_cost { format!("Σ {}", uh::format_usd(p.cost_usd)) } else { format!("Σ {}", uh::format_tokens(p.tokens)) })),
+                .child(div().mono().text_color(t.faint).child(if by_cost { format!("Σ {}", uh::format_eur(p.cost_usd)) } else { format!("Σ {}", uh::format_tokens(p.tokens)) })),
             None => div().flex().items_center().gap_4().t_xs().text_color(t.muted_foreground).children(Provider::ALL.iter().filter(|pv| r.providers[pv.index()].tokens > 0).map(|pv| {
                 div().flex().items_center().gap_1p5().child(div().size(px(6.)).rounded_full().bg(ink(*pv, &t))).child(pv.label())
             })),
@@ -450,7 +451,7 @@ impl Workspace {
                             .flex()
                             .justify_end()
                             .mono()
-                            .child(if m.cost_unknown() { div().t_xs().text_color(t.muted_foreground).child("ohne Preis") } else { div().text_color(t.foreground).child(uh::format_usd(m.cost_usd)) }),
+                            .child(if m.cost_unknown() { div().t_xs().text_color(t.muted_foreground).child("ohne Preis") } else { div().text_color(t.foreground).child(uh::format_eur(m.cost_usd)) }),
                     )
                     .when(!self.narrow, |d| d.child(div().w(rems(4.5)).flex().justify_end().mono().text_color(t.muted_foreground).child(share.map(uh::format_percent).unwrap_or_default())))
                     .child(div().w(rems(4.5)).flex().justify_end().mono().text_color(t.muted_foreground).child(uh::format_tokens(m.tokens))),
@@ -494,8 +495,8 @@ impl Workspace {
                     .t_sm()
                     .when(dim, |d| d.opacity(0.4))
                     .child(div().flex_1().mono().text_color(t.foreground).child(r.window.period_label(i)))
-                    .children(active.iter().map(|pv| div().w(rems(6.5)).flex().justify_end().mono().text_color(t.muted_foreground).child(uh::format_usd(p.by_provider[pv.index()].cost_usd))))
-                    .child(div().w(rems(6.)).flex().justify_end().mono().text_color(t.foreground).child(uh::format_usd(p.cost_usd)))
+                    .children(active.iter().map(|pv| div().w(rems(6.5)).flex().justify_end().mono().text_color(t.muted_foreground).child(uh::format_eur(p.by_provider[pv.index()].cost_usd))))
+                    .child(div().w(rems(6.)).flex().justify_end().mono().text_color(t.foreground).child(uh::format_eur(p.cost_usd)))
                     .child(div().w(rems(4.5)).flex().justify_end().mono().text_color(t.muted_foreground).child(uh::format_tokens(p.tokens))),
             );
         }
@@ -506,7 +507,7 @@ impl Workspace {
 /// UsageShareBar: a caps label, one bar split by ink level, and a legend with figures and shares.
 fn share_bar(label: &str, segs: &[(&str, f64, Hsla)], money: bool, dim: bool, t: &Tokens) -> Div {
     let total: f64 = segs.iter().map(|s| s.1).sum();
-    let fmt = |v: f64| if money { uh::format_usd(v) } else { uh::format_tokens(v.round() as u64) };
+    let fmt = |v: f64| if money { uh::format_eur(v) } else { uh::format_tokens(v.round() as u64) };
     let mut bar = div().flex().h(px(6.)).w_full().gap(px(2.)).overflow_hidden();
     for (_, v, c) in segs.iter().filter(|s| s.1 > 0.) {
         bar = bar.child(div().h_full().rounded(px(1.)).flex_shrink_0().w(relative((*v / total.max(1e-12)) as f32)).bg(*c));

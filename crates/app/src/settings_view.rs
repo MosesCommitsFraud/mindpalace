@@ -660,45 +660,25 @@ impl Workspace {
                             .min_w_0()
                             .min_h_0()
                             .flex_1()
+                            // no breadcrumb bar (user, 2026-12-08): the close button floats in the corner and the page's
+                            // own title is its first line
+                            .relative()
                             .child(
-                                div()
-                                    .flex()
-                                    .h_12()
-                                    .flex_shrink_0()
-                                    .items_center()
-                                    .gap_3()
-                                    .border_b_1()
-                                    .border_color(t.border)
-                                    .pl_5()
-                                    .pr_2()
-                                    // SettingsBreadcrumb: "Einstellungen › Tab"
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .min_w_0()
-                                            .items_center()
-                                            .gap_1p5()
-                                            .t_sm()
-                                            .child(div().flex_shrink_0().text_color(t.muted_foreground).child("Einstellungen"))
-                                            .child(lucide("chevron-right").size_3p5().flex_shrink_0().text_color(a(t.muted_foreground, 0.7)))
-                                            .child(div().min_w_0().truncate().medium().child(label)),
-                                    )
-                                    .child(
-                                        div().ml_auto().flex().items_center().gap_2().child(kbd("Esc", &t)).child(
-                                            button("settings-close", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("x").size_4()).on_click(cx.listener(|this, _, _, cx| {
-                                                this.settings_open = false;
-                                                cx.notify();
-                                            })),
-                                        ),
-                                    ),
+                                div().absolute().top(px(10.)).right(px(10.)).flex().items_center().gap_2().child(kbd("Esc", &t)).child(
+                                    button("settings-close", BtnVariant::GhostMuted, BtnSize::IconSm, cx).child(lucide("x").size_4()).on_click(cx.listener(|this, _, _, cx| {
+                                        this.settings_open = false;
+                                        cx.notify();
+                                    })),
+                                ),
                             )
                             .when(tab == SettingsTab::Usage, |d| d.child(self.usage_page(cx)))
                             .when(tab != SettingsTab::Usage, |d| d.child({
                                 // the sections are the scroll container's own children, so a search can scroll one to the top
                                 self.settings_search.begin_page();
                                 set_row_width(f.content_w, self.rem_px);
-                                let page = self.settings_page(tab, cx);
+                                let mut page = self.settings_page(tab, cx);
                                 self.settings_search.end_page();
+                                page.insert(0, div().flex().items_center().min_h_8().pr(px(80.)).child(div().t_px(20., 28.).semibold().text_color(t.foreground).child(tracked(label, px(-0.3)))).into_any_element());
                                 div()
                                     .id("settings-scroll")
                                     .flex_1()
@@ -708,9 +688,9 @@ impl Workspace {
                                     .flex()
                                     .flex_col()
                                     .items_center()
-                                    .gap_8()
+                                    .gap_6()
                                     .px(px(f.page_px))
-                                    .pt_6()
+                                    .pt(px(14.))
                                     .pb_12()
                                     .children(page.into_iter().enumerate().map(|(i, el)| {
                                         div().w_full().max_w(rems(56.)).flex_shrink_0().child(el).with_animation(
