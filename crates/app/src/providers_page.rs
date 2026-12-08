@@ -5,6 +5,7 @@ use crate::settings_view::{select_trigger, setting_row, switch};
 use crate::theme::ActiveTokens as _;
 use crate::ui::*;
 use crate::workspace::Workspace;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use mindpalace_core::provider_status::{AuthStatus, ProviderStatus};
@@ -47,13 +48,6 @@ fn effort_options(id: &str) -> Vec<(&'static str, &'static str)> {
     v
 }
 
-/// Models per provider (modelPreferences.ts PROVIDER_MODELS).
-fn model_options(id: &str) -> Vec<(&'static str, &'static str)> {
-    match id {
-        "claude" => vec![("", "CLI-Standard"), ("haiku", "Claude Haiku"), ("sonnet", "Claude Sonnet"), ("opus", "Claude Opus")],
-        _ => vec![("", "CLI-Standard"), ("gpt-5.5", "GPT-5.5"), ("gpt-5.4-mini", "GPT-5.4 mini")],
-    }
-}
 
 /// An e-mail shown masked (RedactedSensitiveText.tsx): a row of dim Hex-style dots over the hidden text; hovering
 /// the chip reveals it.
@@ -85,22 +79,102 @@ fn redacted(id: &str, value: &str, t: &crate::theme::Tokens) -> Stateful<Div> {
         )
 }
 
-/// A text field look (value or placeholder): compact, hairline, Linear-style.
-fn input_box(id: impl Into<ElementId>, value: &str, placeholder: &str, cx: &App) -> Stateful<Div> {
-    let t = cx.tokens();
+/// The editable text fields of the provider page (DraftInput: saved on Enter or when the field loses focus).
+pub struct ProviderFields {
+    pub claude_bin: Entity<InputState>,
+    pub codex_bin: Entity<InputState>,
+    pub codex_home: Entity<InputState>,
+    pub local_url: Entity<InputState>,
+    pub local_name: Entity<InputState>,
+    pub local_key: Entity<InputState>,
+    _subs: Vec<Subscription>,
+}
+
+impl ProviderFields {
+    pub fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Self {
+        let s = mindpalace_core::settings::Settings::load();
+        // (setting, placeholder, masked)
+        let specs: [(&'static str, &'static str, bool); 6] = [
+            ("/providers/claude/binaryPath", "claude", false),
+            ("/providers/codex/binaryPath", "codex", false),
+            ("/providers/codex/homePath", "~/.codex", false),
+            ("/providers/local/baseUrl", "http://…:8000/v1", false),
+            ("/providers/local/displayName", "Talos", false),
+            ("/providers/local/apiKey", "Nicht nötig", true),
+        ];
+        let mut subs = vec![];
+        let mut fields = vec![];
+        for (ptr, placeholder, masked) in specs {
+            let value = s.str_value(ptr).to_string();
+            let e = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).masked(masked));
+            e.update(cx, |st, cx| st.set_value(value, window, cx));
+            subs.push(cx.subscribe_in(&e, window, move |ws, input, ev: &InputEvent, _, cx| {
+                if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                    let mut v = input.read(cx).value().trim().to_string();
+                    if ptr == "/providers/local/displayName" && v.is_empty() {
+                        v = "Talos".into();
+                    }
+                    if ws.settings.str_value(ptr) != v {
+                        ws.set_setting(ptr, serde_json::json!(v), cx);
+                        // a new path or server is checked right away
+                        if ptr != "/providers/local/displayName" {
+                            ws.refresh_provider_status(cx);
+                        }
+                    }
+                }
+            }));
+            fields.push(e);
+        }
+        let mut it = fields.into_iter();
+        let mut next = || it.next().expect("field");
+        Self { claude_bin: next(), codex_bin: next(), codex_home: next(), local_url: next(), local_name: next(), local_key: next(), _subs: subs }
+    }
+
+    fn bin(&self, id: &str) -> &Entity<InputState> {
+        if id == "codex" { &self.codex_bin } else { &self.claude_bin }
+    }
+}
+
+/// A text field (DraftInput): compact, hairline, Linear-style.
+fn text_field(input: &Entity<InputState>, t: &crate::theme::Tokens) -> AnyElement {
     div()
-        .id(id)
-        .flex()
+        .w(rems(16.))
         .h(px(30.))
-        .w(rems(14.))
+        .flex()
         .items_center()
-        .px(px(10.))
         .rounded_control()
         .border_1()
         .border_color(t.border)
         .bg(if t.dark { a(t.foreground, 0.035) } else { t.card })
+        .px(px(10.))
+        .child(Input::new(input).appearance(false).px_0().t_sm())
+        .into_any_element()
+}
+
+/// A read-only field (the path Mindpalace picked for its own Codex).
+fn readonly_field(value: &str, placeholder: &str, t: &crate::theme::Tokens) -> AnyElement {
+    div()
+        .w(rems(16.))
+        .h(px(30.))
+        .flex()
+        .items_center()
+        .rounded_control()
+        .border_1()
+        .border_color(a(t.border, 0.7))
+        .px(px(10.))
         .t_sm()
-        .map(|d| if value.is_empty() { d.text_color(t.placeholder).child(placeholder.to_string()) } else { d.text_color(t.foreground).child(value.to_string()) })
+        .text_color(t.muted_foreground)
+        .child(div().min_w_0().truncate().child(if value.is_empty() { placeholder.to_string() } else { value.to_string() }))
+        .into_any_element()
+}
+
+/// modelPreferences.ts PROVIDER_MODELS: (slug, name, value written to modelQuick / modelDefault).
+fn provider_models(id: &str) -> Vec<(&'static str, &'static str, &'static str)> {
+    match id {
+        "claude" => vec![("haiku", "Claude Haiku", "haiku"), ("sonnet", "Claude Sonnet", "sonnet"), ("opus", "Claude Opus", "opus")],
+        "codex" => vec![("default", "CLI-Standard", ""), ("gpt-5.5", "GPT-5.5", "gpt-5.5"), ("gpt-5.4-mini", "GPT-5.4 mini", "gpt-5.4-mini")],
+        _ => vec![],
+    }
 }
 
 impl Workspace {
@@ -264,60 +338,75 @@ impl Workspace {
             &t,
         ));
         if id == "local" {
-            let caps = self.local_caps.iter().find(|c| c.id == s.local_model()).or(self.local_caps.first());
-            let effort = caps
-                .map(|c| {
-                    let d = c.effort_default.clone().unwrap_or_default();
-                    let word = match d.as_str() {
-                        "low" => "Niedrig",
-                        "medium" => "Mittel",
-                        "high" => "Hoch",
-                        "xhigh" => "Sehr hoch",
-                        "max" => "Max",
-                        other => other,
-                    };
-                    if d.is_empty() { "Modell-Standard".to_string() } else { format!("Modell-Standard ({word})") }
-                })
-                .unwrap_or_else(|| "Modell-Standard".into());
-            let icon_name = caps.and_then(|c| c.icon_key.clone()).map(|k| mindpalace_core::model_icons::icon_key_label(&k));
+            let caps = self.local_caps.iter().find(|c| c.id == s.local_model()).or(self.local_caps.first()).cloned();
+            let icon_name = caps.as_ref().and_then(|c| c.icon_key.clone()).map(|k| mindpalace_core::model_icons::icon_key_label(&k));
             let model = s.local_model().to_string();
+            let f = &self.provider_fields;
+            let mut model_opts = vec![SelectOption::new("", "Automatisch (erstes Modell)")];
+            if !model.is_empty() && !self.local_caps.iter().any(|c| c.id == model) {
+                model_opts.push(SelectOption::new(model.clone(), model.clone()));
+            }
+            model_opts.extend(self.local_caps.iter().map(|c| SelectOption::new(c.id.clone(), c.id.clone())));
             col = col
                 .child(heading("Einrichtung"))
                 .child(setting_row(
                     "Server-URL",
                     Some("Adresse des OpenAI-kompatiblen Servers (vLLM, Ollama, LM Studio …). Ohne Pfad wird /v1 ergänzt.".into()),
                     None,
-                    Some(input_box("local-url", s.local_base_url(), "http://…:8000/v1", cx).into_any_element()),
+                    Some(text_field(&f.local_url, &t)),
                     &t,
                 ))
-                .child(setting_row(
-                    "Anzeigename",
-                    Some("So heißt das Modell in Mindpalace, z. B. in der Anbieterauswahl.".into()),
-                    None,
-                    Some(input_box("local-name", &s.local_display_name(), "Talos", cx).into_any_element()),
-                    &t,
-                ))
+                .child(setting_row("Anzeigename", Some("So heißt das Modell in Mindpalace, z. B. in der Anbieterauswahl.".into()), None, Some(text_field(&f.local_name, &t)), &t))
                 .child(setting_row(
                     "Modell",
                     Some("Vom Server gemeldete Modelle. „Automatisch“ nimmt das erste.".into()),
                     None,
-                    Some(select_trigger("local-model", None, if model.is_empty() { "Automatisch".into() } else { model.clone() }, rems(14.), cx).into_any_element()),
+                    Some(
+                        select(
+                            "local-model",
+                            select_trigger("local-model-t", None, if model.is_empty() { "Automatisch".into() } else { model.clone() }, rems(16.), cx),
+                            rems(16.),
+                            model_opts,
+                            &model,
+                            |ws, v, cx| ws.set_setting("/providers/local/model", serde_json::json!(v), cx),
+                            cx,
+                        )
+                        .into_any_element(),
+                    ),
                     &t,
-                ))
-                .child(setting_row(
+                ));
+            // LocalEffortRow: only when the server measurably offers levels
+            if let Some(c) = caps.as_ref().filter(|c| !c.efforts.is_empty()) {
+                let label = |l: &str| mindpalace_core::model_catalog::effort_label(l).to_string();
+                let server = c.effort_default.as_deref().map(|d| format!("Modell-Standard ({})", label(d))).unwrap_or_else(|| "Modell-Standard".into());
+                let current = s.provider("local").effort_default;
+                let current = if c.efforts.contains(&current) { current } else { String::new() };
+                let shown = if current.is_empty() { server.clone() } else { label(&current) };
+                let opts = std::iter::once(SelectOption::new("", server)).chain(c.efforts.iter().map(|e| SelectOption::new(e.clone(), label(e)))).collect();
+                let (efforts, cap) = (c.efforts.clone(), c.effort_default.clone());
+                col = col.child(setting_row(
                     "Denkaufwand",
-                    Some(format!("Vom Server gemessene Stufen für {}, als reasoning_effort übergeben. Mehr Aufwand dauert länger.", if model.is_empty() { "das Modell" } else { &model })),
+                    Some(format!("Vom Server gemessene Stufen für {}, als reasoning_effort übergeben. Mehr Aufwand dauert länger.", c.id)),
                     None,
-                    Some(select_trigger("local-effort", None, effort, rems(14.), cx).into_any_element()),
+                    Some(
+                        select("local-effort", select_trigger("local-effort-t", Some(lucide("brain")), shown, rems(16.), cx), rems(16.), opts, &current, move |ws, v, cx| {
+                            // short tasks stay at most at the model's own level
+                            let capi = cap.as_ref().and_then(|d| efforts.iter().position(|e| e == d));
+                            let i = efforts.iter().position(|e| e == v);
+                            let quick = match (capi, i) {
+                                (Some(ci), Some(i)) if i > ci => efforts[ci].clone(),
+                                _ => v.to_string(),
+                            };
+                            ws.set_setting("/providers/local/effortDefault", serde_json::json!(v), cx);
+                            ws.set_setting("/providers/local/effortQuick", serde_json::json!(quick), cx);
+                        }, cx)
+                        .into_any_element(),
+                    ),
                     &t,
-                ))
-                .child(setting_row(
-                    "API-Schlüssel",
-                    Some("Optional. Wird als Bearer-Token mitgeschickt.".into()),
-                    None,
-                    Some(input_box("local-key", if s.local_api_key().is_empty() { "" } else { "••••••••" }, "Nicht nötig", cx).into_any_element()),
-                    &t,
-                ))
+                ));
+            }
+            col = col
+                .child(setting_row("API-Schlüssel", Some("Optional. Wird als Bearer-Token mitgeschickt.".into()), None, Some(text_field(&f.local_key, &t)), &t))
                 .child(setting_row(
                     "Icon",
                     Some("Wird am Modellnamen erkannt (wie in Talos). Eigenes Icon optional: PNG, SVG, JPG oder WebP bis 256 KB.".into()),
@@ -335,37 +424,7 @@ impl Workspace {
                     &t,
                 ))
                 .child(heading("Modelle"))
-                .child(
-                    div()
-                        .px_4()
-                        .pt_3()
-                        .flex()
-                        .flex_col()
-                        .gap_3()
-                        .child(
-                            div()
-                                .t_xs()
-                                .text_color(t.muted_foreground)
-                                .child("Ausgeblendete Modelle erscheinen nicht in der Modellauswahl. Welches Modell verwendet wird, legst du oben oder unter Allgemein fest."),
-                        )
-                        .child(div().t_xs().text_color(t.muted_foreground).child(format!(
-                            "{} · 1 verwendet",
-                            if self.local_caps.len() == 1 { "1 Modell".to_string() } else { format!("{} Modelle", self.local_caps.len()) }
-                        )))
-                        .child(div().t_xs().medium().text_color(t.muted_foreground).child("Verwendet"))
-                        .children(self.local_caps.iter().map(|c| {
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_3()
-                                .px_1()
-                                .pb_2()
-                                .child(lucide("check").size_4().text_color(t.foreground))
-                                .child(div().flex_1().t_sm().child(c.id.clone()))
-                                .child(div().t_xs().text_color(t.muted_foreground).child("Schnell · Standard"))
-                                .child(div().opacity(0.64).child(switch(SharedString::from(format!("m-{}", c.id)), true, cx)))
-                        })),
-                );
+                .child(self.models_section(id, "Ausgeblendete Modelle erscheinen nicht in der Modellauswahl. Welches Modell verwendet wird, legst du oben oder unter Allgemein fest.", cx));
         } else {
             let ps = s.provider(id);
             let source = st.as_ref().and_then(|p| p.source.as_ref()).map(|src| format!("{src:?}"));
@@ -419,45 +478,35 @@ impl Workspace {
                     &t,
                 ));
             }
-            col = col
-                .child(heading("Laufzeit"))
-                .child(setting_row(
+            // DevBench's managed Codex: Mindpalace picked the program, the path is shown read-only
+            let managed = id == "codex" && st.as_ref().is_some_and(|p| matches!(p.source, Some(mindpalace_core::provider_status::BinarySource::Managed)));
+            let f = &self.provider_fields;
+            col = col.child(heading("Laufzeit")).child(if managed {
+                setting_row(
                     "Programmpfad",
-                    Some(format!("Pfad zur {label}-Programmdatei. Leer lassen für automatische Erkennung.")),
+                    Some("Von Mindpalace gewählt.".into()),
                     None,
-                    Some(input_box("prov-bin", &ps.binary_path, id, cx).into_any_element()),
+                    Some(readonly_field(st.as_ref().and_then(|p| p.binary_path.as_deref()).unwrap_or(""), "Nicht installiert", &t)),
                     &t,
-                ));
+                )
+            } else {
+                setting_row(
+                    "Programmpfad",
+                    Some(format!("Pfad zur {}-Programmdatei. Leer lassen für automatische Erkennung.", if id == "codex" { "Codex" } else { "Claude" })),
+                    None,
+                    Some(text_field(f.bin(id), &t)),
+                    &t,
+                )
+            });
             if id == "codex" {
                 col = col.child(setting_row(
                     "CODEX_HOME-Pfad",
-                    Some("Eigenes Codex-Verzeichnis für Konfiguration und Anmeldung.".into()),
+                    Some(if managed { "Gemeinsame Codex-Konfiguration, Sitzungen und Zustand." } else { "Eigenes Codex-Verzeichnis für Konfiguration und Anmeldung." }.into()),
                     None,
-                    Some(input_box("prov-home", s.codex_home(), "~/.codex", cx).into_any_element()),
+                    Some(text_field(&f.codex_home, &t)),
                     &t,
                 ));
             }
-            let models = model_options(id);
-            let model_label = models.iter().find(|(v, _)| *v == ps.model_default).map(|(_, l)| l.to_string()).unwrap_or_else(|| ps.model_default.clone());
-            let pid = id.to_string();
-            col = col.child(setting_row(
-                "Modell",
-                Some("Für Ausformulieren, Fragen und Zusammenfassen.".into()),
-                None,
-                Some(
-                    select(
-                        "prov-model",
-                        select_trigger("prov-model-t", None, model_label, rems(14.), cx),
-                        rems(14.),
-                        models.into_iter().map(|(v, l)| SelectOption::new(v, l)).collect(),
-                        &ps.model_default,
-                        move |ws, v, cx| ws.set_setting(&format!("/providers/{pid}/modelDefault"), serde_json::json!(v), cx),
-                        cx,
-                    )
-                    .into_any_element(),
-                ),
-                &t,
-            ));
             let efforts = effort_options(id);
             let effort_label = efforts.iter().find(|(v, _)| *v == ps.effort_default).map(|(_, l)| l.to_string()).unwrap_or_else(|| ps.effort_default.clone());
             let pid = id.to_string();
@@ -487,7 +536,167 @@ impl Workspace {
                 ),
                 &t,
             ));
+            col = col.child(heading("Modelle")).child(self.models_section(
+                id,
+                "Ausgeblendete Modelle erscheinen nicht in der Modellauswahl. Welches Modell verwendet wird, legst du unter Allgemein fest.",
+                cx,
+            ));
         }
         col
+    }
+
+    /// ProviderModelsSection: the provider's models, the ones in use first (with their slot), then the ones shown in
+    /// the chat's model picker, then the hidden ones. A switch hides a model from the picker.
+    fn models_section(&self, id: &str, note: &str, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.tokens().clone();
+        let s = &self.settings;
+        // (slug, name, roles)
+        let models: Vec<(String, String, Vec<&'static str>)> = if id == "local" {
+            let configured = s.local_model().to_string();
+            let mut ids: Vec<String> = self.local_caps.iter().map(|c| c.id.clone()).collect();
+            if !configured.is_empty() && !ids.contains(&configured) {
+                ids.insert(0, configured.clone());
+            }
+            let used = if configured.is_empty() { ids.first().cloned().unwrap_or_default() } else { configured };
+            ids.into_iter().map(|m| { let roles = if m == used { vec!["Schnell", "Standard"] } else { vec![] }; (m.clone(), m, roles) }).collect()
+        } else {
+            let ps = s.provider(id);
+            provider_models(id)
+                .into_iter()
+                .map(|(slug, name, value)| {
+                    let mut roles = vec![];
+                    if ps.model_quick == value {
+                        roles.push("Schnell");
+                    }
+                    if ps.model_default == value {
+                        roles.push("Standard");
+                    }
+                    (slug.to_string(), name.to_string(), roles)
+                })
+                .collect()
+        };
+        let hidden = self.ui.hidden_models.get(id).cloned().unwrap_or_default();
+        let is_hidden = |slug: &str, roles: &[&str]| roles.is_empty() && hidden.iter().any(|h| h == slug);
+        let mut ordered: Vec<&(String, String, Vec<&'static str>)> = models.iter().filter(|m| !m.2.is_empty()).collect();
+        ordered.extend(models.iter().filter(|m| m.2.is_empty() && !is_hidden(&m.0, &m.2)));
+        ordered.extend(models.iter().filter(|m| is_hidden(&m.0, &m.2)));
+        let used_n = models.iter().filter(|m| !m.2.is_empty()).count();
+        let hidden_n = models.iter().filter(|m| is_hidden(&m.0, &m.2)).count();
+        let togglable: Vec<String> = models.iter().filter(|m| m.2.is_empty()).map(|m| m.0.clone()).collect();
+        let all_hidden = !togglable.is_empty() && togglable.iter().all(|s| hidden.contains(s));
+        let mut counts = if models.len() == 1 { "1 Modell".to_string() } else { format!("{} Modelle", models.len()) };
+        if used_n > 0 {
+            counts.push_str(&format!(" · {used_n} verwendet"));
+        }
+        if hidden_n > 0 {
+            counts.push_str(&format!(" · {hidden_n} ausgeblendet"));
+        }
+        let pid = id.to_string();
+        let mut list = div().flex().flex_col().mt_2().mx(px(-8.));
+        let mut last_group = "";
+        for (i, (slug, name, roles)) in ordered.into_iter().enumerate() {
+            let hid = is_hidden(slug, roles);
+            let group = if !roles.is_empty() { "used" } else if hid { "hidden" } else { "visible" };
+            if group != last_group {
+                let label = match group {
+                    "used" => Some("Verwendet"),
+                    "visible" if used_n > 0 => Some("Alle"),
+                    "hidden" => Some("In der Auswahl ausgeblendet"),
+                    _ => None,
+                };
+                if let Some(l) = label {
+                    list = list.child(div().px_2().pb_1p5().when(i == 0, |d| d.pt_1()).when(i > 0, |d| d.pt_4()).text_size(rems(0.6875)).text_color(t.muted_foreground).child(l));
+                }
+                last_group = group;
+            }
+            let used = !roles.is_empty();
+            let (pid, sl) = (pid.clone(), slug.clone());
+            let hover = a(t.muted, 0.3);
+            list = list.child(
+                div()
+                    .flex()
+                    .h_7()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .rounded_md()
+                    .hover(move |s| s.bg(hover))
+                    .when(hid, |d| d.opacity(0.5))
+                    .child(div().flex().size_6().flex_shrink_0().items_center().justify_center().when(used, |d| d.child(lucide("check").size_3().text_color(t.foreground))))
+                    .child(
+                        div()
+                            .flex()
+                            .min_w_0()
+                            .flex_1()
+                            .items_center()
+                            .gap_2()
+                            .child(div().flex_shrink_0().t_xs().text_color(if hid { t.muted_foreground } else { a(t.foreground, 0.9) }).child(name.clone()))
+                            .when(name != slug, |d| d.child(div().min_w_0().truncate().font_family("Cascadia Mono").text_size(rems(0.6875)).text_color(a(t.muted_foreground, 0.7)).child(slug.clone()))),
+                    )
+                    .child(div().flex_shrink_0().text_size(rems(0.6875)).text_color(a(t.muted_foreground, 0.7)).child(roles.join(" · ")))
+                    .child(
+                        div().when(used, |d| d.opacity(0.5)).child(
+                            switch(SharedString::from(format!("show-{id}-{slug}")), !hid, cx).when(!used, |sw| {
+                                sw.on_click(cx.listener(move |ws, _, _, cx| {
+                                    let (pid, sl) = (pid.clone(), sl.clone());
+                                    ws.update_ui(
+                                        move |u| {
+                                            let h = u.hidden_models.entry(pid).or_default();
+                                            if let Some(i) = h.iter().position(|x| *x == sl) {
+                                                h.remove(i);
+                                            } else {
+                                                h.push(sl);
+                                            }
+                                        },
+                                        cx,
+                                    );
+                                }))
+                            }),
+                        ),
+                    ),
+            );
+        }
+        if models.is_empty() {
+            list = list.child(div().px_2().py_2().t_xs().text_color(t.muted_foreground).child("Für diesen Provider sind keine Modelle bekannt."));
+        }
+        let pid = id.to_string();
+        div()
+            .px_4()
+            .pt_3()
+            .pb_2()
+            .flex()
+            .flex_col()
+            .child(div().mb_3().t_xs().text_color(t.muted_foreground).child(note.to_string()))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .when(!togglable.is_empty(), |d| {
+                        d.child(button(SharedString::from(format!("bulk-{id}")), BtnVariant::GhostMuted, BtnSize::Xs, cx).child(if all_hidden { "Alle einblenden" } else { "Alle ausblenden" }).on_click(cx.listener(
+                            move |ws, _, _, cx| {
+                                let (pid, togglable) = (pid.clone(), togglable.clone());
+                                ws.update_ui(
+                                    move |u| {
+                                        let h = u.hidden_models.entry(pid).or_default();
+                                        if all_hidden {
+                                            h.retain(|x| !togglable.contains(x));
+                                        } else {
+                                            for s in togglable {
+                                                if !h.contains(&s) {
+                                                    h.push(s);
+                                                }
+                                            }
+                                        }
+                                    },
+                                    cx,
+                                );
+                            },
+                        )))
+                    })
+                    .child(div().t_xs().text_color(t.muted_foreground).child(counts)),
+            )
+            .child(list)
+            .into_any_element()
     }
 }

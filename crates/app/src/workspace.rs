@@ -63,6 +63,8 @@ pub struct Workspace {
     pub chat_ui: crate::chat::ChatUi,
     /// Dictation: recording state, models, settings fields (dictation.rs).
     pub dictation: crate::dictation::DictationUi,
+    /// Settings › Provider: path, server and key fields (providers_page.rs).
+    pub provider_fields: crate::providers_page::ProviderFields,
     pub settings_open: bool,
     pub settings_tab: crate::settings_view::SettingsTab,
     /// Provider status (claude, codex, local) from the background check; empty while checking.
@@ -140,7 +142,7 @@ impl Workspace {
         let sub = cx.subscribe_in(&composer, window, |this, _, ev: &InputEvent, window, cx| {
             if let InputEvent::PressEnter { shift: false, .. } = ev {
                 // Enter with the @-drawer open picks the highlighted row instead of sending
-                if !this.mention_enter(window, cx) {
+                if !this.mention_enter(crate::mention::MentionField::Composer, window, cx) {
                     this.formulate(window, cx);
                 }
             }
@@ -242,6 +244,7 @@ impl Workspace {
             palette_index: 0,
             summarizing: None,
             dictation: crate::dictation::DictationUi::new(window, cx),
+            provider_fields: crate::providers_page::ProviderFields::new(window, cx),
             person_edit: None,
             onboarding_dir: None,
             cli_install: Default::default(),

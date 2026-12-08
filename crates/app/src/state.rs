@@ -48,10 +48,26 @@ pub struct UiPrefs {
     /// "Gedanken seit über N Tagen unverändert" (store.ts ui.staleDays).
     #[serde(default = "default_stale_days")]
     pub stale_days: u32,
+    /// Settings › Provider › Modelle: model slugs hidden from the chat's model picker, per provider
+    /// (modelPreferences.ts, localStorage in Electron).
+    pub hidden_models: BTreeMap<String, Vec<String>>,
+    /// Settings › Darstellung › Größe: root font size in px (store.ts uiSize).
+    #[serde(default = "default_ui_size")]
+    pub ui_size: u32,
+    /// Settings › Nutzung: providers left out of the page (usagePagePreferences hiddenProviders).
+    pub usage_hidden: Vec<String>,
 }
+
 
 fn default_stale_days() -> u32 {
     60
+}
+
+/// store.ts UI_SIZES: root font size in px and its name.
+pub const UI_SIZES: [(u32, &str); 5] = [(15, "Kompakt"), (16, "Klein"), (17, "Standard"), (18, "Groß"), (19, "Sehr groß")];
+
+pub fn default_ui_size() -> u32 {
+    17
 }
 
 fn default_task_sort() -> String {
@@ -90,7 +106,7 @@ pub fn base_compare(sort: &str, a: &Entry, b: &Entry) -> std::cmp::Ordering {
 
 impl Default for UiPrefs {
     fn default() -> Self {
-        Self { tree_open: BTreeSet::new(), archive_open: false, sidebar_width: DEFAULT_SIDEBAR, folder_pick: BTreeMap::new(), group_open: BTreeSet::new(), done_open: false, sidebar_collapsed: false, task_sort: default_task_sort(), thought_sort: default_thought_sort(), stale_days: default_stale_days() }
+        Self { tree_open: BTreeSet::new(), archive_open: false, sidebar_width: DEFAULT_SIDEBAR, folder_pick: BTreeMap::new(), group_open: BTreeSet::new(), done_open: false, sidebar_collapsed: false, task_sort: default_task_sort(), thought_sort: default_thought_sort(), stale_days: default_stale_days(), hidden_models: BTreeMap::new(), ui_size: default_ui_size(), usage_hidden: vec![] }
     }
 }
 

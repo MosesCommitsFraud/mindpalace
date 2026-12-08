@@ -31,27 +31,34 @@ impl Workspace {
     pub fn usage_page(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
         let now = mindpalace_core::time::now_ms();
-        let visible = ul::visible_usage(&self.usage, &[]);
+        let hidden: Vec<&str> = self.ui.usage_hidden.iter().map(String::as_str).collect();
+        let visible = ul::visible_usage(&self.usage, &hidden);
+        let shown: Vec<&str> = ul::PROVIDER_ORDER.iter().copied().filter(|p| !hidden.contains(p)).collect();
+        let filter_label = match shown.as_slice() {
+            s if s.len() == ul::PROVIDER_ORDER.len() => "Alle Anbieter".to_string(),
+            [] => "Keine Anbieter".to_string(),
+            [one] => if *one == "claude" { "Claude Code".to_string() } else { "Codex".to_string() },
+            s => format!("{} Anbieter", s.len()),
+        };
+        let mut filter = vec![crate::select::MenuEntry::item("layers", "Alle Anbieter", |ws, cx| {
+            let all = ws.ui.usage_hidden.is_empty();
+            ws.update_ui(|u| u.usage_hidden = if all { ul::PROVIDER_ORDER.iter().map(|s| s.to_string()).collect() } else { vec![] }, cx);
+        })
+        .no_icon()
+        .checked(hidden.is_empty()), crate::select::MenuEntry::Separator];
+        for p in ul::PROVIDER_ORDER {
+            let on = !hidden.contains(&p);
+            filter.push(
+                crate::select::MenuEntry::item("layers", if p == "claude" { "Claude Code" } else { "Codex" }, move |ws, cx| {
+                    ws.update_ui(|u| if on { u.usage_hidden.push(p.to_string()) } else { u.usage_hidden.retain(|x| x != p) }, cx);
+                })
+                .no_icon()
+                .checked(on),
+            );
+        }
         let pools: Vec<&ProviderUsage> = ul::pools(&visible).into_iter().map(|i| visible[i]).collect();
         let notices = ul::limit_notices(&visible);
-        let ghost = |id: &'static str, label: &str, cx: &App| {
-            let tk = cx.tokens();
-            let hover = tk.accent;
-            div()
-                .id(id)
-                .flex()
-                .h_7()
-                .items_center()
-                .gap_1()
-                .rounded_md()
-                .px(r(0.5) - px(1.))
-                .cursor_pointer()
-                .t_sm()
-                .text_color(tk.muted_foreground)
-                .hover(move |s| s.bg(hover))
-                .child(label.to_string())
-                .child(lucide("chevron-down").size_3p5())
-        };
+        let hover = t.accent;
         let mut content = div().mx_auto().flex().flex_col().w_full().max_w(rems(64.)).gap_8().px_6().pt_6().pb_12();
         if self.usage.is_empty() {
             content = content.child(div().t_sm().text_color(t.muted_foreground).child(if self.usage_loading { "Lade Limits …" } else { ul::EMPTY_TEXT }));
@@ -101,7 +108,25 @@ impl Workspace {
                             .items_center()
                             .gap_2p5()
                             .t_sm()
-                            .child(div().flex().items_center().gap_1().medium().child("Alle Anbieter").child(lucide("chevron-down").size_3p5().text_color(t.muted_foreground))),
+                            .child(crate::select::menu(
+                                "usage-filter",
+                                div()
+                                    .id("usage-filter-t")
+                                    .flex()
+                                    .h_7()
+                                    .items_center()
+                                    .gap_1()
+                                    .px_1p5()
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .medium()
+                                    .hover(move |s| s.bg(hover))
+                                    .child(filter_label)
+                                    .child(lucide("chevron-down").size_3p5().text_color(t.muted_foreground)),
+                                filter,
+                                rems(12.),
+                                cx,
+                            )),
                     )
                     .child(
                         div()
@@ -109,7 +134,7 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .gap_1()
-                            .child(ghost("usage-metric", "Limits", cx))
+                            .child(div().px_2().t_sm().text_color(t.muted_foreground).child("Limits"))
                             .child(
                                 button("usage-refresh", BtnVariant::GhostMuted, BtnSize::IconSm, cx)
                                     .child(lucide("refresh-cw").size_4())

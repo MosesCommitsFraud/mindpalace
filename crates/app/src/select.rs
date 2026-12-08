@@ -84,6 +84,7 @@ fn popped(el: Div, id: &'static str) -> impl IntoElement {
 }
 
 /// Segmented control (Linear / Hex): a muted track, the chosen option raised.
+#[allow(dead_code)] // kept for pages that switch views
 pub fn segmented(
     id: &'static str,
     options: &[(&'static str, &'static str)],

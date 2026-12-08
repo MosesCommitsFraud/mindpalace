@@ -86,6 +86,11 @@ fn work_dir() -> PathBuf {
 }
 
 pub fn claude_args(schema: &str, model: &str, effort: &str) -> Vec<String> {
+    claude_args_with(schema, model, effort, "")
+}
+
+/// `claude_args` plus a --settings JSON (Ultracode, as DevBench passes it).
+pub fn claude_args_with(schema: &str, model: &str, effort: &str, settings_json: &str) -> Vec<String> {
     let mut a: Vec<String> = ["-p", "--output-format", "json", "--json-schema", schema, "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "", "--tools", ""]
         .into_iter()
         .map(String::from)
@@ -95,6 +100,9 @@ pub fn claude_args(schema: &str, model: &str, effort: &str) -> Vec<String> {
     }
     if !effort.is_empty() {
         a.extend(["--effort".into(), effort.chars().filter(|c| c.is_ascii_alphabetic() || *c == '_' || *c == '-').collect()]);
+    }
+    if !settings_json.is_empty() {
+        a.extend(["--settings".into(), settings_json.into()]);
     }
     a
 }
@@ -151,14 +159,24 @@ pub fn parse_claude_output(stdout: &str) -> Result<(Value, Option<String>), Stri
 }
 
 pub fn run_claude(settings: &Settings, task: Task, prompt: &str, schema: &Value) -> Result<AiOk, String> {
+    run_claude_pick(settings, task, prompt, schema, None)
+}
+
+/// `run_claude` with the chat's model and level (ai.ts runClaude with modelOverride + claudeInvocation).
+pub fn run_claude_pick(settings: &Settings, task: Task, prompt: &str, schema: &Value, pick: Option<&crate::model_catalog::Pick>) -> Result<AiOk, String> {
     let bin = resolve_binary(settings, "claude").ok_or("Claude Code wurde nicht gefunden.")?;
     let p = settings.provider("claude");
     let (model, effort) = if task.quick() { (p.model_quick, p.effort_quick) } else { (p.model_default, p.effort_default) };
+    let pick = pick.cloned().unwrap_or_default();
+    let model = if pick.model.is_empty() { model } else { crate::model_catalog::clean_model(&pick.model) };
+    let inv = crate::model_catalog::claude_invocation(&pick.effort, &model, &effort);
+    let model = inv.model.clone();
+    let input = format!("{}{prompt}", inv.prompt_prefix);
     let started = Instant::now();
     let r = proc::run(
         &bin,
-        &claude_args(&schema.to_string(), &model, &effort),
-        RunOptions { input: Some(prompt), cwd: Some(&work_dir()), env: cli_env(), timeout: AI_TIMEOUT },
+        &claude_args_with(&schema.to_string(), &inv.model, &inv.effort, &inv.settings),
+        RunOptions { input: Some(&input), cwd: Some(&work_dir()), env: cli_env(), timeout: AI_TIMEOUT },
     );
     let duration = started.elapsed();
     if r.timed_out || r.error.is_some() {

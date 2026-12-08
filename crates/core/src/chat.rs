@@ -104,6 +104,8 @@ pub struct AskInput<'a> {
     pub pinned: Vec<String>,
     /// Provider picked in the composer; None = the active one.
     pub provider: Option<String>,
+    /// Model and level picked in the composer (empty = the provider's settings).
+    pub pick: crate::model_catalog::Pick,
 }
 
 /// chat.ts ask, minus the state handling: retrieval, prompt, provider call → the assistant message (an error
@@ -115,7 +117,7 @@ pub fn answer(s: &Settings, data: &MindpalaceData, input: &AskInput) -> ChatMess
     let ctx = build_chat_context(input.question, data, &ContextOptions { include_archive: input.include_archive, history: &prev, pinned: &pinned, ..Default::default() });
     let prompt = build_chat_prompt(input.question, &ctx.text, &input.history, !pinned.is_empty(), data);
     let now = crate::time::now_ms();
-    match crate::run_ai::run_ai_on(s, input.provider.as_deref(), Task::Chat, &prompt, &chat_schema()) {
+    match crate::run_ai::run_ai_pick(s, input.provider.as_deref(), Some(&input.pick), Task::Chat, &prompt, &chat_schema()) {
         Ok(run) => {
             let text = run.data.get("answer").and_then(Value::as_str).unwrap_or("").trim().to_string();
             let mut cites: Vec<String> = run.data.get("citations").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
