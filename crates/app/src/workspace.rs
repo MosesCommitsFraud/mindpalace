@@ -50,6 +50,8 @@ pub struct Workspace {
     pub chats: ChatsFile,
     pub current_chat: Option<String>,
     pub chat_composer: Entity<TextareaState>,
+    pub settings_open: bool,
+    pub settings_tab: crate::settings_view::SettingsTab,
     _subs: Vec<Subscription>,
 }
 
@@ -92,6 +94,8 @@ impl Workspace {
             chats,
             current_chat: None,
             chat_composer,
+            settings_open: false,
+            settings_tab: crate::settings_view::SettingsTab::General,
             _subs: vec![sub],
         };
         this.apply_debug_view();
@@ -110,6 +114,7 @@ impl Workspace {
             "@unsorted" => self.selection = Selection::Unsorted,
             "@archive" => self.selection = Selection::Archive(None),
             "@chat" => self.chat_open = true,
+            "@settings" => self.settings_open = true,
             name => {
                 if let Some(t) = self.data.topics.iter().find(|t| t.name == name) {
                     self.selection = Selection::Topic(t.id.clone());
@@ -345,6 +350,7 @@ impl Render for Workspace {
         let t = cx.tokens().clone();
         self.main_width = f32::from(window.viewport_size().width) - self.ui.sidebar_width;
         div()
+            .relative()
             .flex()
             .size_full()
             .bg(t.background)
@@ -358,6 +364,10 @@ impl Render for Workspace {
                 } else {
                     d.child(div().flex().flex_col().min_w_0().flex_1().bg(t.background).child(self.top_bar(cx)).child(self.render_main(window, cx)))
                 }
+            })
+            .when(self.settings_open, |d| {
+                // Caption buttons stay on top of modals (Electron renders WindowControls last, above everything).
+                d.child(self.render_settings(cx)).child(div().absolute().top_0().right_0().h(px(40.)).child(window_controls(false, &t)))
             })
     }
 }

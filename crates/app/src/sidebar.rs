@@ -377,7 +377,10 @@ impl Workspace {
                 )
                 .child(icon_btn("save-state", "folder-check", cx))
                 .child(icon_btn("backup", "archive", cx))
-                .child(icon_btn("settings", "settings", cx)),
+                .child(icon_btn("settings", "settings", cx).on_click(cx.listener(|this, _, _, cx| {
+                    this.settings_open = true;
+                    cx.notify();
+                }))),
         )
     }
 }

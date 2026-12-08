@@ -5,6 +5,7 @@ mod chat;
 mod entries;
 mod main_view;
 mod people;
+mod settings_view;
 mod sidebar;
 mod state;
 mod theme;

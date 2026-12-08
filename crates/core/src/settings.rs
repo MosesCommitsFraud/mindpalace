@@ -88,6 +88,26 @@ impl Settings {
         self.str("/providers/local/model")
     }
 
+    /// providers.local.displayName ("Talos"), "" = none.
+    pub fn local_display_name(&self) -> String {
+        self.str("/providers/local/displayName").trim().to_string()
+    }
+
+    /// Fallback provider when the active one fails; None = no fallback.
+    pub fn fallback_provider(&self) -> Option<String> {
+        let f = self.str("/fallbackProvider");
+        (!f.is_empty()).then(|| f.to_string())
+    }
+
+    /// Model the fallback provider uses; "" = its own configured model.
+    pub fn fallback_model(&self) -> &str {
+        self.str("/fallbackModel")
+    }
+
+    pub fn markdown_mirror(&self) -> bool {
+        self.raw.pointer("/markdownMirror").and_then(Value::as_bool).unwrap_or(true)
+    }
+
     pub fn local_base_url(&self) -> &str {
         self.str("/providers/local/baseUrl")
     }
