@@ -327,3 +327,49 @@ mod tests {
         assert_eq!(topic_hue("ifjtsdkb8co4"), TOPIC_HUES[(h % 10) as usize]);
     }
 }
+
+/// 4×4 ordered-dither (Bayer) thresholds.
+const BAYER4: [[f32; 4]; 4] = [[0., 8., 2., 10.], [12., 4., 14., 6.], [3., 11., 1., 9.], [15., 7., 13., 5.]];
+
+/// Hex-style pixel progress bar: device-pixel cells, solid up to the fill edge, an ordered-dither fade across the edge
+/// and a sparse dot track behind it. `cell` is the pixel size in logical px (snapped to whole device px); the bar is
+/// `rows` cells high.
+pub fn dither_bar(frac: f32, cell: f32, rows: u32, t: &Tokens) -> impl IntoElement {
+    let fg = t.foreground;
+    let dot = a(t.foreground, if t.dark { 0.22 } else { 0.18 });
+    let frac = frac.clamp(0., 1.);
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let scale = window.scale_factor();
+            let cell = px((cell * scale).round().max(1.) / scale);
+            let cols = (bounds.size.width / cell).floor() as i32;
+            let rows = rows as i32;
+            if cols <= 0 {
+                return;
+            }
+            let fill = frac * cols as f32;
+            // the dither band: ~20 % of the bar, 3..16 cells
+            let band = (cols as f32 * 0.2).clamp(3., 16.).min(fill.max(1.));
+            for c in 0..cols {
+                let x = c as f32 + 0.5;
+                let density = if fill <= 0. { 0. } else if x <= fill - band { 1. } else if x <= fill { (fill - x) / band } else { 0. };
+                for r in 0..rows {
+                    let th = (BAYER4[(r % 4) as usize][(c % 4) as usize] + 0.5) / 16.;
+                    let o = point(bounds.origin.x + cell * c as f32, bounds.origin.y + cell * r as f32);
+                    if density > th {
+                        window.paint_quad(fill_quad(Bounds::new(o, size(cell, cell)), fg));
+                    } else if (c + r) % 2 == 0 {
+                        window.paint_quad(fill_quad(Bounds::new(o, size(cell, cell)), dot));
+                    }
+                }
+            }
+        },
+    )
+    .w_full()
+    .h(px(cell * rows as f32))
+}
+
+fn fill_quad(b: Bounds<Pixels>, c: Hsla) -> PaintQuad {
+    gpui_kit::fill(b, c)
+}

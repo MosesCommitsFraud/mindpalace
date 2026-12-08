@@ -469,15 +469,7 @@ impl Workspace {
                     ),
             )
             .when(!complete, |d| {
-                d.child(
-                    div()
-                        .h_1p5()
-                        .w_full()
-                        .overflow_hidden()
-                        .rounded_full()
-                        .bg(a(t.foreground, 0.1))
-                        .child(div().h_full().rounded_full().bg(t.primary).w(relative(st.done as f32 / tasks.max(1) as f32))),
-                )
+                d.child(dither_bar(st.done as f32 / tasks.max(1) as f32, 3., 3, &t))
             })
     }
 

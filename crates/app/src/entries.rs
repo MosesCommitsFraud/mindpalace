@@ -74,14 +74,7 @@ fn progress_count(done: usize, total: usize, line_w: Rems, t: &Tokens) -> Div {
                 .child(lucide("check").size_2p5().text_color(t.background))
                 .into_any_element()
         } else {
-            div()
-                .h_1()
-                .w(line_w)
-                .overflow_hidden()
-                .rounded_full()
-                .bg(a(t.foreground, 0.1))
-                .child(div().h_full().rounded_full().bg(t.primary).w(relative(if total > 0 { done as f32 / total as f32 } else { 0. })))
-                .into_any_element()
+            div().w(line_w).flex_shrink_0().child(dither_bar(if total > 0 { done as f32 / total as f32 } else { 0. }, 2., 2, t)).into_any_element()
         })
         .child(div().flex().child(done.to_string()).child(div().text_color(t.muted_foreground).child(format!("/{total}"))))
 }
