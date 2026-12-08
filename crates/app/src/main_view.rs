@@ -53,6 +53,14 @@ impl Workspace {
     /// derive.ts `baseEntries` for the current selection (no search yet).
     pub fn base_entries<'a>(&'a self, d: &Derived) -> Vec<&'a Entry> {
         let active = self.data.entries.iter().filter(|e| d.is_active(e));
+        let q = self.search.trim();
+        if !q.is_empty() {
+            return if self.search_archive {
+                self.data.entries.iter().filter(|e| crate::history::matches_search(e, q)).collect()
+            } else {
+                active.filter(|e| crate::history::matches_search(e, q)).collect()
+            };
+        }
         match &self.selection {
             Selection::All => active.collect(),
             Selection::Topic(id) => {
@@ -78,10 +86,12 @@ impl Workspace {
         let t = cx.tokens().clone();
         let d = Derived::new(&self.data);
         let base = self.base_entries(&d);
+        let searching = !self.search.trim().is_empty();
+        let trash = !searching && matches!(self.selection, Selection::Trash);
         let st = stats(&base);
         // MainView.tsx: two columns from 1040px main width (details card as aside), "wide" from 1480px.
         let rem = crate::REM;
-        let two_col = self.main_width >= 1040. && !matches!(self.selection, Selection::Trash);
+        let two_col = self.main_width >= 1040. && !trash;
         let wide = two_col && self.main_width >= 1480.;
         let pad = if wide { 2.5 * rem } else { 1.5 * rem };
         let inner = self.main_width - 2. * pad;
@@ -90,8 +100,8 @@ impl Workspace {
         let page_w = if two_col { (inner - gap - aside_w).min(if wide { 84. } else { 64. } * rem) } else { inner.min(80. * rem) };
         self.page_width.set(page_w);
         self.row_width.set(page_w - 2.);
-        let show_capture = !matches!(self.selection, Selection::Trash | Selection::Archive(_));
-        if matches!(self.selection, Selection::People) {
+        let show_capture = !searching && !matches!(self.selection, Selection::Trash | Selection::Archive(_));
+        if !searching && matches!(self.selection, Selection::People) {
             return div()
                 .id("main-scroll")
                 .flex_1()
@@ -110,9 +120,9 @@ impl Workspace {
             .child(self.page_header(&d, cx))
             .when_some(self.load_error.clone(), |d, e| d.child(div().t_sm().text_color(t.destructive_foreground).child(e)))
             .when(show_capture, |el| el.child(self.capture(cx)))
-            .when(!two_col && !matches!(self.selection, Selection::Trash), |el| el.child(self.details_card(st, cx)))
-            .when(!matches!(self.selection, Selection::Trash), |el| el.child(self.render_entries(&base, &d, cx)))
-            .when(matches!(self.selection, Selection::Trash), |el| el.child(self.render_trash(cx)));
+            .when(!two_col && !trash, |el| el.child(self.details_card(st, cx)))
+            .when(!trash, |el| el.child(self.render_entries(&base, &d, cx)))
+            .when(trash, |el| el.child(self.render_trash(cx)));
         div()
             .id("main-scroll")
             .flex_1()
@@ -136,7 +146,11 @@ impl Workspace {
 
     fn page_header(&self, _d: &Derived, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
-        let (icon, icon_color, title): (String, Hsla, String) = match &self.selection {
+        let searching = !self.search.trim().is_empty();
+        let (icon, icon_color, title): (String, Hsla, String) = if searching {
+            ("search".into(), t.muted_foreground, format!("Suche: „{}“", self.search.trim()))
+        } else {
+            match &self.selection {
             Selection::Topic(id) => {
                 let topic = self.data.topic(id);
                 let hue = topic_hue(Derived::root_of(&self.data, id));
@@ -148,8 +162,9 @@ impl Workspace {
             Selection::Unsorted => ("inbox".into(), t.muted_foreground, "Unsortiert".into()),
             Selection::People => ("users".into(), t.muted_foreground, "Bearbeiter".into()),
             Selection::All => ("layers".into(), t.muted_foreground, "Alle Einträge".into()),
+            }
         };
-        let summarize = matches!(self.selection, Selection::All | Selection::Topic(_) | Selection::Unsorted);
+        let summarize = !searching && matches!(self.selection, Selection::All | Selection::Topic(_) | Selection::Unsorted);
         let is_topic = matches!(self.selection, Selection::Topic(_));
         let label = format!("Mit {} zusammenfassen", self.ai_label());
         div()
@@ -475,6 +490,9 @@ impl Workspace {
 
     fn summary_row(&self, cx: &mut Context<Self>) -> Option<Div> {
         let t = cx.tokens().clone();
+        if !self.search.trim().is_empty() {
+            return None;
+        }
         let s = match &self.selection {
             Selection::Topic(id) => self.data.topic(id).and_then(|t| t.summary.clone()),
             Selection::All => self.data.view_summaries.get("all").cloned(),

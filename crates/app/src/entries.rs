@@ -310,7 +310,15 @@ impl Workspace {
         let open: Vec<&Entry> = list.iter().copied().filter(|e| !(e.is_task() && e.done)).collect();
         let done: Vec<&Entry> = list.iter().copied().filter(|e| e.is_task() && e.done).collect();
 
+        let searching = !self.search.trim().is_empty();
         if base.is_empty() {
+            let (title, hint) = if searching {
+                ("Keine Treffer", "Versuch es mit anderen Wörtern.")
+            } else if matches!(self.selection, Selection::Archive(_)) {
+                ("Archiv ist leer", "Schreib eine Notiz. Die KI formuliert sie aus und sortiert sie ein.")
+            } else {
+                ("Noch nichts erfasst", "Schreib eine Notiz. Die KI formuliert sie aus und sortiert sie ein.")
+            };
             return div()
                 .child(
                     group(&t)
@@ -318,16 +326,16 @@ impl Workspace {
                         .gap_1()
                         .px_6()
                         .py_12()
-                        .child(div().t_sm().medium().child(if matches!(self.selection, Selection::Archive(_)) { "Archiv ist leer" } else { "Noch nichts erfasst" }))
-                        .child(div().t_xs().text_color(t.muted_foreground).child("Schreib eine Notiz. Die KI formuliert sie aus und sortiert sie ein.")),
+                        .child(div().t_sm().medium().child(title))
+                        .child(div().t_xs().text_color(t.muted_foreground).child(hint)),
                 )
                 .into_any_element();
         }
 
         // Archive / unsorted: one card per folder under a path label.
-        if matches!(self.selection, Selection::Archive(_) | Selection::Unsorted) {
+        if searching || matches!(self.selection, Selection::Archive(_) | Selection::Unsorted) {
             let mut groups: Vec<(String, Vec<&Entry>)> = vec![];
-            let show_done = self.filter == Filter::Done || matches!(self.selection, Selection::Archive(_));
+            let show_done = searching || self.filter == Filter::Done || matches!(self.selection, Selection::Archive(_));
             for e in open.iter().chain(if show_done { done.iter() } else { [].iter() }) {
                 let k = e.topic_id.clone().unwrap_or_default();
                 match groups.iter_mut().find(|(g, _)| *g == k) {

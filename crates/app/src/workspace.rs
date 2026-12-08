@@ -3,7 +3,7 @@
 use crate::state::{Filter, Selection, UiPrefs};
 use crate::theme::ActiveTokens as _;
 use crate::ui::*;
-use gpui_kit::component::input::{InputEvent, TextareaState};
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use mindpalace_core::{
@@ -70,6 +70,20 @@ pub struct Workspace {
     pub usage_loading: bool,
     pub save_scheduled: bool,
     pub save_error: Option<String>,
+    pub undo_stack: Vec<(String, MindpalaceData)>,
+    pub redo_stack: Vec<(String, MindpalaceData)>,
+    pub toast: Option<crate::history::Toast>,
+    pub toast_seq: u64,
+    pub back: Vec<crate::history::Location>,
+    pub forward: Vec<crate::history::Location>,
+    /// The sidebar's search field and its live query (view.ts search).
+    pub search_input: Entity<InputState>,
+    pub search: String,
+    pub search_archive: bool,
+    /// The search text was cleared outside a window callback; the field is emptied on the next render.
+    pub search_reset: bool,
+    /// The window's own focus: a click outside a text field lands here, so Ctrl+Z, N etc. act on the app.
+    pub focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -91,6 +105,17 @@ impl Workspace {
         });
         let chats = settings.data_dir().map(|d| storage::load_chats(&d)).unwrap_or_default();
         let chat_composer = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).placeholder("Frag deinen Gedankenpalast … @ für Bearbeiter oder Thema"));
+        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder("Suchen"));
+        let search_sub = cx.subscribe_in(&search_input, window, |this, input, ev: &InputEvent, _window, cx| {
+            if let InputEvent::Change = ev {
+                let q = input.read(cx).value().to_string();
+                if q != this.search {
+                    this.search = q;
+                    this.chat_open = false;
+                    cx.notify();
+                }
+            }
+        });
         let dark = cx.tokens().dark;
         let mut this = Self {
             settings,
@@ -126,8 +151,21 @@ impl Workspace {
             usage_loading: false,
             save_scheduled: false,
             save_error: None,
-            _subs: vec![sub],
+            undo_stack: vec![],
+            redo_stack: vec![],
+            toast: None,
+            toast_seq: 0,
+            back: vec![],
+            forward: vec![],
+            search_input,
+            search: String::new(),
+            search_archive: false,
+            search_reset: false,
+            focus: cx.focus_handle(),
+            _subs: vec![sub, search_sub],
         };
+        // Capture.tsx autoFocus: the composer has the keyboard at startup
+        this.composer.update(cx, |s, cx| s.focus(window, cx));
         this.refresh_provider_status(cx);
         this.refresh_usage(cx);
         this.apply_debug_view();
@@ -218,7 +256,12 @@ impl Workspace {
     }
 
     pub fn select(&mut self, sel: Selection, cx: &mut Context<Self>) {
+        self.remember_location(&crate::history::Location { sel: sel.clone(), chat: false });
         self.selection = sel;
+        if !self.search.is_empty() {
+            self.search.clear();
+            self.search_reset = true;
+        }
         self.chat_open = false;
         self.sidebar_open = false;
         self.assignee_filter = None;
@@ -332,7 +375,8 @@ impl Workspace {
     pub fn accept_drafts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Formulating::Done { drafts, note, .. } = std::mem::replace(&mut self.formulating, Formulating::Idle) else { return };
         let time = self.settings.default_reminder_time().to_string();
-        self.commit(move |d| { mindpalace_core::capture::add_drafts(d, &drafts, &note, &time); }, cx);
+        let label = if drafts.len() == 1 { format!("„{}“ angelegt", drafts[0].title) } else { format!("{} Einträge angelegt", drafts.len()) };
+        self.commit_toast(label, move |d| { mindpalace_core::capture::add_drafts(d, &drafts, &note, &time); }, cx);
         self.composer.update(cx, |s, cx| s.set_value("", window, cx));
     }
 
@@ -343,6 +387,9 @@ impl Workspace {
 
     /// Breadcrumbs of the current view: (label, target when clickable).
     fn crumbs(&self) -> Vec<(String, Option<Selection>)> {
+        if !self.search.trim().is_empty() {
+            return vec![("Suche".into(), None)];
+        }
         match &self.selection {
             Selection::Topic(id) => {
                 let mut v = vec![];
@@ -379,8 +426,8 @@ impl Workspace {
             .items_center()
             .gap_0p5()
             .child(nav_btn("nav-sidebar", "panel-left", true, cx).on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))))
-            .child(nav_btn("nav-back", "arrow-left", false, cx))
-            .child(nav_btn("nav-forward", "arrow-right", false, cx))
+            .child(nav_btn("nav-back", "arrow-left", !self.back.is_empty(), cx).on_click(cx.listener(|this, _, window, cx| this.go_back(window, cx))))
+            .child(nav_btn("nav-forward", "arrow-right", !self.forward.is_empty(), cx).on_click(cx.listener(|this, _, window, cx| this.go_forward(window, cx))))
     }
 
     fn top_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -486,6 +533,9 @@ impl Render for Workspace {
         }
         let docked = !self.narrow && !self.ui.sidebar_collapsed;
         self.main_width = vw - if docked { self.ui.sidebar_width } else { 0. };
+        if std::mem::take(&mut self.search_reset) {
+            self.search_input.update(cx, |s, cx| s.set_value("", window, cx));
+        }
         div()
             .relative()
             .flex()
@@ -494,14 +544,40 @@ impl Render for Workspace {
             .text_color(t.foreground)
             .font_family("Funnel Sans")
             .t_base()
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+            .track_focus(&self.focus)
+            // like a browser: pressing anywhere takes the keyboard away from a text field (a field that was hit
+            // focuses itself again afterwards, in the bubble phase)
+            .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+                window.focus(&this.focus, cx);
+            }))
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 let k = &ev.keystroke;
-                if k.modifiers.control && !k.modifiers.shift && k.key == "b" {
+                let m = &k.modifiers;
+                let in_text = this.text_focused(window, cx);
+                if m.control && !m.shift && k.key == "b" {
                     this.toggle_sidebar(cx);
+                } else if m.control && k.key == "f" {
+                    this.focus_search(window, cx);
+                } else if m.control && !in_text && ((!m.shift && k.key == "z") || false) {
+                    this.undo(cx);
+                } else if m.control && !in_text && (k.key == "y" || (m.shift && k.key == "z")) {
+                    this.redo(cx);
+                } else if m.alt && k.key == "left" {
+                    this.go_back(window, cx);
+                } else if m.alt && k.key == "right" {
+                    this.go_forward(window, cx);
+                } else if !in_text && !m.control && !m.alt && k.key == "n" {
+                    this.open_new_note(window, cx);
+                } else if k.key == "escape" && !this.search.is_empty() {
+                    this.clear_search(window, cx);
+                    cx.notify();
                 } else if k.key == "escape" && this.sidebar_open {
                     this.sidebar_open = false;
                     cx.notify();
+                } else {
+                    return;
                 }
+                cx.stop_propagation();
             }))
             .when(docked, |d| d.child(self.render_sidebar(cx)))
             .map(|d| {
@@ -533,6 +609,7 @@ impl Render for Workspace {
                         ),
                 )
             })
+            .children(self.render_toast(cx))
             .when(self.settings_open, |d| {
                 // Caption buttons stay on top of modals (Electron renders WindowControls last, above everything).
                 d.child(self.render_settings(cx)).child(div().absolute().top_0().right_0().h(px(40.)).child(window_controls(false, &t)))

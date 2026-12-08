@@ -5,6 +5,7 @@ mod appearance;
 mod assets;
 mod chat;
 mod entries;
+mod history;
 mod main_view;
 mod people;
 mod providers_page;

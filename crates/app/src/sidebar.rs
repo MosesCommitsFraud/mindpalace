@@ -150,10 +150,47 @@ impl Workspace {
                             .cursor_text()
                             .medium()
                             .text_color(a(t.sidebar_foreground, 0.9))
+                            .on_click(cx.listener(|this, _, window, cx| this.focus_search(window, cx)))
                             .child(row_icon("search", cx))
-                            .child(div().flex_1().child("Suchen")),
+                            .child(div().flex_1().min_w_0().child(gpui_kit::component::input::Input::new(&self.search_input).appearance(false).px_0().t_sm()))
+                            .when(!self.search.is_empty(), |d| {
+                                d.child(
+                                    button("search-clear", BtnVariant::GhostMuted, BtnSize::IconMicro, cx).child(lucide("x").size_3()).on_click(cx.listener(|this, _, window, cx| {
+                                        this.clear_search(window, cx);
+                                        cx.notify();
+                                    })),
+                                )
+                            }),
                     )
-                    .child(row("new-note", false, cx).medium().text_color(a(t.sidebar_foreground, 0.9)).child(row_icon("square-pen", cx)).child(div().flex_1().truncate().child("Neue Notiz")))
+                    .when(!self.search.is_empty(), |d| {
+                        let on = self.search_archive;
+                        d.child(
+                            div()
+                                .id("search-archive")
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .px(row_inset())
+                                .py_1()
+                                .cursor_pointer()
+                                .t_xs()
+                                .text_color(t.sidebar_muted_foreground)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.search_archive = !this.search_archive;
+                                    cx.notify();
+                                }))
+                                .child(checkbox(on, false, 0.875, cx))
+                                .child("Auch im Archiv suchen"),
+                        )
+                    })
+                    .child(
+                        row("new-note", false, cx)
+                            .medium()
+                            .text_color(a(t.sidebar_foreground, 0.9))
+                            .on_click(cx.listener(|this, _, window, cx| this.open_new_note(window, cx)))
+                            .child(row_icon("square-pen", cx))
+                            .child(div().flex_1().truncate().child("Neue Notiz")),
+                    )
                     .child(
                         div()
                             .flex()
@@ -163,10 +200,20 @@ impl Workspace {
                                     .flex_1()
                                     .medium()
                                     .text_color(a(t.sidebar_foreground, 0.9))
+                                    .when(self.undo_stack.is_empty(), |d| d.opacity(0.64))
+                                    .on_click(cx.listener(|this, _, _, cx| this.undo(cx)))
                                     .child(row_icon("undo-2", cx))
                                     .child(div().flex_1().truncate().child("Rückgängig")),
                             )
-                            .child(row("redo", false, cx).w_8().justify_center().px_0().opacity(0.64).child(row_icon("redo-2", cx))),
+                            .child(
+                                row("redo", false, cx)
+                                    .w_8()
+                                    .justify_center()
+                                    .px_0()
+                                    .when(self.redo_stack.is_empty(), |d| d.opacity(0.64))
+                                    .on_click(cx.listener(|this, _, _, cx| this.redo(cx)))
+                                    .child(row_icon("redo-2", cx)),
+                            ),
                     ),
             )
             // Scrolling part: topics, then the fixed views.
@@ -380,8 +427,11 @@ impl Workspace {
                         .border_1()
                         .border_color(transparent_black())
                         .map(|d| if chat_open { d.bg(t.sidebar_row_active).shadow_xs5().border_color(a(t.sidebar_border, 0.7)) } else { d.hover(move |s| s.bg(hover)) })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.chat_open = !this.chat_open;
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let next = crate::history::Location { sel: this.selection.clone(), chat: !this.chat_open };
+                            this.remember_location(&next);
+                            this.chat_open = next.chat;
+                            this.clear_search(window, cx);
                             cx.notify();
                         }))
                         .child(lucide("messages-square").size_4().flex_shrink_0().text_color(t.sidebar_icon))

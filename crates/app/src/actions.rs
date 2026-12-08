@@ -7,9 +7,29 @@ use mindpalace_core::{reminders, storage, time};
 use std::time::Duration;
 
 impl Workspace {
-    /// Applies a change and schedules a save (debounced like the Electron store's scheduleSave).
-    pub fn commit(&mut self, f: impl FnOnce(&mut MindpalaceData), cx: &mut Context<Self>) {
+    /// Applies a change as one undoable step (store.ts commit) and schedules a save.
+    pub fn commit(&mut self, label: impl Into<String>, f: impl FnOnce(&mut MindpalaceData), cx: &mut Context<Self>) {
+        self.commit_opts(label, false, f, cx)
+    }
+
+    /// Like `commit`, and shows a toast with "Rückgängig".
+    pub fn commit_toast(&mut self, label: impl Into<String>, f: impl FnOnce(&mut MindpalaceData), cx: &mut Context<Self>) {
+        self.commit_opts(label, true, f, cx)
+    }
+
+    fn commit_opts(&mut self, label: impl Into<String>, toast: bool, f: impl FnOnce(&mut MindpalaceData), cx: &mut Context<Self>) {
+        let label = label.into();
+        let prev = self.data.clone();
         f(&mut self.data);
+        self.push_undo(label.clone(), prev);
+        if toast {
+            self.show_toast(label, crate::history::ToastKind::Undo, cx);
+        }
+        self.schedule_save(cx);
+    }
+
+    /// Debounced save (the Electron store's scheduleSave).
+    pub fn schedule_save(&mut self, cx: &mut Context<Self>) {
         cx.notify();
         if self.save_scheduled {
             return;
@@ -35,9 +55,20 @@ impl Workspace {
 
     /// actions.ts toggleDone: a recurring task checked off creates its next occurrence.
     pub fn toggle_done(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(e) = self.data.entries.iter().find(|e| e.id == id) else { return };
+        let repeat = !e.done && e.is_task() && e.recurrence.is_some();
+        let label = if e.done {
+            format!("„{}“ wieder geöffnet", e.title)
+        } else if repeat {
+            format!("„{}“ erledigt, nächste Wiederholung angelegt", e.title)
+        } else {
+            format!("„{}“ erledigt", e.title)
+        };
         let id = id.to_string();
         let default_time = self.settings.default_reminder_time().to_string();
-        self.commit(
+        self.commit_opts(
+            label,
+            repeat,
             move |d| {
                 let now = time::now_ms();
                 let Some(x) = d.entries.iter_mut().find(|e| e.id == id) else { return };
@@ -71,6 +102,7 @@ impl Workspace {
     pub fn toggle_subtask(&mut self, entry_id: &str, sub_id: &str, cx: &mut Context<Self>) {
         let (entry_id, sub_id) = (entry_id.to_string(), sub_id.to_string());
         self.commit(
+            "Unteraufgabe abgehakt",
             move |d| {
                 if let Some(e) = d.entries.iter_mut().find(|e| e.id == entry_id)
                     && let Some(s) = e.subtasks.iter_mut().find(|s| s.id == sub_id)
@@ -87,8 +119,10 @@ impl Workspace {
 impl Workspace {
     /// actions.ts trashEntry: the entry moves into data.trash (kept 30 days).
     pub fn trash_entry(&mut self, id: &str, cx: &mut Context<Self>) {
+        let title = self.data.entries.iter().find(|e| e.id == id).map(|e| e.title.clone()).unwrap_or_default();
         let id = id.to_string();
-        self.commit(
+        self.commit_toast(
+            format!("„{title}“ in den Papierkorb"),
             move |d| {
                 if let Some(i) = d.entries.iter().position(|e| e.id == id) {
                     let removed = d.entries.remove(i);
@@ -100,7 +134,9 @@ impl Workspace {
     }
 
     pub fn archive_entries(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
-        self.commit(
+        let label = if ids.len() == 1 { "Eintrag archiviert".to_string() } else { format!("{} Einträge archiviert", ids.len()) };
+        self.commit_toast(
+            label,
             move |d| {
                 let now = time::now_ms();
                 for e in d.entries.iter_mut().filter(|e| ids.contains(&e.id)) {
@@ -116,6 +152,7 @@ impl Workspace {
     pub fn set_pinned(&mut self, id: &str, pinned: bool, cx: &mut Context<Self>) {
         let id = id.to_string();
         self.commit(
+            if pinned { "Angeheftet" } else { "Nicht mehr angeheftet" },
             move |d| {
                 if let Some(e) = d.entries.iter_mut().find(|e| e.id == id) {
                     e.pinned = pinned;
@@ -127,8 +164,11 @@ impl Workspace {
     }
 
     pub fn set_priority(&mut self, id: &str, p: u8, cx: &mut Context<Self>) {
+        const LABEL: [&str; 5] = ["Keine Priorität", "Niedrig", "Mittel", "Hoch", "Dringend"];
+        let label = if p == 0 { "Priorität entfernt".to_string() } else { format!("Priorität: {}", LABEL[p.min(4) as usize]) };
         let id = id.to_string();
         self.commit(
+            label,
             move |d| {
                 if let Some(e) = d.entries.iter_mut().find(|e| e.id == id) {
                     e.priority = p;
