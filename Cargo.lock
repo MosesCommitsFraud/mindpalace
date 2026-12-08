@@ -4141,10 +4141,13 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "gpui-kit",
+ "image",
  "mindpalace-core",
+ "mindpalace-dotscope",
  "rust-embed",
  "serde",
  "serde_json",
+ "smallvec",
 ]
 
 [[package]]
@@ -4161,6 +4164,10 @@ dependencies = [
  "ureq",
  "url",
 ]
+
+[[package]]
+name = "mindpalace-dotscope"
+version = "0.2.0"
 
 [[package]]
 name = "miniz_oxide"

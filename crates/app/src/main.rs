@@ -4,6 +4,7 @@ mod actions;
 mod appearance;
 mod assets;
 mod chat;
+mod dotscope;
 mod entries;
 mod main_view;
 mod people;
