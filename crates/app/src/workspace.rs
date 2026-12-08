@@ -9,7 +9,7 @@ use gpui_kit::*;
 use mindpalace_core::{
     ai::{self, Formulated},
     model::{ChatsFile, MindpalaceData},
-    providers::{self, Task},
+    providers::Task,
     settings::Settings,
     storage,
 };
@@ -19,7 +19,8 @@ use std::time::Instant;
 pub enum Formulating {
     Idle,
     Running,
-    Done { result: Formulated, model: Option<String>, secs: f32 },
+    /// Proposals waiting for "Speichern" (Capture.tsx drafts).
+    Done { drafts: Vec<mindpalace_core::capture::Draft>, note: String, provider: String, model: Option<String>, secs: f32 },
     Failed(String),
 }
 
@@ -297,19 +298,25 @@ impl Workspace {
         if note.is_empty() || matches!(self.formulating, Formulating::Running) {
             return;
         }
+        // Enter already inserted a newline; keep what was typed
         self.composer.update(cx, |s, cx| s.set_value(note.clone(), window, cx));
-        let prompt = ai::build_formulate_prompt(&note, &self.data, self.selected_topic());
+        let context_topic = self.selected_topic().map(str::to_owned);
+        let prompt = ai::build_formulate_prompt(&note, &self.data, context_topic.as_deref());
         let settings = self.settings.clone();
         self.formulating = Formulating::Running;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let started = Instant::now();
-            let res = cx.background_spawn(async move { providers::run_claude(&settings, Task::Formulate, &prompt, &ai::formulate_schema()) }).await;
+            let res = cx.background_spawn(async move { mindpalace_core::run_ai::run_ai(&settings, Task::Formulate, &prompt, &ai::formulate_schema()) }).await;
             let secs = started.elapsed().as_secs_f32();
             this.update(cx, |this, cx| {
                 this.formulating = match res {
                     Ok(ok) => match serde_json::from_value::<Formulated>(ok.data) {
-                        Ok(result) => Formulating::Done { result, model: ok.model, secs },
+                        Ok(result) => {
+                            let resolved = mindpalace_core::capture::resolve_formulated(result.entries, &this.data);
+                            let drafts = mindpalace_core::capture::to_drafts(resolved, &note, &this.data, None, None, context_topic.as_deref());
+                            Formulating::Done { drafts, note: note.clone(), provider: ok.provider, model: ok.model, secs }
+                        }
                         Err(e) => Formulating::Failed(format!("Antwort unlesbar: {e}")),
                     },
                     Err(e) => Formulating::Failed(e),
@@ -319,6 +326,19 @@ impl Workspace {
             .ok();
         })
         .detach();
+    }
+
+    /// Saves the proposals as entries and clears the composer.
+    pub fn accept_drafts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Formulating::Done { drafts, note, .. } = std::mem::replace(&mut self.formulating, Formulating::Idle) else { return };
+        let time = self.settings.default_reminder_time().to_string();
+        self.commit(move |d| { mindpalace_core::capture::add_drafts(d, &drafts, &note, &time); }, cx);
+        self.composer.update(cx, |s, cx| s.set_value("", window, cx));
+    }
+
+    pub fn discard_drafts(&mut self, cx: &mut Context<Self>) {
+        self.formulating = Formulating::Idle;
+        cx.notify();
     }
 
     /// Breadcrumbs of the current view: (label, target when clickable).

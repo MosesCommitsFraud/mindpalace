@@ -1,0 +1,303 @@
+//! From a formulated note to entries (ports of lib/ai.ts resolveFormulated, Capture.tsx toDrafts and
+//! lib/actions.ts addEntries / ensureTopicPathDraft).
+
+use crate::ai::FormulatedEntry;
+use crate::markdown::TopicIndex;
+use crate::model::{Entry, EntryKind, MindpalaceData, Recurrence, Subtask, Topic, uid};
+use crate::{reminders, time};
+use std::collections::HashMap;
+
+/// ai.ts norm: lowercase, accents removed, only a-z0-9.
+pub fn norm(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .filter_map(|c| {
+            let c = match c {
+                'ä' | 'á' | 'à' | 'â' | 'ã' => 'a',
+                'ö' | 'ó' | 'ò' | 'ô' | 'õ' => 'o',
+                'ü' | 'ú' | 'ù' | 'û' => 'u',
+                'é' | 'è' | 'ê' | 'ë' => 'e',
+                'í' | 'ì' | 'î' | 'ï' => 'i',
+                'ç' => 'c',
+                'ñ' => 'n',
+                c => c,
+            };
+            c.is_ascii_alphanumeric().then_some(c)
+        })
+        .collect()
+}
+
+pub fn split_path(path: &str) -> Vec<String> {
+    path.split(['›', '>', '/']).map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect()
+}
+
+/// model.ts assigneeNames: full name, first name and aliases.
+pub fn assignee_names(data: &MindpalaceData, code: &str) -> Vec<String> {
+    let Some(info) = data.assignee_info.get(code) else { return vec![] };
+    let first = info.name.split_whitespace().next().unwrap_or("").to_string();
+    let mut v: Vec<String> = vec![];
+    for n in std::iter::once(info.name.clone()).chain(std::iter::once(first)).chain(info.aliases.iter().cloned()) {
+        if !n.is_empty() && !v.contains(&n) {
+            v.push(n);
+        }
+    }
+    v
+}
+
+/// Snaps the model's topicPath / assignee onto existing topics and people (spelling details, leaf names, names
+/// instead of codes when unambiguous).
+pub fn resolve_formulated(entries: Vec<FormulatedEntry>, data: &MindpalaceData) -> Vec<FormulatedEntry> {
+    let idx = TopicIndex::new(&data.topics);
+    let live: Vec<&Topic> = data.topics.iter().filter(|t| !idx.is_archived(Some(&t.id))).collect();
+    let by_path: HashMap<String, &str> =
+        live.iter().map(|t| (idx.path_label(Some(&t.id)).split(" › ").map(norm).collect::<Vec<_>>().join("/"), t.id.as_str())).collect();
+    let mut by_name: HashMap<String, Vec<&str>> = HashMap::new();
+    for t in &live {
+        by_name.entry(norm(&t.name)).or_default().push(&t.id);
+    }
+    let topic_path_of = |p: &str| -> String {
+        let parts = split_path(p);
+        if parts.is_empty() {
+            return p.to_string();
+        }
+        if let Some(id) = by_path.get(&parts.iter().map(|x| norm(x)).collect::<Vec<_>>().join("/")) {
+            return idx.path_label(Some(id));
+        }
+        if parts.len() == 1
+            && let Some(ids) = by_name.get(&norm(&parts[0]))
+            && ids.len() == 1
+        {
+            return idx.path_label(Some(ids[0]));
+        }
+        p.to_string()
+    };
+    let people: HashMap<String, &str> = data.assignees.iter().map(|a| (norm(a), a.as_str())).collect();
+    let mut by_person: HashMap<String, Option<&str>> = HashMap::new();
+    for a in &data.assignees {
+        for n in assignee_names(data, a) {
+            let k = norm(&n);
+            if k.is_empty() || people.contains_key(&k) {
+                continue;
+            }
+            let v = match by_person.get(&k) {
+                Some(Some(prev)) if *prev != a.as_str() => None,
+                Some(None) => None,
+                _ => Some(a.as_str()),
+            };
+            by_person.insert(k, v);
+        }
+    }
+    let code_of = |raw: &str| -> String {
+        let k = norm(raw.trim_start_matches('@'));
+        people.get(&k).map(|s| s.to_string()).or_else(|| by_person.get(&k).copied().flatten().map(String::from)).unwrap_or_else(|| raw.to_string())
+    };
+    entries
+        .into_iter()
+        .map(|mut x| {
+            if !x.topic_path.is_empty() {
+                x.topic_path = topic_path_of(&x.topic_path);
+            }
+            if !x.assignee.is_empty() {
+                x.assignee = code_of(&x.assignee);
+            }
+            x
+        })
+        .collect()
+}
+
+/// model.ts findTopicByPath (case-insensitive, segment by segment).
+pub fn find_topic_by_path<'a>(data: &'a MindpalaceData, path: &str) -> Option<&'a Topic> {
+    let idx = TopicIndex::new(&data.topics);
+    let mut parent: Option<&str> = None;
+    let mut found = None;
+    for p in split_path(path) {
+        let m = idx.children.get(&parent)?.iter().find(|t| t.name.to_lowercase() == p.to_lowercase())?;
+        found = Some(*m);
+        parent = Some(&m.id);
+    }
+    found
+}
+
+/// model.ts inheritedAssignee: nearest default assignee on the path, or a folder named like a known code.
+pub fn inherited_assignee(data: &MindpalaceData, topic_id: Option<&str>) -> Option<String> {
+    let idx = TopicIndex::new(&data.topics);
+    for t in idx.path(topic_id).into_iter().rev() {
+        if let Some(a) = &t.default_assignee {
+            return Some(a.clone());
+        }
+        if let Some(code) = data.assignees.iter().find(|a| a.to_lowercase() == t.name.trim().to_lowercase()) {
+            return Some(code.clone());
+        }
+    }
+    None
+}
+
+/// reminders.ts parseRecurrence for the model's "weekly:2" strings.
+pub fn parse_recurrence(raw: &str) -> Option<Recurrence> {
+    let raw = raw.trim().to_lowercase();
+    let (kind, n) = match raw.split_once(':') {
+        Some((k, n)) => (k.trim().to_string(), n.trim().parse::<u32>().ok()?),
+        None => (raw.clone(), 1),
+    };
+    if !["daily", "weekly", "monthly", "weekdays"].contains(&kind.as_str()) {
+        return None;
+    }
+    let n = n.clamp(1, 99);
+    Some(Recurrence { kind: kind.clone(), interval: (n > 1 && kind != "weekdays").then_some(n) })
+}
+
+pub const URGENT_WORDS: [&str; 6] = ["dringend", "asap", "sofort", "heute noch", "eilig", "urgent"];
+
+pub fn looks_urgent(note: &str) -> bool {
+    let l = note.to_lowercase();
+    l.contains("!!") || URGENT_WORDS.iter().any(|w| l.split(|c: char| !c.is_alphanumeric() && c != ' ').any(|part| part.contains(w)))
+}
+
+/// One proposed entry the user confirms (Capture.tsx Draft).
+#[derive(Debug, Clone)]
+pub struct Draft {
+    pub kind: EntryKind,
+    pub title: String,
+    pub body: String,
+    pub bullets: Vec<String>,
+    pub topic_path: String,
+    pub due: String,
+    pub urgent: bool,
+    pub subtasks: Vec<String>,
+    pub assignee: String,
+    pub recurrence: Option<Recurrence>,
+}
+
+/// Capture.tsx toDrafts: kind/topic forced by the composer selects, context topic as fallback, assignee from an
+/// @-tag or the folder.
+pub fn to_drafts(entries: Vec<FormulatedEntry>, note: &str, data: &MindpalaceData, forced_kind: Option<EntryKind>, forced_topic: Option<&str>, context_topic: Option<&str>) -> Vec<Draft> {
+    let idx = TopicIndex::new(&data.topics);
+    let tag = note.split_whitespace().find_map(|w| w.strip_prefix('@')).map(|c| c.trim_matches(|ch: char| !ch.is_alphanumeric()).to_uppercase()).filter(|c| !c.is_empty() && c.len() <= 8);
+    entries
+        .into_iter()
+        .take(8)
+        .enumerate()
+        .map(|(i, x)| {
+            let kind = forced_kind.unwrap_or(if x.kind == "aufgabe" { EntryKind::Aufgabe } else { EntryKind::Gedanke });
+            let task = kind == EntryKind::Aufgabe;
+            let topic_path = match forced_topic {
+                Some(t) => idx.path_label(Some(t)),
+                None if !x.topic_path.is_empty() => x.topic_path.clone(),
+                None => context_topic.map(|t| idx.path_label(Some(t))).unwrap_or_default(),
+            };
+            let topic = find_topic_by_path(data, &topic_path).map(|t| t.id.clone());
+            let assignee = if task {
+                let a = if !x.assignee.is_empty() { Some(x.assignee.clone()) } else { tag.clone().or_else(|| inherited_assignee(data, topic.as_deref())) };
+                a.map(|a| a.trim_start_matches('@').to_uppercase()).unwrap_or_default()
+            } else {
+                String::new()
+            };
+            let due_ok = x.due.len() == 10 && chrono::NaiveDate::parse_from_str(&x.due, "%Y-%m-%d").is_ok();
+            Draft {
+                kind,
+                title: x.title,
+                body: x.body,
+                bullets: if task { vec![] } else { x.bullets },
+                topic_path,
+                due: if due_ok { x.due } else { String::new() },
+                urgent: task && (x.urgent || (i == 0 && looks_urgent(note))),
+                subtasks: if task { x.subtasks } else { vec![] },
+                assignee,
+                recurrence: if task { parse_recurrence(&x.recurrence) } else { None },
+            }
+        })
+        .collect()
+}
+
+/// actions.ts ensureTopicPathDraft: finds or creates every segment of "A › B".
+pub fn ensure_topic_path(d: &mut MindpalaceData, path: &str) -> Option<String> {
+    let mut parent: Option<String> = None;
+    for name in split_path(path) {
+        let found = d.topics.iter().find(|t| t.parent_id == parent && t.name.to_lowercase() == name.to_lowercase()).map(|t| t.id.clone());
+        let id = match found {
+            Some(id) => id,
+            None => {
+                let t = Topic { id: uid(), name, parent_id: parent.clone(), created_at: time::now_ms(), ..Default::default() };
+                let id = t.id.clone();
+                d.topics.push(t);
+                id
+            }
+        };
+        parent = Some(id);
+    }
+    parent
+}
+
+/// actions.ts addEntries for confirmed drafts; returns the new ids.
+pub fn add_drafts(d: &mut MindpalaceData, drafts: &[Draft], original: &str, default_reminder_time: &str) -> Vec<String> {
+    let mut ids = vec![];
+    for x in drafts.iter().filter(|x| !x.title.trim().is_empty()) {
+        let topic_id = if x.topic_path.trim().is_empty() {
+            None
+        } else {
+            find_topic_by_path(d, &x.topic_path).map(|t| t.id.clone()).or_else(|| ensure_topic_path(d, &x.topic_path))
+        };
+        let task = x.kind == EntryKind::Aufgabe;
+        let assignee = if task { (!x.assignee.is_empty()).then(|| x.assignee.clone()).or_else(|| inherited_assignee(d, topic_id.as_deref())) } else { None };
+        if let Some(a) = &assignee
+            && !d.assignees.contains(a)
+        {
+            d.assignees.push(a.clone());
+        }
+        let now = time::now_ms();
+        let priority = if task && x.urgent { 4 } else { 0 };
+        let due = (task && !x.due.is_empty()).then(|| x.due.clone());
+        let order = d.entries.iter().filter(|e| e.topic_id == topic_id).map(|e| e.order).fold(f64::INFINITY, f64::min);
+        let id = uid();
+        ids.push(id.clone());
+        d.entries.push(Entry {
+            id,
+            kind: x.kind,
+            title: x.title.trim().to_string(),
+            body: x.body.trim().to_string(),
+            bullets: x.bullets.iter().filter(|b| !b.trim().is_empty()).cloned().collect(),
+            topic_id,
+            remind_at: if task { reminders::default_remind_at(due.as_deref(), default_reminder_time, now) } else { None },
+            due,
+            priority,
+            urgent: priority == 4,
+            subtasks: x.subtasks.iter().filter(|s| !s.trim().is_empty()).map(|s| Subtask { id: uid(), text: s.trim().to_string(), done: false }).collect(),
+            assignee,
+            original: original.to_string(),
+            created_at: now,
+            updated_at: now,
+            order: if order.is_finite() { order - 1. } else { 0. },
+            recurrence: x.recurrence.clone(),
+            ..Default::default()
+        });
+    }
+    ids
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fe(topic: &str, assignee: &str) -> FormulatedEntry {
+        FormulatedEntry { kind: "aufgabe".into(), title: "t".into(), body: String::new(), bullets: vec![], topic_path: topic.into(), due: String::new(), urgent: false, subtasks: vec![], assignee: assignee.into(), recurrence: String::new() }
+    }
+
+    #[test]
+    fn resolves_and_adds() {
+        let mut d = MindpalaceData::from_json(
+            r#"{"topics":[{"id":"k","name":"Kunden"},{"id":"l","name":"LITEF","parentId":"k"}],"assignees":["LK","MS2"],"assigneeInfo":{"LK":{"name":"Lena Krüger","aliases":["Leni"]}}}"#,
+        )
+        .unwrap();
+        let r = resolve_formulated(vec![fe("litef", "ms 2"), fe("Kunden > Litef", "Leni"), fe("Neu › Thema", "Krüger")], &d);
+        assert_eq!(r[0].topic_path, "Kunden › LITEF");
+        assert_eq!(r[0].assignee, "MS2");
+        assert_eq!(r[1].assignee, "LK");
+        assert_eq!(r[2].assignee, "Krüger");
+        let drafts = to_drafts(r, "dringend!!", &d, None, None, None);
+        assert!(drafts[0].urgent);
+        let ids = add_drafts(&mut d, &drafts, "note", "09:00");
+        assert_eq!(ids.len(), 3);
+        assert!(d.topics.iter().any(|t| t.name == "Thema"));
+        assert_eq!(parse_recurrence("weekly:2").unwrap().interval, Some(2));
+    }
+}

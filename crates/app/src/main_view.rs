@@ -230,16 +230,6 @@ impl Workspace {
                 .when(show_labels, |d| d.child(div().min_w_0().truncate().child(label.to_string())))
                 .child(lucide("chevron-down").size_3p5().text_color(a(tk.foreground, 0.7)))
         };
-        let preview = match &self.formulating {
-            Formulating::Idle | Formulating::Running => None,
-            Formulating::Failed(e) => Some(e.clone()),
-            Formulating::Done { result, model, secs } => Some(format!(
-                "{}: {} ({:.1} s)",
-                model.clone().unwrap_or_default(),
-                result.entries.iter().map(|e| e.title.clone()).collect::<Vec<_>>().join(" · "),
-                secs
-            )),
-        };
         div()
             .flex()
             .flex_col()
@@ -308,8 +298,126 @@ impl Workspace {
                         ),
                     ),
             )
-            .when(busy, |d| d.child(div().t_sm().text_color(t.muted_foreground).child(format!("{} formuliert …", self.ai_label()))))
-            .when_some(preview, |d, p| d.child(div().t_sm().text_color(t.muted_foreground).child(p)))
+            .when(busy, |d| d.child(div().px_1().t_sm().text_color(t.muted_foreground).child(format!("{} formuliert …", self.ai_label()))))
+            .when_some(self.proposals(cx), |d, p| d.child(p))
+    }
+
+    /// The formulated proposals below the composer: one compact card per entry, then Verwerfen / Speichern.
+    fn proposals(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let t = cx.tokens().clone();
+        match &self.formulating {
+            Formulating::Failed(e) => Some(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap_2()
+                    .rounded_xl()
+                    .border_1()
+                    .border_color(a(t.destructive, 0.25))
+                    .bg(over(a(t.destructive, 0.06), t.background))
+                    .px_3()
+                    .py_2p5()
+                    .t_sm()
+                    .child(lucide("triangle-alert").size_4().mt_0p5().flex_shrink_0().text_color(t.destructive))
+                    .child(div().min_w_0().flex_1().child(e.clone()))
+                    .child(button("err-close", BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("x").size_3p5()).on_click(cx.listener(|this, _, _, cx| this.discard_drafts(cx))))
+                    .into_any_element(),
+            ),
+            Formulating::Done { drafts, provider, model, secs, .. } => {
+                let meta = format!(
+                    "{} · {:.1} s",
+                    model.clone().unwrap_or_else(|| mindpalace_core::run_ai::provider_label(&self.settings, provider)),
+                    secs
+                );
+                let cards = drafts.iter().enumerate().map(|(i, x)| {
+                    let task = x.kind == mindpalace_core::model::EntryKind::Aufgabe;
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap_2p5()
+                        .px_4()
+                        .py_3()
+                        .when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.5)))
+                        .child(div().flex().h_5().items_center().child(if task {
+                            checkbox(false, x.urgent, 1., cx).into_any_element()
+                        } else {
+                            lucide("lightbulb").size_3p5().text_color(a(t.muted_foreground, 0.55)).into_any_element()
+                        }))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .when(x.urgent, |d| d.child(priority_icon(4, 14.875, cx)))
+                                        .child(div().min_w_0().flex_1().t_sm().medium().child(x.title.clone()))
+                                        .when(!x.due.is_empty(), |d| d.child(div().t_xs().text_color(a(t.foreground, 0.7)).child(time::format_due(&x.due))))
+                                        .when(!x.assignee.is_empty(), |d| d.child(crate::entries::assignee_pill(&x.assignee, &self.data, &t))),
+                                )
+                                .when(!x.body.is_empty(), |d| d.child(div().t_xs().text_color(t.muted_foreground).child(x.body.clone())))
+                                .children(x.bullets.iter().map(|b| div().t_xs().text_color(t.muted_foreground).child(format!("• {b}"))))
+                                .children(x.subtasks.iter().map(|st| {
+                                    div().flex().items_center().gap_2().t_xs().text_color(a(t.foreground, 0.8)).child(checkbox(false, false, 0.75, cx)).child(st.clone())
+                                }))
+                                .when(!x.topic_path.is_empty(), |d| {
+                                    let known = mindpalace_core::capture::find_topic_by_path(&self.data, &x.topic_path).is_some();
+                                    d.child(
+                                        div()
+                                            .mt_1()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .t_xs()
+                                            .text_color(t.muted_foreground)
+                                            .child(lucide(if known { "folder" } else { "folder-plus" }).size_3())
+                                            .child(if known { x.topic_path.clone() } else { format!("{} (neu)", x.topic_path) }),
+                                    )
+                                }),
+                        )
+                });
+                Some(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .overflow_hidden()
+                                .rounded_xl()
+                                .border_1()
+                                .border_color(a(t.border, 0.6))
+                                .bg(over(a(t.card, 0.4), t.background))
+                                .shadow_xs5()
+                                .children(cards),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .px_1()
+                                .child(div().flex_1().t_xs().text_color(t.muted_foreground).child(meta))
+                                .child(button("drafts-discard", BtnVariant::GhostMuted, BtnSize::Sm, cx).child("Verwerfen").on_click(cx.listener(|this, _, _, cx| this.discard_drafts(cx))))
+                                .child(
+                                    button("drafts-save", BtnVariant::Primary, BtnSize::Sm, cx)
+                                        .child(lucide("check").size_4())
+                                        .child(if drafts.len() == 1 { "Speichern".to_string() } else { format!("{} speichern", drafts.len()) })
+                                        .on_click(cx.listener(|this, _, window, cx| this.accept_drafts(window, cx))),
+                                ),
+                        )
+                        .into_any_element(),
+                )
+            }
+            _ => None,
+        }
     }
 
     /// Stat rows of the details card: (icon, value, label, red).
