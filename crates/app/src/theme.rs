@@ -136,109 +136,108 @@ pub struct Tokens {
 impl Global for Tokens {}
 
 impl Tokens {
+    /// Monochrome light palette (Linear/Hex direction): neutral greys, black as the action colour.
     pub fn light() -> Self {
-        let fg = oklch(21., 0.006, 285.885);
-        let muted_fg = oklch(55.2, 0.016, 285.938);
-        let bg = oklch(99.2, 0., 0.);
-        let sidebar = oklch(98.5, 0., 0.);
-        let border = oklch(92., 0.004, 286.32);
-        let accent = oklch(96.7, 0.001, 286.375);
+        let fg = hex(0x18181b);
+        let muted_fg = hex(0x71717a);
+        let bg = hex(0xfcfcfc);
+        let sidebar = hex(0xf7f7f8);
+        let border = hex(0xe8e8ea);
+        let accent = hex(0xf0f0f1);
         Self {
             dark: false,
             background: bg.into(),
             foreground: fg.into(),
             card: WHITE.into(),
             popover: WHITE.into(),
-            primary: oklch(48.8, 0.217, 264.).into(),
+            primary: fg.into(),
             primary_foreground: WHITE.into(),
-            secondary: oklch(98.5, 0., 0.).into(),
-            secondary_foreground: oklch(27.4, 0.006, 286.033).into(),
-            muted: oklch(98.5, 0., 0.).into(),
+            secondary: hex(0xf4f4f5).into(),
+            secondary_foreground: fg.into(),
+            muted: hex(0xf4f4f5).into(),
             muted_foreground: muted_fg.into(),
             accent: accent.into(),
             border: border.into(),
-            input: oklch(87.1, 0.006, 286.286).into(),
-            ring: oklch(48.8, 0.217, 264.).into(),
+            input: hex(0xdcdcdf).into(),
+            ring: hex(0xa1a1aa).into(),
             destructive: oklch(63.7, 0.237, 25.331).into(),
             destructive_foreground: oklch(50.5, 0.213, 27.518).into(),
             success: oklch(69.6, 0.17, 162.48).into(),
             success_foreground: oklch(50.8, 0.118, 165.612).into(),
             warning: oklch(76.9, 0.188, 70.08).into(),
             warning_foreground: oklch(55.5, 0.163, 48.998).into(),
-            info: oklch(62.3, 0.214, 259.815).into(),
+            info: muted_fg.into(),
             sidebar: sidebar.into(),
             sidebar_foreground: fg.into(),
             sidebar_muted_foreground: muted_fg.into(),
             sidebar_control_surface: accent.into(),
-            sidebar_row_hover: bg.into(),
-            sidebar_row_active: WHITE.into(),
+            sidebar_row_hover: hex(0xefeff0).into(),
+            sidebar_row_active: hex(0xe9e9eb).into(),
             sidebar_border: border.into(),
             sidebar_icon: mix_srgb(muted_fg, 0.85, sidebar).into(),
             toolbar_border: border.into(),
             toolbar_control: WHITE.into(),
             toolbar_control_hover: accent.into(),
-            scrollbar_thumb: hex(0xd9d9d9).into(),
-            placeholder: muted_fg.into(),
+            scrollbar_thumb: hex(0xd4d4d8).into(),
+            placeholder: hex(0xa1a1aa).into(),
         }
     }
 
+    /// Monochrome dark palette: near-black canvas, white as the action colour.
     pub fn dark() -> Self {
-        let fg = oklch(97., 0., 0.);
-        let muted_fg = oklch(70.8, 0., 0.);
-        let surface = mix_srgb(oklch(14.5, 0., 0.), 0.97, WHITE);
+        let fg = hex(0xf4f4f5);
+        let muted_fg = hex(0x8b8b93);
+        let bg = hex(0x0c0c0d);
+        let sidebar = hex(0x0f0f10);
+        let surface = hex(0x141416);
         let w = |p: f32| mix_oklab(WHITE, p, TRANSPARENT);
         Self {
             dark: true,
-            background: BLACK.into(),
+            background: bg.into(),
             foreground: fg.into(),
             card: surface.into(),
-            popover: surface.into(),
-            primary: oklch(57.1, 0.21, 264.).into(),
-            primary_foreground: WHITE.into(),
-            secondary: w(0.03).into(),
+            popover: hex(0x18181b).into(),
+            primary: fg.into(),
+            primary_foreground: hex(0x0c0c0d).into(),
+            secondary: w(0.05).into(),
             secondary_foreground: fg.into(),
-            muted: w(0.03).into(),
+            muted: w(0.04).into(),
             muted_foreground: muted_fg.into(),
-            accent: w(0.04).into(),
+            accent: w(0.06).into(),
             border: w(0.08).into(),
-            input: w(0.11).into(),
-            ring: oklch(57.1, 0.21, 264.).into(),
+            input: w(0.12).into(),
+            ring: hex(0x52525b).into(),
             destructive: mix_srgb(oklch(63.7, 0.237, 25.331), 0.9, WHITE).into(),
             destructive_foreground: oklch(70.4, 0.191, 22.216).into(),
             success: oklch(69.6, 0.17, 162.48).into(),
             success_foreground: oklch(76.5, 0.177, 163.223).into(),
             warning: oklch(76.9, 0.188, 70.08).into(),
             warning_foreground: oklch(82.8, 0.189, 84.429).into(),
-            info: oklch(62.3, 0.214, 259.815).into(),
-            sidebar: surface.into(),
+            info: muted_fg.into(),
+            sidebar: sidebar.into(),
             sidebar_foreground: fg.into(),
             sidebar_muted_foreground: muted_fg.into(),
-            sidebar_control_surface: w(0.03).into(),
-            sidebar_row_hover: w(0.04).into(),
-            sidebar_row_active: w(0.04).into(),
-            sidebar_border: w(0.08).into(),
-            sidebar_icon: mix_srgb(muted_fg, 0.85, surface).into(),
+            sidebar_control_surface: w(0.04).into(),
+            sidebar_row_hover: w(0.045).into(),
+            sidebar_row_active: w(0.07).into(),
+            sidebar_border: w(0.07).into(),
+            sidebar_icon: mix_srgb(muted_fg, 0.85, sidebar).into(),
             toolbar_border: w(0.08).into(),
             toolbar_control: surface.into(),
-            toolbar_control_hover: w(0.04).into(),
-            scrollbar_thumb: C { r: 1., g: 1., b: 1., a: 0x5c as f32 / 255. }.into(),
-            placeholder: muted_fg.into(),
+            toolbar_control_hover: w(0.05).into(),
+            scrollbar_thumb: C { r: 1., g: 1., b: 1., a: 0.2 }.into(),
+            placeholder: hex(0x63636b).into(),
         }
     }
 
     /// Tokens for the settings: appearance mode, then the theme for that appearance (themeHalves win over themeId);
     /// "default" keeps DevBench's standard palette. Mapping as in devbench.css html[data-theme-id].
     pub fn for_settings(s: &mindpalace_core::settings::Settings, system: WindowAppearance) -> Self {
-        let base = Self::for_appearance(s.theme(), system);
-        let dark = base.dark;
-        let (hl, hd) = s.theme_halves();
-        let id = if dark { hd } else { hl }.unwrap_or_else(|| s.theme_id().to_string());
-        match crate::appearance::theme_colors(&id, dark) {
-            Some(c) => base.with_theme(c),
-            None => base,
-        }
+        // Themes are off for now (user, 2026-12-08): only light / dark / system. `with_theme` stays for later.
+        Self::for_appearance(s.theme(), system)
     }
 
+    #[allow(dead_code)]
     fn with_theme(mut self, c: &serde_json::Value) -> Self {
         let get = |k: &str| c.get(k).and_then(|v| v.as_str()).and_then(css).map(Hsla::from);
         macro_rules! set {

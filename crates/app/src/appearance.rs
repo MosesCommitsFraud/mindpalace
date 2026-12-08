@@ -50,6 +50,7 @@ fn preview_of(colors: &Value) -> PreviewColors {
 }
 
 /// Colours of a built-in theme for one appearance (its own appearance or its variant), None for "default".
+#[allow(dead_code)] // themes are off for now
 pub fn theme_colors(id: &str, dark: bool) -> Option<&'static Value> {
     let t = data()["themes"].as_array()?.iter().find(|t| t["id"].as_str() == Some(id))?;
     let own = t["appearance"].as_str() == Some(if dark { "dark" } else { "light" });
@@ -268,7 +269,7 @@ impl Workspace {
                 .child(div().flex().items_center().justify_center().t_xs().medium().text_color(if active { t.foreground } else { t.muted_foreground }).child(label))
         });
 
-        let theme_cards_el = cards.iter().map(|card| {
+        let _theme_cards_el = cards.iter().map(|card| {
             let orbs = [(false, card.light), (true, card.dark)].into_iter().filter_map(|(dark, c)| c.map(|c| (dark, c))).map(|(dark, c)| {
                 let half_id = card.id.clone();
                 let picked = if dark { std::ptr::eq(dark_owner, card) } else { std::ptr::eq(light_owner, card) };
@@ -366,8 +367,7 @@ impl Workspace {
                 .gap_3()
                 .child(div().flex().min_h_7().items_center().px_4().t_base().semibold().child("Farbschema"))
                 .child(div().grid().grid_cols(cols as u16).gap_3().children(tiles))
-                .child(div().flex().min_h_8().items_center().px_4().pt_5().t_base().semibold().child("Designs"))
-                .child(div().grid().grid_cols(if content >= 2. * 16. * crate::REM + 0.5 * crate::REM { 2 } else { 1 }).gap_2().children(theme_cards_el))
+                // designs (themes) are off for now: light / dark / system only
                 .into_any_element(),
         ]
     }

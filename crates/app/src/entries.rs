@@ -46,38 +46,9 @@ pub fn assignee_pill(code: &str, data: &MindpalaceData, t: &Tokens) -> Div {
         .child(code.to_string())
 }
 
-fn assignee_tint(code: &str, data: &MindpalaceData, t: &Tokens) -> (Hsla, Hsla) {
-    use crate::theme::{BLACK, C, WHITE, mix_oklab, oklch};
-    let set = data.assignee_colors.get(code);
-    if let Some(hex) = set.and_then(|v| v.as_str()).and_then(|s| u32::from_str_radix(s.trim_start_matches('#'), 16).ok()) {
-        let c = crate::theme::hex(hex);
-        let bgc: C = Rgba::from(t.background).into_c();
-        return if t.dark {
-            (mix_oklab(c, 0.3, bgc).into(), mix_oklab(c, 0.55, WHITE).into())
-        } else {
-            (mix_oklab(c, 0.18, bgc).into(), mix_oklab(c, 0.72, BLACK).into())
-        };
-    }
-    let hue = match set.and_then(|v| v.as_f64()) {
-        Some(h) => h as f32,
-        None => {
-            let mut h: u32 = 0;
-            for ch in code.encode_utf16() {
-                h = (h * 31 + ch as u32) % 360;
-            }
-            [220., 160., 280., 30., 340., 195., 100., 250.][(h % 8) as usize]
-        }
-    };
-    if t.dark { (oklch(32., 0.07, hue).into(), oklch(86., 0.08, hue).into()) } else { (oklch(94., 0.04, hue).into(), oklch(45., 0.12, hue).into()) }
-}
-
-trait IntoC {
-    fn into_c(self) -> crate::theme::C;
-}
-impl IntoC for Rgba {
-    fn into_c(self) -> crate::theme::C {
-        crate::theme::C { r: self.r, g: self.g, b: self.b, a: self.a }
-    }
+/// Person tag colours: monochrome (a neutral chip; codes stay readable without colour coding).
+fn assignee_tint(_code: &str, _data: &MindpalaceData, t: &Tokens) -> (Hsla, Hsla) {
+    (a(t.foreground, if t.dark { 0.1 } else { 0.07 }), a(t.foreground, 0.85))
 }
 
 /// ProgressCount: slim line (or green check) plus "3/8".

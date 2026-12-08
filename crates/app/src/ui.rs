@@ -110,14 +110,14 @@ fn okl(l: f32, c: f32, h: f32) -> Hsla {
     crate::theme::oklch(l * 100., c, h).into()
 }
 
-/// TOPIC_TILE_TINT: (border, background, text).
-pub fn tile_tint(hue: f32, t: &Tokens) -> (Hsla, Hsla, Hsla) {
-    if t.dark { (okl(0.42, 0.07, hue), okl(0.3, 0.05, hue), okl(0.84, 0.09, hue)) } else { (okl(0.88, 0.05, hue), okl(0.96, 0.03, hue), okl(0.5, 0.13, hue)) }
+/// Topic tile colours (border, background, icon): monochrome – the hue is kept in the signature for later.
+pub fn tile_tint(_hue: f32, t: &Tokens) -> (Hsla, Hsla, Hsla) {
+    (t.border, t.muted, t.muted_foreground)
 }
 
-/// TOPIC_ICON_TINT.
-pub fn icon_tint(hue: f32, t: &Tokens) -> Hsla {
-    if t.dark { okl(0.76, 0.12, hue) } else { okl(0.62, 0.14, hue) }
+/// Topic icon colour: monochrome.
+pub fn icon_tint(_hue: f32, t: &Tokens) -> Hsla {
+    t.muted_foreground
 }
 
 /// Text with CSS letter-spacing (`tracking-tight` = -0.025em): GPUI has no letter spacing, so each character is its

@@ -38,7 +38,8 @@ fn row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div> {
         .border_1()
         .border_color(transparent_black());
     if selected {
-        r.bg(t.sidebar_row_active).text_color(t.sidebar_foreground).medium().shadow_xs5().border_color(a(t.sidebar_border, 0.7))
+        // Linear-style selection: a flat tint, no ring or shadow
+        r.bg(t.sidebar_row_active).text_color(t.sidebar_foreground).medium()
     } else {
         r.hover(move |s| s.bg(hover))
     }
