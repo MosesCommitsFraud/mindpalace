@@ -800,7 +800,7 @@ impl Workspace {
                             setting_row(
                                 "Datenordner",
                                 Some("Hier liegen deine Einträge, eine lesbare Markdown-Datei pro Thema und tägliche Sicherungen.".into()),
-                                Some(div().font_family("Cascadia Mono").child(dir).into_any_element()),
+                                Some(div().font_family(crate::ui::MONO).child(dir).into_any_element()),
                                 Some(
                                     div()
                                         .flex()
@@ -838,7 +838,7 @@ impl Workspace {
                     vec![
                         setting_row(
                             div().flex().items_center().gap_2().child("Mindpalace").child(
-                                div().font_family("Cascadia Mono").t_xs().font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(env!("CARGO_PKG_VERSION")),
+                                div().font_family(crate::ui::MONO).t_xs().font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(env!("CARGO_PKG_VERSION")),
                             ),
                             // updater wiring (updater_ui.rs): status line and the button for the current state
                             Some(crate::updater_ui::status_text(cx)),

@@ -228,7 +228,7 @@ impl Workspace {
                                     .gap_2()
                                     .child(div().t_sm().medium().child(label_of(id)))
                                     .when_some(version_label(st.and_then(|p| if id == "local" { None } else { p.version.as_deref() })), |d, v| {
-                                        d.child(div().font_family("Cascadia Mono").t_xs().text_color(t.muted_foreground).child(v))
+                                        d.child(div().font_family(crate::ui::MONO).t_xs().text_color(t.muted_foreground).child(v))
                                     })
                                     .when(st.is_some_and(|p| p.update_available), |d| d.child(lucide("circle-arrow-up").size_4().text_color(t.muted_foreground))),
                             )
@@ -320,7 +320,7 @@ impl Workspace {
                 .child(provider_icon_for(id, s).size(px(18.)))
                 .child(div().flex_1().t_base().semibold().child(label.clone()))
                 .children(self.cli_install_control(id, cx))
-                .when_some(st.as_ref().and_then(|p| p.version.clone()), |d, v| d.child(div().font_family("Cascadia Mono").t_xs().text_color(t.muted_foreground).child(v))),
+                .when_some(st.as_ref().and_then(|p| p.version.clone()), |d, v| d.child(div().font_family(crate::ui::MONO).t_xs().text_color(t.muted_foreground).child(v))),
         );
         let (headline, _) = summary(st.as_ref(), s.provider(id).enabled);
         col = col.child(setting_row(
@@ -631,7 +631,7 @@ impl Workspace {
                             .items_center()
                             .gap_2()
                             .child(div().flex_shrink_0().t_xs().text_color(if hid { t.muted_foreground } else { a(t.foreground, 0.9) }).child(name.clone()))
-                            .when(name != slug, |d| d.child(div().min_w_0().truncate().font_family("Cascadia Mono").text_size(rems(0.6875)).text_color(a(t.muted_foreground, 0.7)).child(slug.clone()))),
+                            .when(name != slug, |d| d.child(div().min_w_0().truncate().font_family(crate::ui::MONO).text_size(rems(0.6875)).text_color(a(t.muted_foreground, 0.7)).child(slug.clone()))),
                     )
                     .child(div().flex_shrink_0().text_size(rems(0.6875)).text_color(a(t.muted_foreground, 0.7)).child(roles.join(" · ")))
                     .child(
