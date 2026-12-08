@@ -123,7 +123,7 @@ impl Workspace {
             .when(!two_col && !trash, |el| el.child(self.details_card(st, cx)))
             .when(!trash, |el| el.child(self.render_entries(&base, &d, cx)))
             .when(trash, |el| el.child(self.render_trash(cx)));
-        div()
+        let scroll = div()
             .id("main-scroll")
             .flex_1()
             .min_h_0()
@@ -140,8 +140,20 @@ impl Workspace {
                     .when(wide, |d| d.justify_center())
                     .child(column)
                     .when(two_col, |d| d.child(div().w(px(aside_w)).flex_shrink_0().flex().flex_col().gap_4().child(self.details_panel(st, cx)))),
-            )
-            .into_any_element()
+            );
+        // MINDPALACE_DEBUG_SCOPE=1: Hex's recording plate floating over the main view (the dictation bubble to be).
+        if std::env::var_os("MINDPALACE_DEBUG_SCOPE").is_some() {
+            return div()
+                .relative()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .child(scroll)
+                .child(div().absolute().left_0().right_0().bottom_6().flex().justify_center().child(crate::dotscope::bubble(1.5)))
+                .into_any_element();
+        }
+        scroll.into_any_element()
     }
 
     fn page_header(&self, _d: &Derived, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -487,7 +499,7 @@ impl Workspace {
                     ),
             )
             .when(!complete, |d| {
-                d.child(dot_bar(SharedString::from(format!("progress-{}-{}", st.done, tasks)), st.done as f32 / tasks.max(1) as f32, 2, 5., true, &t))
+                d.child(crate::dotscope::strip("progress-main", st.done as f32 / tasks.max(1) as f32, 2, 4.0, &t))
             })
     }
 

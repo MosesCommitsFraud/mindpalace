@@ -52,7 +52,7 @@ fn assignee_tint(_code: &str, _data: &MindpalaceData, t: &Tokens) -> (Hsla, Hsla
 }
 
 /// ProgressCount: slim line (or green check) plus "3/8".
-fn progress_count(done: usize, total: usize, line_w: Rems, t: &Tokens) -> Div {
+fn progress_count(key: String, done: usize, total: usize, line_w: Rems, t: &Tokens) -> Div {
     let complete = total > 0 && done >= total;
     let tone = done_tone(t);
     div()
@@ -74,7 +74,7 @@ fn progress_count(done: usize, total: usize, line_w: Rems, t: &Tokens) -> Div {
                 .child(lucide("check").size_2p5().text_color(t.background))
                 .into_any_element()
         } else {
-            div().w(line_w).flex_shrink_0().child(dot_bar(SharedString::from(format!("pc-{}-{done}-{total}", line_w.0)), if total > 0 { done as f32 / total as f32 } else { 0. }, 1, 4., false, t)).into_any_element()
+            div().w(line_w).flex_shrink_0().child(crate::dotscope::strip(key, if total > 0 { done as f32 / total as f32 } else { 0. }, 1, 3.2, t)).into_any_element()
         })
         .child(div().flex().child(done.to_string()).child(div().text_color(t.muted_foreground).child(format!("/{total}"))))
 }
@@ -499,7 +499,7 @@ impl Workspace {
                     .gap_2p5()
                     .t_xs()
                     .text_color(t.muted_foreground)
-                    .when(f.task_count > 0, |d| d.child(progress_count(f.done_count, f.task_count, rems(3.5), &t)))
+                    .when(f.task_count > 0, |d| d.child(progress_count(format!("folder-{}", f.topic.id), f.done_count, f.task_count, rems(3.5), &t)))
                     .when(f.thoughts > 0, |d| d.child(format!("{} {}", f.thoughts, if f.thoughts == 1 { "Gedanke" } else { "Gedanken" })))
                     .when(f.task_count == 0 && f.thoughts == 0, |d| d.child("leer")),
             );
@@ -881,7 +881,7 @@ impl Workspace {
                                                 .child(div().truncate().child(p)),
                                         )
                                     })
-                                    .when(!e.subtasks.is_empty(), |d| d.child(div().flex().h_5().items_center().px_1().rounded_sm().child(progress_count(sub_done, e.subtasks.len(), if lg { rems(3.) } else { rems(1.75) }, &t))))
+                                    .when(!e.subtasks.is_empty(), |d| d.child(div().flex().h_5().items_center().px_1().rounded_sm().child(progress_count(format!("subtasks-{}", e.id), sub_done, e.subtasks.len(), if lg { rems(3.) } else { rems(1.75) }, &t))))
                                     .when_some(e.due.clone().filter(|_| !e.done), |d, due| {
                                         d.child(
                                             div()

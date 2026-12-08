@@ -5,6 +5,7 @@ mod appearance;
 mod assets;
 mod chat;
 mod datepicker;
+mod dotscope;
 mod editor;
 mod entries;
 mod history;

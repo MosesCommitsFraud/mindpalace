@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/app"]
+members = ["crates/core", "crates/app", "crates/dotscope"]
 
 [workspace.package]
 version = "0.2.0"
@@ -20,3 +20,9 @@ strip = true
 
 [profile.dev.package."*"]
 opt-level = 2
+
+# Dot scope shades every frame on the CPU: keep it fast in dev builds as well.
+[profile.dev.package.mindpalace-dotscope]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
