@@ -5,7 +5,7 @@ members = ["crates/core", "crates/app", "crates/dotscope", "crates/dictation"]
 [workspace.package]
 version = "0.2.0-dev"
 edition = "2024"
-license = "UNLICENSED"
+license = "MIT"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

@@ -4,7 +4,7 @@
   "version": "0.1.4",
   "description": "Gedanken, Aufgaben und Themen erfassen – lokal, mit KI-Ausformulierung über Claude Code oder Codex.",
   "author": "Mindpalace",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "private": true,
   "main": "dist-electron/main.cjs",
   "scripts": {
