@@ -1,3 +1,4 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! Mindpalace – native app (GPUI). Being rebuilt to look exactly like the Electron version.
 
 mod actions;
