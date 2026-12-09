@@ -1,0 +1,9 @@
+[package]
+name = "mindpalace-dotscope"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Hex's Dot scope (simulation + CPU port of its shader), kept apart from the UI crate so it can be
+# optimized in dev builds too (see the workspace profile).
+[dependencies]

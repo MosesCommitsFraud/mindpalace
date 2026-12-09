@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/app", "crates/dotscope", "crates/dictation"]
+
+[workspace.package]
+version = "0.2.0-dev"
+edition = "2024"
+license = "UNLICENSED"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+anyhow = "1"
+dirs = "6"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 2
+
+# Dot scope shades every frame on the CPU: keep it fast in dev builds as well.
+[profile.dev.package.mindpalace-dotscope]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false

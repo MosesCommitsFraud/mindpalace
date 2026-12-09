@@ -9,3 +9,9 @@ release/
 
 # Brand icons copied from @lobehub/icons-static-svg (scripts/copy-model-icons.mjs)
 src/renderer/public/model-icons/
+
+# Rust
+/target/
+
+# Installer build output
+/installer/out/
