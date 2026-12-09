@@ -191,14 +191,18 @@ Section "Install"
 
   ; shortcuts: the Start menu one always (Windows needs it with the AppUserModelID for notifications),
   ; the desktop one only on a fresh install (an update keeps the user's choice, like electron-builder)
-  ${IfNot} ${FileExists} "$SMPROGRAMS\${SHORTCUT_NAME}.lnk"
-    CreateShortCut "$SMPROGRAMS\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
-  ${EndIf}
+  ; always rewritten: the Electron-era shortcut points at the same exe path, so Windows kept its old icon
+  CreateShortCut "$SMPROGRAMS\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
   WinShell::SetLnkAUMI "$SMPROGRAMS\${SHORTCUT_NAME}.lnk" "${APP_ID}"
   ${If} $isUpdated == "0"
     CreateShortCut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
     WinShell::SetLnkAUMI "$DESKTOP\${SHORTCUT_NAME}.lnk" "${APP_ID}"
   ${EndIf}
+
+  ; same exe path as the Electron install: flush the shell icon cache so taskbar, pins and shortcuts
+  ; show the new icon instead of Electron's
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)'
+  nsExec::Exec '"$SYSDIR\ie4uinit.exe" -show'
 
   WriteRegStr HKCU "${INSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${INSTALL_KEY}" "KeepShortcuts" "true"
