@@ -81,7 +81,8 @@ fn progress_count(key: String, done: usize, total: usize, line_w: Rems, t: &Toke
 }
 
 fn sort_tasks<'a>(mut v: Vec<&'a Entry>, sort: &str) -> Vec<&'a Entry> {
-    v.sort_by(|a, b| b.priority.cmp(&a.priority).then_with(|| crate::state::base_compare(sort, a, b)));
+    // "Eigene Reihenfolge" is exactly the dragged order; every other sort puts higher priority first
+    v.sort_by(|a, b| if sort == "custom" { std::cmp::Ordering::Equal } else { b.priority.cmp(&a.priority) }.then_with(|| crate::state::base_compare(sort, a, b)));
     v
 }
 
@@ -499,14 +500,14 @@ impl Workspace {
                     .when(f.task_count == 0 && f.thoughts == 0, |d| d.child("leer")),
             );
 
-        // while an entry is dragged the section shows its (enlarged) drop area as a dot matrix behind the content
+        // while an entry is dragged the section gets a soft tint, only under the pointer
         let drop_group = SharedString::from(format!("drop-{}", topic.id));
         let mut section = div()
             .flex()
             .flex_col()
             .gap_1p5()
             .relative()
-            .when(crate::dnd::entry_drag_active(cx), |d| d.child(crate::dnd::drop_field(drop_group.clone(), &t)))
+            .when(crate::dnd::entry_drag_active(cx), |d| d.child(crate::dnd::drop_highlight(drop_group.clone(), &t)))
             .child(heading);
         // the whole section takes dropped entries (into the picked subfolder, if any)
         let drop_into = focus_id.clone();
@@ -644,9 +645,6 @@ impl Workspace {
                     }),
             );
         }
-        // while dragging, every section grows by a tall "IN „X“ ABLEGEN" slot: big targets even for folded folders
-        let drop_name = self.data.topic(&drop_into).map(|x| x.name.clone()).unwrap_or_default();
-        let section = section.when(crate::dnd::entry_drag_active(cx), |d| d.child(crate::dnd::drop_slot(drop_group.clone(), &drop_name, &t)));
         // padding with a matching negative margin: a big target around heading and card without moving the layout
         let section = section.id(SharedString::from(format!("section-{}", topic.id))).group(drop_group).p(px(5.)).m(px(-5.)).rounded(px(12.));
         self.drop_area(section, Some(drop_into), cx)
@@ -822,7 +820,10 @@ impl Workspace {
                 ws.open_ctx_menu(ev.position, items, Some(format!("entry:{rid}")), cx);
             }
         }));
-        crate::dnd::drag_entry(row, e, self.row_width.get(), &self.data)
+        // the row being dragged stays in place, dimmed, until it is dropped
+        let row = row.when(crate::dnd::dragged_entry_id(cx).as_deref() == Some(e.id.as_str()), |r| r.opacity(0.4));
+        let row = self.reorder_target(row, e, cx);
+        crate::dnd::drag_entry(row, e)
     }
 
     fn entry_row_inner(&self, e: &Entry, group_topic: Option<&str>, cx: &mut Context<Self>) -> Stateful<Div> {

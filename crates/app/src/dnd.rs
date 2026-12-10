@@ -1,5 +1,7 @@
 //! Drag & drop (lib/dnd.ts): entries onto topics / "Unsortiert" / folder sections, topics onto topics.
-//! The ghost is a small chip with the entry's or topic's name that follows the pointer.
+//! Entries can also be reordered: over a row of the same kind a 2px line shows where the entry lands (Linear).
+//! The ghost is a compact card (entries) or chip (topics) that follows the pointer and names the destination
+//! folder; the drop area under the pointer only gets a soft tint with room around its content.
 
 use crate::theme::ActiveTokens as _;
 use crate::ui::*;
@@ -10,8 +12,6 @@ use gpui_kit::*;
 #[derive(Clone)]
 pub struct DraggedEntry {
     pub id: String,
-    pub title: String,
-    pub task: bool,
 }
 
 #[derive(Clone)]
@@ -56,65 +56,140 @@ pub fn entry_drag_active(cx: &App) -> bool {
     cx.has_active_drag() && ENTRY_DRAG.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// What the dragged entry row shows: a translucent copy of the row at its width.
-pub struct RowGhost {
+/// What is going on during an entry drag; read while rendering (rows, ghost), written by drag-move listeners.
+#[derive(Default)]
+struct DragState {
+    /// the dragged entry: id, topic, task?, done?
+    entry: Option<(String, Option<String>, bool, bool)>,
+    /// the row the pointer is over (same kind as the dragged entry) and whether the entry goes before it
+    row: Option<(String, bool)>,
+    /// the destination the pointer is over: (key of the area, topic, label); rows win over areas
+    row_dest: Option<(String, Option<String>, String)>,
+    area_dest: Option<(String, Option<String>, String)>,
+}
+
+static STATE: std::sync::Mutex<Option<DragState>> = std::sync::Mutex::new(None);
+
+fn with_state<R>(f: impl FnOnce(&mut DragState) -> R) -> R {
+    let mut g = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    f(g.get_or_insert_with(DragState::default))
+}
+
+/// The id of the entry being dragged right now, if any.
+pub fn dragged_entry_id(cx: &App) -> Option<String> {
+    if !entry_drag_active(cx) {
+        return None;
+    }
+    with_state(|s| s.entry.as_ref().map(|e| e.0.clone()))
+}
+
+/// Where the line goes: `Some(true)` above the row `id`, `Some(false)` below it.
+pub fn drop_line(id: &str, cx: &App) -> Option<bool> {
+    if !entry_drag_active(cx) {
+        return None;
+    }
+    with_state(|s| s.row.as_ref().filter(|r| r.0 == id).map(|r| r.1))
+}
+
+/// The folder the dragged entry would land in, when it is not its current one.
+fn destination() -> Option<String> {
+    with_state(|s| {
+        let from = s.entry.as_ref().map(|e| e.1.clone())?;
+        let (_, topic, label) = s.row_dest.as_ref().or(s.area_dest.as_ref())?;
+        (*topic != from).then(|| label.clone())
+    })
+}
+
+/// Clears row hint and destinations (after a drop).
+pub fn reset_hints() {
+    with_state(|s| {
+        s.row = None;
+        s.row_dest = None;
+        s.area_dest = None;
+    });
+}
+
+/// What the dragged entry shows: a compact, opaque one-line card (icon, title, due, assignee) and, once the
+/// pointer is over another folder, that folder's name.
+pub struct EntryGhost {
     title: String,
-    preview: String,
     task: bool,
     done: bool,
     priority: u8,
     due: Option<String>,
     assignee: Option<(String, Hsla, Hsla)>,
-    width: f32,
 }
 
-impl Render for RowGhost {
+impl Render for EntryGhost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.tokens().clone();
+        let dest = destination();
         div()
-            .w(px(self.width))
-            .opacity(0.82)
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap_1()
             .font_family("Funnel Sans")
             .child(
-                surface_card(&t)
+                div()
+                    .flex()
+                    .w(px(340.))
+                    .h(px(38.))
+                    .items_center()
+                    .gap_2()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(t.border)
+                    .bg(t.popover)
+                    .px_3()
                     .shadow(modal_shadow(&t))
-                    .px_4()
-                    .py_3()
-                    .gap_1()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .when(self.task, |d| d.child(checkbox(self.done, self.priority == 4, 0.875, cx)))
-                            .when(self.task && self.priority > 0, |d| d.child(priority_icon(self.priority, 14.875, cx)))
-                            .when(!self.task, |d| d.child(lucide("lightbulb").size_4().text_color(t.muted_foreground)))
-                            .child(div().min_w_0().flex_1().truncate().t_sm().medium().text_color(t.foreground).child(self.title.clone()))
-                            .when_some(self.due.clone(), |d, due| d.child(div().mono().t_px(12., 16.).text_color(t.muted_foreground).child(due)))
-                            .when_some(self.assignee.clone(), |d, (code, bg, fg)| {
-                                d.child(div().flex().h_5().items_center().rounded(px(4.)).px_1p5().mono().text_size(px(10.5)).bg(bg).text_color(fg).child(code))
-                            }),
-                    )
-                    .when(!self.preview.is_empty(), |d| d.child(div().pl(px(24.)).truncate().t_px(13., 19.5).text_color(t.muted_foreground).child(self.preview.clone()))),
+                    .when(self.task, |d| d.child(checkbox(self.done, self.priority == 4, 0.8125, cx)))
+                    .when(self.task && self.priority > 0, |d| d.child(priority_icon(self.priority, 13.5, cx)))
+                    .when(!self.task, |d| d.child(lucide("lightbulb").size_3p5().text_color(t.muted_foreground)))
+                    .child(div().min_w_0().flex_1().truncate().t_sm().medium().text_color(t.foreground).child(self.title.clone()))
+                    .when_some(self.due.clone(), |d, due| d.child(div().flex_shrink_0().mono().t_px(11.5, 16.).text_color(t.muted_foreground).child(due)))
+                    .when_some(self.assignee.clone(), |d, (code, bg, fg)| {
+                        d.child(div().flex().flex_shrink_0().h_5().items_center().rounded(px(4.)).px_1p5().mono().text_size(px(10.5)).bg(bg).text_color(fg).child(code))
+                    }),
             )
+            .when_some(dest, |d, name| {
+                d.child(
+                    div()
+                        .ml_3()
+                        .flex()
+                        .max_w(px(316.))
+                        .h(px(22.))
+                        .items_center()
+                        .gap_1()
+                        .rounded(px(6.))
+                        .bg(t.primary)
+                        .px_2()
+                        .t_px(11.5, 16.)
+                        .medium()
+                        .text_color(t.primary_foreground)
+                        .shadow(modal_shadow(&t))
+                        .child(lucide("corner-down-right").size_3().flex_shrink_0())
+                        .child(div().truncate().child(format!("Nach „{name}“"))),
+                )
+            })
     }
 }
 
-/// Makes `el` draggable as an entry; the drag shows the whole row, translucent, at `width`.
-pub fn drag_entry(el: Stateful<Div>, e: &mindpalace_core::model::Entry, width: f32, data: &mindpalace_core::model::MindpalaceData) -> Stateful<Div> {
-    let preview = if e.body.is_empty() { e.bullets.first().cloned().unwrap_or_default() } else { e.body.clone() };
+/// Makes `el` draggable as an entry; the drag shows a compact card of the entry.
+pub fn drag_entry(el: Stateful<Div>, e: &mindpalace_core::model::Entry) -> Stateful<Div> {
     let due = e.due.as_deref().filter(|_| !e.done).map(mindpalace_core::time::format_due);
-    let ghost = (e.title.clone(), preview, e.is_task(), e.done, e.priority, due, e.assignee.clone().filter(|_| e.is_task()));
-    let _ = data; // the tint depends only on the code
-    el.on_drag(DraggedEntry { id: e.id.clone(), title: e.title.clone(), task: e.is_task() }, move |_, _, _, cx| {
+    let ghost = (e.title.clone(), e.is_task(), e.done, e.priority, due, e.assignee.clone().filter(|_| e.is_task()));
+    let meta = (e.id.clone(), e.topic_id.clone(), e.is_task(), e.done);
+    el.on_drag(DraggedEntry { id: e.id.clone() }, move |_, _, _, cx| {
         ENTRY_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
-        let (title, preview, task, done, priority, due, code) = ghost.clone();
+        with_state(|s| *s = DragState { entry: Some(meta.clone()), ..Default::default() });
+        let (title, task, done, priority, due, code) = ghost.clone();
         let t = cx.tokens().clone();
         let assignee = code.map(|c| {
             let (bg, fg) = crate::entries::assignee_tint(&c, &mindpalace_core::model::MindpalaceData::default(), &t);
             (c, bg, fg)
         });
-        cx.new(|_| RowGhost { title, preview, task, done, priority, due, assignee, width: width.max(280.) })
+        cx.new(|_| EntryGhost { title, task, done, priority, due, assignee })
     })
 }
 
@@ -127,8 +202,111 @@ pub fn drag_topic(el: Stateful<Div>, id: &str, name: &str) -> Stateful<Div> {
 }
 
 impl Workspace {
+    fn topic_label(&self, topic: Option<&str>) -> String {
+        topic.and_then(|t| self.data.topic(t)).map(|x| x.name.clone()).unwrap_or_else(|| "Unsortiert".into())
+    }
+
+    /// Tracks the pointer over `el` during an entry drag: it names `topic` as the destination while hovered.
+    fn track_area(&self, el: Stateful<Div>, key: String, topic: Option<String>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let label = self.topic_label(topic.as_deref());
+        el.on_drag_move::<DraggedEntry>(cx.listener(move |_, ev: &DragMoveEvent<DraggedEntry>, _, cx| {
+            let inside = ev.bounds.contains(&ev.event.position);
+            let changed = with_state(|s| {
+                let mine = s.area_dest.as_ref().is_some_and(|a| a.0 == key);
+                if inside && !mine {
+                    s.area_dest = Some((key.clone(), topic.clone(), label.clone()));
+                    true
+                } else if !inside && mine {
+                    s.area_dest = None;
+                    true
+                } else {
+                    false
+                }
+            });
+            if changed {
+                cx.notify();
+            }
+        }))
+    }
+
+    /// An entry row as a drop target for reordering: over a row of the same kind a line shows where the dragged
+    /// entry goes (upper half: before, lower half: after); the drop moves it into the row's folder at that spot.
+    pub fn reorder_target(&self, el: Stateful<Div>, e: &mindpalace_core::model::Entry, cx: &mut Context<Self>) -> Stateful<Div> {
+        use crate::state::Selection;
+        if !matches!(self.selection, Selection::All | Selection::Topic(_) | Selection::Unsorted) {
+            return el;
+        }
+        let (rid, topic, task, done) = (e.id.clone(), e.topic_id.clone(), e.is_task(), e.done);
+        let label = self.topic_label(topic.as_deref());
+        let el = if let Some(before) = drop_line(&e.id, cx) {
+            let t = cx.tokens().clone();
+            let line = div().absolute().left(px(-4.)).right(px(-4.)).h(px(2.)).rounded_full().bg(t.foreground);
+            el.relative().child(if before { line.top(px(-1.)) } else { line.bottom(px(-1.)) })
+        } else {
+            el
+        };
+        let drop_topic = topic.clone();
+        let anchor = rid.clone();
+        el.on_drag_move::<DraggedEntry>(cx.listener(move |_, ev: &DragMoveEvent<DraggedEntry>, _, cx| {
+            let pos = ev.event.position;
+            let inside = ev.bounds.contains(&pos);
+            let before = pos.y < ev.bounds.center().y;
+            let changed = with_state(|s| {
+                let old = (s.row.clone(), s.row_dest.as_ref().map(|d| d.0.clone()));
+                let same_kind = s.entry.as_ref().is_some_and(|d| d.2 == task && !d.3 && !done && d.0 != rid);
+                let mine = s.row_dest.as_ref().is_some_and(|d| d.0 == rid);
+                if inside {
+                    s.row = same_kind.then(|| (rid.clone(), before));
+                    s.row_dest = Some((rid.clone(), topic.clone(), label.clone()));
+                } else if mine {
+                    s.row = None;
+                    s.row_dest = None;
+                }
+                old != (s.row.clone(), s.row_dest.as_ref().map(|d| d.0.clone()))
+            });
+            if changed {
+                cx.notify();
+            }
+        }))
+        .on_drop(cx.listener(move |ws, d: &DraggedEntry, _, cx| {
+            let line = with_state(|s| s.row.clone().filter(|r| r.0 == anchor));
+            reset_hints();
+            match line {
+                Some((_, before)) => ws.place_entry(&d.id, drop_topic.as_deref(), &anchor, before, cx),
+                None => ws.move_entry(&d.id, drop_topic.as_deref(), cx),
+            }
+        }))
+    }
+
+    /// Drops `id` before / after `anchor` (in `topic`). A sort other than "Eigene Reihenfolge" switches to it,
+    /// keeping the order the list showed until now.
+    pub fn place_entry(&mut self, id: &str, topic: Option<&str>, anchor: &str, before: bool, cx: &mut Context<Self>) {
+        let Some(e) = self.data.entries.iter().find(|e| e.id == id) else { return };
+        let task = e.is_task();
+        let sort = if task { self.ui.task_sort.clone() } else { self.ui.thought_sort.clone() };
+        let switch = sort != "custom";
+        let mut label = if e.topic_id.as_deref() == topic {
+            "Reihenfolge geändert".to_string()
+        } else {
+            format!("„{}“ nach {} verschoben", e.title, topic.map(|t| self.data.topic_path(t)).unwrap_or_else(|| "Unsortiert".into()))
+        };
+        if switch {
+            label.push_str(" · Sortierung: Eigene Reihenfolge");
+        }
+        let (id, topic, anchor) = (id.to_string(), topic.map(str::to_string), anchor.to_string());
+        self.commit_toast(label, move |d| {
+            if switch {
+                seed_order(d, task, &sort);
+            }
+            mindpalace_core::ops::place_entry(d, &id, topic.as_deref(), &anchor, before);
+        }, cx);
+        if switch {
+            self.update_ui(|u| if task { u.task_sort = "custom".into() } else { u.thought_sort = "custom".into() }, cx);
+        }
+    }
+
     /// The page topic's own entries as a drop area (MainView DirectDrop); without own entries it only appears
-    /// while an entry is dragged: "Direkt in „X“ ablegen".
+    /// while an entry is dragged, as a quiet placeholder "In „X“ ablegen".
     pub fn direct_drop(&self, topic: &str, body: Option<AnyElement>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let dragging = entry_drag_active(cx);
         if body.is_none() && !dragging {
@@ -146,29 +324,36 @@ impl Workspace {
             .p(px(5.))
             .m(px(-5.))
             .rounded(px(12.))
-            .when(dragging, |d| d.child(drop_field(group.clone(), &t)))
+            .when(dragging, |d| d.child(drop_highlight(group.clone(), &t)))
             .map(|d| match body {
                 Some(b) => d.child(b),
-                None => d.child(drop_label(group.clone(), format!("DIREKT IN „{}“ ABLEGEN", name.to_uppercase()), 72., &t)),
+                None => d.child(drop_placeholder(group.clone(), format!("In „{name}“ ablegen"), &t)),
             });
         Some(self.drop_area(el, Some(topic.to_string()), cx).into_any_element())
     }
 
-    /// A large drop area (folder section, the page's own entries): accepts entries without filling itself; its dot
-    /// frame (`drop_field`) shows where to drop.
+    /// A large drop area (folder section, the page's own entries): accepts entries; `drop_highlight` tints it
+    /// only while the pointer is over it, and the ghost names the folder.
     pub fn drop_area(&self, el: Stateful<Div>, topic: Option<String>, cx: &mut Context<Self>) -> Stateful<Div> {
-        el.on_drop(cx.listener(move |ws, d: &DraggedEntry, _, cx| ws.move_entry(&d.id, topic.as_deref(), cx)))
+        let key = format!("area-{}", topic.as_deref().unwrap_or("-"));
+        let el = self.track_area(el, key, topic.clone(), cx);
+        el.on_drop(cx.listener(move |ws, d: &DraggedEntry, _, cx| {
+            reset_hints();
+            ws.move_entry(&d.id, topic.as_deref(), cx)
+        }))
     }
 
     /// `el` accepts entries (moved into `topic`, None = Unsortiert) and, with `topics`, topics (moved under it).
     pub fn drop_target(&self, el: Stateful<Div>, topic: Option<String>, topics: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = cx.tokens().clone();
-        let ring = a(t.foreground, 0.35);
-        let bg = a(t.foreground, 0.06);
+        let (bg, ring) = sidebar_drop_colors(&t);
         let te = topic.clone();
-        let mut el = el
-            .drag_over::<DraggedEntry>(move |s, _, _, _| s.bg(bg))
-            .on_drop(cx.listener(move |ws, d: &DraggedEntry, _, cx| ws.move_entry(&d.id, te.as_deref(), cx)));
+        let key = format!("side-{}", topic.as_deref().unwrap_or("-"));
+        let el = self.track_area(el, key, topic.clone(), cx);
+        let mut el = el.drag_over::<DraggedEntry>(move |s, _, _, _| s.bg(bg).border_color(ring)).on_drop(cx.listener(move |ws, d: &DraggedEntry, _, cx| {
+            reset_hints();
+            ws.move_entry(&d.id, te.as_deref(), cx)
+        }));
         if topics {
             let tt = topic.clone();
             el = el.drag_over::<DraggedTopic>(move |s, _, _, _| s.bg(bg).border_color(ring)).on_drop(cx.listener(move |ws, d: &DraggedTopic, _, cx| {
@@ -181,52 +366,60 @@ impl Workspace {
     }
 }
 
-/// While an entry is dragged: a faint dot matrix with a dashed rim behind a drop area (`group` = the drop area's
-/// group name); under the pointer the dots light up (bigger, with a soft halo) and the rim turns solid.
-pub fn drop_field(group: SharedString, t: &crate::theme::Tokens) -> impl IntoElement {
-    // only a frame of dots, the inside stays empty (user, 2026-12-08); under the pointer the frame lights up
-    let fg = t.foreground;
-    let glow = a(fg, if t.dark { 0.5 } else { 0.25 });
+/// Before the first manual reorder: numbers all open tasks (or all thoughts) in the order the current sort shows
+/// them, so switching to "Eigene Reihenfolge" changes nothing on screen.
+fn seed_order(d: &mut mindpalace_core::model::MindpalaceData, task: bool, sort: &str) {
+    let mut idx: Vec<usize> = (0..d.entries.len()).filter(|&i| d.entries[i].is_task() == task && !(task && d.entries[i].done)).collect();
+    idx.sort_by(|&a, &b| {
+        let (x, y) = (&d.entries[a], &d.entries[b]);
+        let head = if task { y.urgent.cmp(&x.urgent).then(y.priority.cmp(&x.priority)) } else { y.pinned.cmp(&x.pinned) };
+        head.then_with(|| crate::state::base_compare(sort, x, y))
+    });
+    for (n, i) in idx.into_iter().enumerate() {
+        d.entries[i].order = n as f64;
+    }
+}
+
+/// Background and hairline of a sidebar row while something is dragged over it.
+pub fn sidebar_drop_colors(t: &crate::theme::Tokens) -> (Hsla, Hsla) {
+    (a(t.foreground, if t.dark { 0.09 } else { 0.06 }), a(t.foreground, if t.dark { 0.4 } else { 0.32 }))
+}
+
+/// While an entry is dragged: an invisible layer behind a drop area (`group` = the drop area's group name) that,
+/// only under the pointer, turns into a soft tint reaching well beyond the content (no rim, no frame).
+pub fn drop_highlight(group: SharedString, t: &crate::theme::Tokens) -> impl IntoElement {
+    let bg = a(t.foreground, if t.dark { 0.05 } else { 0.035 });
     div()
         .absolute()
-        .inset_0()
-        .child(crate::dotscope::dot_frame(a(fg, 0.28), 2., 6., 12., None))
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .opacity(0.)
-                // GPUI applies group drag styles only to elements with a hitbox: an empty drag_over makes one
-                .drag_over::<DraggedEntry>(|s, _, _, _| s)
-                .group_drag_over::<DraggedEntry>(group, |s| s.opacity(1.))
-                .child(crate::dotscope::dot_frame(a(fg, 0.85), 2.6, 6., 12., Some(glow))),
-        )
+        .top(px(-8.))
+        .bottom(px(-8.))
+        .left(px(-12.))
+        .right(px(-12.))
+        .rounded(px(16.))
+        .bg(bg)
+        .opacity(0.)
+        // GPUI applies group drag styles only to elements with a hitbox: an empty drag_over makes one
+        .drag_over::<DraggedEntry>(|s, _, _, _| s)
+        .group_drag_over::<DraggedEntry>(group, |s| s.opacity(1.))
 }
 
-/// While an entry is dragged: a tall slot at the end of a drop area, "IN „X“ ABLEGEN", lit under the pointer.
-pub fn drop_slot(group: SharedString, name: &str, t: &crate::theme::Tokens) -> impl IntoElement {
-    drop_label(group, format!("IN „{}“ ABLEGEN", name.to_uppercase()), 64., t)
-}
-
-/// A centred label on a small plate of the page colour, so it stays readable over the lit dots.
-fn drop_label(group: SharedString, text: String, height: f32, t: &crate::theme::Tokens) -> impl IntoElement {
+/// The empty drop area of a topic page without own entries: a quiet dashed outline with a muted hint.
+fn drop_placeholder(group: SharedString, text: String, t: &crate::theme::Tokens) -> impl IntoElement {
     let fg = t.foreground;
-    div().flex().h(px(height)).items_center().justify_center().child(
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .rounded(px(6.))
-            .bg(t.background)
-            .px_2p5()
-            .py_1()
-            .mono()
-            .t_px(11.5, 16.)
-            .text_color(a(fg, 0.5))
-            // GPUI applies group drag styles only to elements with a hitbox: an empty drag_over makes one
-            .drag_over::<DraggedEntry>(|s, _, _, _| s)
-            .group_drag_over::<DraggedEntry>(group, move |s| s.text_color(fg))
-            .child(lucide("arrow-down-to-line").size_3p5())
-            .child(text),
-    )
+    div()
+        .flex()
+        .h(px(52.))
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .rounded(px(10.))
+        .border_1()
+        .border_dashed()
+        .border_color(a(fg, 0.16))
+        .t_sm()
+        .text_color(t.muted_foreground)
+        .drag_over::<DraggedEntry>(|s, _, _, _| s)
+        .group_drag_over::<DraggedEntry>(group, move |s| s.text_color(fg).border_color(transparent_black()))
+        .child(lucide("arrow-down-to-line").size_3p5())
+        .child(text)
 }

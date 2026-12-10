@@ -784,59 +784,6 @@ thread_local! {
 /// A resting grid of round dots filling the element (drop areas while dragging): `dot_pt` dot size, `pitch_pt`
 /// spacing, `halo` > 0 adds a soft glow of that strength around every dot. Rendered once per size and look into
 /// a cached image, so a big field is one sprite instead of thousands of quads.
-/// A frame of dots along the edge of the element (a rounded rectangle with corner radius `radius_pt`), the inside
-/// empty: drop areas while dragging. `glow` adds a soft halo to every dot. A few hundred quads at most.
-pub fn dot_frame(color: Hsla, dot_pt: f32, pitch_pt: f32, radius_pt: f32, glow: Option<Hsla>) -> AnyElement {
-    if !enabled() {
-        // plain: a dashed 1px rounded frame, solid under the pointer (the lit variant comes with a glow)
-        let f = div().absolute().inset_0().rounded(px(radius_pt)).border_1();
-        return if glow.is_some() { f.border_color(Hsla { a: color.a * 0.6, ..color }) } else { f.border_dashed().border_color(color) }.into_any_element();
-    }
-    canvas(
-        |_, _, _| (),
-        move |bounds, _, window, _| {
-            let (x0, y0) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
-            let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-            let inset = dot_pt / 2. + 1.;
-            let (l, t, r, b) = (x0 + inset, y0 + inset, x0 + w - inset, y0 + h - inset);
-            let rad = radius_pt.min((r - l) / 2.).min((b - t) / 2.).max(0.);
-            let mut pts: Vec<(f32, f32)> = vec![];
-            // straight edges, spaced evenly between the corners
-            let mut edge = |ax: f32, ay: f32, bx: f32, by: f32| {
-                let len = ((bx - ax).powi(2) + (by - ay).powi(2)).sqrt();
-                let n = (len / pitch_pt).round().max(1.) as usize;
-                for i in 0..n {
-                    let k = i as f32 / n as f32;
-                    pts.push((ax + (bx - ax) * k, ay + (by - ay) * k));
-                }
-            };
-            edge(l + rad, t, r - rad, t);
-            edge(r, t + rad, r, b - rad);
-            edge(r - rad, b, l + rad, b);
-            edge(l, b - rad, l, t + rad);
-            // rounded corners
-            let arc_n = ((std::f32::consts::FRAC_PI_2 * rad) / pitch_pt).round().max(1.) as usize;
-            for (cx_, cy_, a0) in [(r - rad, t + rad, -90f32), (r - rad, b - rad, 0.), (l + rad, b - rad, 90.), (l + rad, t + rad, 180.)] {
-                for i in 0..arc_n {
-                    let ang = (a0 + 90. * i as f32 / arc_n as f32).to_radians();
-                    pts.push((cx_ + rad * ang.cos(), cy_ + rad * ang.sin()));
-                }
-            }
-            for (x, y) in pts {
-                let q = Bounds::new(point(px(x - dot_pt / 2.), px(y - dot_pt / 2.)), size(px(dot_pt), px(dot_pt)));
-                if let Some(g) = glow {
-                    let gq = Bounds::new(point(px(x - dot_pt * 1.5), px(y - dot_pt * 1.5)), size(px(dot_pt * 3.), px(dot_pt * 3.)));
-                    window.paint_quad(fill(gq, Hsla { a: g.a * 0.35, ..g }).corner_radii(px(dot_pt * 1.5)));
-                }
-                window.paint_quad(fill(q, color).corner_radii(px(dot_pt / 2.)));
-            }
-        },
-    )
-    .absolute()
-    .inset_0()
-    .into_any_element()
-}
-
 pub fn dot_field(color: Hsla, dot_pt: f32, pitch_pt: f32, halo: f32) -> impl IntoElement {
     canvas(
         |_, _, _| (),

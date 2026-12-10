@@ -217,6 +217,39 @@ pub fn move_entry(d: &mut MindpalaceData, id: &str, topic_id: Option<&str>) {
     unarchive_path(d, topic_id);
 }
 
+/// Drag & drop reordering: moves `id` into `topic_id` and puts it right before / after `anchor` among the
+/// entries of the same kind (open tasks or thoughts) there. The whole sibling list is renumbered 0, 1, 2, …,
+/// so ties in `order` cannot swallow the move.
+pub fn place_entry(d: &mut MindpalaceData, id: &str, topic_id: Option<&str>, anchor: &str, before: bool) {
+    if id == anchor {
+        return;
+    }
+    let Some((task, done)) = d.entries.iter().find(|e| e.id == anchor).map(|e| (e.is_task(), e.done)) else {
+        return move_entry(d, id, topic_id);
+    };
+    let mut sib: Vec<(f64, i64, String)> = d
+        .entries
+        .iter()
+        .filter(|e| e.id != id && e.topic_id.as_deref() == topic_id && e.is_task() == task && e.done == done)
+        .map(|e| (e.order, e.created_at, e.id.clone()))
+        .collect();
+    // the "custom" sort: order ascending, newer first on ties
+    sib.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then(b.1.cmp(&a.1)));
+    let mut ids: Vec<String> = sib.into_iter().map(|s| s.2).collect();
+    let at = ids.iter().position(|x| x == anchor).map(|i| if before { i } else { i + 1 }).unwrap_or(ids.len());
+    ids.insert(at, id.to_string());
+    for (i, x) in ids.iter().enumerate() {
+        if let Some(e) = d.entries.iter_mut().find(|e| &e.id == x) {
+            e.order = i as f64;
+            if x == id {
+                e.topic_id = topic_id.map(str::to_string);
+                e.updated_at = now_ms();
+            }
+        }
+    }
+    unarchive_path(d, topic_id);
+}
+
 /// Links two entries (symmetric).
 pub fn link_entries(d: &mut MindpalaceData, a: &str, b: &str) {
     if a == b {
@@ -269,6 +302,28 @@ mod tests {
         let b = create_topic(&mut d, "B", Some(&a));
         d.entries.push(Entry { id: "e1".into(), title: "x".into(), topic_id: Some(b.clone()), ..Default::default() });
         d
+    }
+
+    #[test]
+    fn place_entry_reorders_and_moves() {
+        let mut d = MindpalaceData::default();
+        let a = create_topic(&mut d, "A", None);
+        for (i, id) in ["x", "y", "z"].iter().enumerate() {
+            d.entries.push(Entry { id: (*id).into(), topic_id: Some(a.clone()), order: i as f64, ..Default::default() });
+        }
+        d.entries.push(Entry { id: "w".into(), ..Default::default() });
+        let seq = |d: &MindpalaceData| {
+            let mut v: Vec<_> = d.entries.iter().filter(|e| e.topic_id.as_deref() == Some(a.as_str())).collect();
+            v.sort_by(|p, q| p.order.partial_cmp(&q.order).unwrap());
+            v.iter().map(|e| e.id.clone()).collect::<Vec<_>>().join("")
+        };
+        place_entry(&mut d, "z", Some(&a), "x", true);
+        assert_eq!(seq(&d), "zxy");
+        place_entry(&mut d, "z", Some(&a), "y", false);
+        assert_eq!(seq(&d), "xyz");
+        // from Unsortiert into A, between x and y
+        place_entry(&mut d, "w", Some(&a), "x", false);
+        assert_eq!(seq(&d), "xwyz");
     }
 
     #[test]

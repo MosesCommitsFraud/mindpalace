@@ -100,7 +100,7 @@ impl Workspace {
         let all_row = self.nav_row("nav-all", "layers", "Alle Einträge", Selection::All, total, cx);
         let all_row = all_row
             .drag_over::<crate::dnd::DraggedTopic>({
-                let (bg, ring) = (a(t.foreground, 0.06), a(t.foreground, 0.35));
+                let (bg, ring) = crate::dnd::sidebar_drop_colors(&t);
                 move |s, _, _, _| s.bg(bg).border_color(ring)
             })
             .on_drop(cx.listener(|ws, d: &crate::dnd::DraggedTopic, _, cx| ws.move_topic(&d.id, None, cx)));
