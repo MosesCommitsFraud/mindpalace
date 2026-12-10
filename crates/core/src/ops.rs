@@ -70,6 +70,33 @@ pub fn move_topic(d: &mut MindpalaceData, id: &str, parent: Option<&str>) -> Res
     Ok(())
 }
 
+/// Sidebar dragging: puts topic `id` under `parent`, right before / after its sibling `anchor`. All siblings are
+/// renumbered 0, 1, 2, … in their shown order, so the rest keeps its place.
+pub fn place_topic(d: &mut MindpalaceData, id: &str, parent: Option<&str>, anchor: &str, before: bool) -> Result<(), String> {
+    if id == anchor || d.topic(id).is_none() {
+        return Err(String::new());
+    }
+    if let Some(p) = parent
+        && (p == id || is_ancestor(d, id, p))
+    {
+        return Err("Ein Thema kann nicht in seinen eigenen Unterordner verschoben werden.".into());
+    }
+    let mut sib: Vec<&Topic> = d.topics.iter().filter(|t| t.id != id && t.parent_id.as_deref() == parent).collect();
+    sib.sort_by(|a, b| crate::model::topic_cmp(a, b));
+    let mut ids: Vec<String> = sib.into_iter().map(|t| t.id.clone()).collect();
+    let at = ids.iter().position(|x| x == anchor).map(|i| if before { i } else { i + 1 }).unwrap_or(ids.len());
+    ids.insert(at, id.to_string());
+    for (i, x) in ids.iter().enumerate() {
+        if let Some(t) = d.topics.iter_mut().find(|t| &t.id == x) {
+            t.order = Some(i as f64);
+            if x == id {
+                t.parent_id = parent.map(str::to_string);
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn set_topic_default_assignee(d: &mut MindpalaceData, id: &str, code: Option<&str>) {
     if let Some(t) = d.topics.iter_mut().find(|t| t.id == id) {
         t.default_assignee = code.map(str::to_string);
@@ -302,6 +329,24 @@ mod tests {
         let b = create_topic(&mut d, "B", Some(&a));
         d.entries.push(Entry { id: "e1".into(), title: "x".into(), topic_id: Some(b.clone()), ..Default::default() });
         d
+    }
+
+    #[test]
+    fn place_topic_reorders_siblings() {
+        let mut d = MindpalaceData::default();
+        let p = create_topic(&mut d, "P", None);
+        let a = create_topic(&mut d, "a", Some(&p));
+        let b = create_topic(&mut d, "b", Some(&p));
+        let c = create_topic(&mut d, "c", Some(&p));
+        let names = |d: &MindpalaceData| d.child_topics(Some(&p)).iter().map(|t| t.name.clone()).collect::<String>();
+        assert_eq!(names(&d), "abc");
+        place_topic(&mut d, &c, Some(&p), &a, true).unwrap();
+        assert_eq!(names(&d), "cab");
+        // a new topic without a position goes last
+        create_topic(&mut d, "0", Some(&p));
+        assert_eq!(names(&d), "cab0");
+        assert!(place_topic(&mut d, &p, Some(&b), &a, true).is_err());
+        let _ = b;
     }
 
     #[test]

@@ -66,6 +66,30 @@ struct DragState {
     /// the destination the pointer is over: (key of the area, topic, label); rows win over areas
     row_dest: Option<(String, Option<String>, String)>,
     area_dest: Option<(String, Option<String>, String)>,
+    /// topic drags in the sidebar: the topic row under the pointer and where the dragged topic would go
+    topic: Option<(String, TopicZone)>,
+}
+
+/// Where a dragged topic lands relative to the topic row under the pointer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TopicZone {
+    Before,
+    Into,
+    After,
+}
+
+/// During a topic drag: the zone shown on the sidebar row `id` (line above / below, or the row lit for "into").
+pub fn topic_hint(id: &str, cx: &App) -> Option<TopicZone> {
+    if !cx.has_active_drag() || ENTRY_DRAG.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    with_state(|s| s.topic.as_ref().filter(|t| t.0 == id).map(|t| t.1))
+}
+
+/// The 2px insertion line, `inset` from the left edge, above (`before`) or below the row it is a child of.
+pub fn insert_line(before: bool, inset: Pixels, t: &crate::theme::Tokens) -> impl IntoElement {
+    let line = div().absolute().left(inset).right(px(2.)).h(px(2.)).rounded_full().bg(t.foreground);
+    if before { line.top(px(-1.)) } else { line.bottom(px(-1.)) }
 }
 
 static STATE: std::sync::Mutex<Option<DragState>> = std::sync::Mutex::new(None);
@@ -83,8 +107,8 @@ pub fn dragged_entry_id(cx: &App) -> Option<String> {
     with_state(|s| s.entry.as_ref().map(|e| e.0.clone()))
 }
 
-/// Where the line goes: `Some(true)` above the row `id`, `Some(false)` below it.
-pub fn drop_line(id: &str, cx: &App) -> Option<bool> {
+/// Where the line goes: `Some(true)` above the row `key` ("main:<id>" / "side:<id>"), `Some(false)` below it.
+fn drop_line(id: &str, cx: &App) -> Option<bool> {
     if !entry_drag_active(cx) {
         return None;
     }
@@ -106,6 +130,7 @@ pub fn reset_hints() {
         s.row = None;
         s.row_dest = None;
         s.area_dest = None;
+        s.topic = None;
     });
 }
 
@@ -197,6 +222,7 @@ pub fn drag_entry(el: Stateful<Div>, e: &mindpalace_core::model::Entry) -> State
 pub fn drag_topic(el: Stateful<Div>, id: &str, name: &str) -> Stateful<Div> {
     el.on_drag(DraggedTopic { id: id.to_string(), name: name.to_string() }, |d, _, _, cx| {
         ENTRY_DRAG.store(false, std::sync::atomic::Ordering::Relaxed);
+        with_state(|s| *s = DragState::default());
         cx.new(|_| Ghost { icon: "folder", label: d.name.clone() })
     })
 }
@@ -231,29 +257,32 @@ impl Workspace {
 
     /// An entry row as a drop target for reordering: over a row of the same kind a line shows where the dragged
     /// entry goes (upper half: before, lower half: after); the drop moves it into the row's folder at that spot.
-    pub fn reorder_target(&self, el: Stateful<Div>, e: &mindpalace_core::model::Entry, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// `line_inset` indents the line (sidebar rows by their depth).
+    pub fn reorder_target(&self, el: Stateful<Div>, e: &mindpalace_core::model::Entry, sidebar: bool, line_inset: Pixels, cx: &mut Context<Self>) -> Stateful<Div> {
         use crate::state::Selection;
-        if !matches!(self.selection, Selection::All | Selection::Topic(_) | Selection::Unsorted) {
+        if !sidebar && !matches!(self.selection, Selection::All | Selection::Topic(_) | Selection::Unsorted) {
             return el;
         }
-        let (rid, topic, task, done) = (e.id.clone(), e.topic_id.clone(), e.is_task(), e.done);
+        let (eid, topic, task, done) = (e.id.clone(), e.topic_id.clone(), e.is_task(), e.done);
+        // the same entry can be in the main list and in the sidebar: hints are keyed per place, so the line only
+        // shows where the pointer is
+        let rid = format!("{}:{}", if sidebar { "side" } else { "main" }, e.id);
         let label = self.topic_label(topic.as_deref());
-        let el = if let Some(before) = drop_line(&e.id, cx) {
+        let el = if let Some(before) = drop_line(&rid, cx) {
             let t = cx.tokens().clone();
-            let line = div().absolute().left(px(-4.)).right(px(-4.)).h(px(2.)).rounded_full().bg(t.foreground);
-            el.relative().child(if before { line.top(px(-1.)) } else { line.bottom(px(-1.)) })
+            el.relative().child(insert_line(before, line_inset, &t))
         } else {
             el
         };
         let drop_topic = topic.clone();
-        let anchor = rid.clone();
+        let (anchor, key) = (eid.clone(), rid.clone());
         el.on_drag_move::<DraggedEntry>(cx.listener(move |_, ev: &DragMoveEvent<DraggedEntry>, _, cx| {
             let pos = ev.event.position;
             let inside = ev.bounds.contains(&pos);
             let before = pos.y < ev.bounds.center().y;
             let changed = with_state(|s| {
                 let old = (s.row.clone(), s.row_dest.as_ref().map(|d| d.0.clone()));
-                let same_kind = s.entry.as_ref().is_some_and(|d| d.2 == task && !d.3 && !done && d.0 != rid);
+                let same_kind = s.entry.as_ref().is_some_and(|d| d.2 == task && !d.3 && !done && d.0 != eid);
                 let mine = s.row_dest.as_ref().is_some_and(|d| d.0 == rid);
                 if inside {
                     s.row = same_kind.then(|| (rid.clone(), before));
@@ -269,7 +298,7 @@ impl Workspace {
             }
         }))
         .on_drop(cx.listener(move |ws, d: &DraggedEntry, _, cx| {
-            let line = with_state(|s| s.row.clone().filter(|r| r.0 == anchor));
+            let line = with_state(|s| s.row.clone().filter(|r| r.0 == key));
             reset_hints();
             match line {
                 Some((_, before)) => ws.place_entry(&d.id, drop_topic.as_deref(), &anchor, before, cx),
@@ -354,15 +383,69 @@ impl Workspace {
             reset_hints();
             ws.move_entry(&d.id, te.as_deref(), cx)
         }));
-        if topics {
-            let tt = topic.clone();
-            el = el.drag_over::<DraggedTopic>(move |s, _, _, _| s.bg(bg).border_color(ring)).on_drop(cx.listener(move |ws, d: &DraggedTopic, _, cx| {
-                if Some(d.id.as_str()) != tt.as_deref() {
-                    ws.move_topic(&d.id, tt.as_deref(), cx);
-                }
-            }));
+        if topics && let Some(tid) = topic.clone() {
+            // upper quarter: before, lower quarter: after (same parent), middle: into
+            let hid = tid.clone();
+            el = el
+                .on_drag_move::<DraggedTopic>(cx.listener(move |_, ev: &DragMoveEvent<DraggedTopic>, _, cx| {
+                    let pos = ev.event.position;
+                    let inside = ev.bounds.contains(&pos);
+                    let dragged = ev.drag(cx).id.clone();
+                    let f = (pos.y - ev.bounds.origin.y) / ev.bounds.size.height;
+                    let zone = if f < 0.25 { TopicZone::Before } else if f > 0.75 { TopicZone::After } else { TopicZone::Into };
+                    let changed = with_state(|s| {
+                        let old = s.topic.clone();
+                        let mine = s.topic.as_ref().is_some_and(|t| t.0 == hid);
+                        if inside && dragged != hid {
+                            s.topic = Some((hid.clone(), zone));
+                        } else if mine || (inside && dragged == hid) {
+                            s.topic = None;
+                        }
+                        old.as_ref().map(|t| (&t.0, t.1)) != s.topic.as_ref().map(|t| (&t.0, t.1))
+                    });
+                    if changed {
+                        cx.notify();
+                    }
+                }))
+                .on_drop(cx.listener(move |ws, d: &DraggedTopic, _, cx| {
+                    let zone = with_state(|s| s.topic.take().filter(|t| t.0 == tid).map(|t| t.1));
+                    if d.id == tid {
+                        return;
+                    }
+                    match zone {
+                        Some(z @ (TopicZone::Before | TopicZone::After)) => {
+                            let parent = ws.data.topic(&tid).and_then(|t| t.parent_id.clone());
+                            ws.place_topic(&d.id, parent.as_deref(), &tid, z == TopicZone::Before, cx);
+                        }
+                        _ => ws.move_topic(&d.id, Some(&tid), cx),
+                    }
+                }));
         }
         el
+    }
+}
+
+impl Workspace {
+    /// Drops topic `id` before / after its new sibling `anchor` under `parent`.
+    pub fn place_topic(&mut self, id: &str, parent: Option<&str>, anchor: &str, before: bool, cx: &mut Context<Self>) {
+        let mut probe = self.data.clone();
+        match mindpalace_core::ops::place_topic(&mut probe, id, parent, anchor, before) {
+            Err(e) if e.is_empty() => {}
+            Err(e) => self.show_toast(e, crate::history::ToastKind::Plain, cx),
+            Ok(()) => {
+                let same = self.data.topic(id).is_some_and(|t| t.parent_id.as_deref() == parent);
+                let name = self.data.topic(id).map(|t| t.name.clone()).unwrap_or_default();
+                let label = if same {
+                    "Reihenfolge geändert".to_string()
+                } else {
+                    format!("„{name}“ nach {} verschoben", parent.map(|p| self.data.topic_path(p)).unwrap_or_else(|| "oberste Ebene".into()))
+                };
+                let (id, parent, anchor) = (id.to_string(), parent.map(str::to_string), anchor.to_string());
+                self.commit_toast(label, move |d| {
+                    mindpalace_core::ops::place_topic(d, &id, parent.as_deref(), &anchor, before).ok();
+                }, cx);
+            }
+        }
     }
 }
 

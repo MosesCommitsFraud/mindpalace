@@ -123,8 +123,23 @@ pub struct Topic {
     pub summary: Option<TopicSummary>,
     pub icon: Option<String>,
     pub created_at: i64,
+    /// Position among its siblings, set by dragging in the sidebar; topics without one follow, A–Z.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub order: Option<f64>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// Sibling order of topics: dragged positions first, the rest alphabetically.
+pub fn topic_cmp(a: &Topic, b: &Topic) -> std::cmp::Ordering {
+    use std::cmp::Ordering::*;
+    let by_name = || a.name.to_lowercase().cmp(&b.name.to_lowercase());
+    match (a.order, b.order) {
+        (Some(x), Some(y)) => x.partial_cmp(&y).unwrap_or(Equal).then_with(by_name),
+        (Some(_), None) => Less,
+        (None, Some(_)) => Greater,
+        (None, None) => by_name(),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -193,7 +208,7 @@ impl MindpalaceData {
             .iter()
             .filter(|t| !t.archived && t.parent_id.as_deref() == parent)
             .collect();
-        v.sort_by_key(|t| t.name.to_lowercase());
+        v.sort_by(|a, b| topic_cmp(a, b));
         v
     }
 

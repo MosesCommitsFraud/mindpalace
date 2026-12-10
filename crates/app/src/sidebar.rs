@@ -300,8 +300,10 @@ impl Workspace {
     fn topic_node(&self, topic: &Topic, depth: usize, d: &Derived, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let t = cx.tokens().clone();
         let children: Vec<Topic> = self.data.child_topics(Some(&topic.id)).into_iter().cloned().collect();
-        let tasks: Vec<Entry> =
-            self.data.entries.iter().filter(|e| e.topic_id.as_deref() == Some(topic.id.as_str()) && is_open_task(e)).cloned().collect();
+        // the same order as the main list (urgent first, then the chosen sort), so dragging here matches there
+        let open_tasks: Vec<&Entry> = self.data.entries.iter().filter(|e| e.topic_id.as_deref() == Some(topic.id.as_str()) && is_open_task(e)).collect();
+        let sorted = crate::entries::sort_tasks(open_tasks, &self.ui.task_sort);
+        let tasks: Vec<Entry> = sorted.iter().filter(|e| e.urgent).chain(sorted.iter().filter(|e| !e.urgent)).map(|e| (*e).clone()).collect();
         let has_kids = !children.is_empty() || !tasks.is_empty();
         let open = self.ui.tree_open.contains(&topic.id);
         let selected = self.selection == Selection::Topic(topic.id.clone());
@@ -328,6 +330,15 @@ impl Workspace {
         }));
         r = crate::dnd::drag_topic(r, &topic.id, &topic.name);
         r = self.drop_target(r, Some(topic.id.clone()), true, cx);
+        // a dragged topic: a line above / below this row, or the row lit when it would go inside
+        match crate::dnd::topic_hint(&topic.id, cx) {
+            Some(crate::dnd::TopicZone::Into) => {
+                let (bg, ring) = crate::dnd::sidebar_drop_colors(&t);
+                r = r.bg(bg).border_color(ring);
+            }
+            Some(z) => r = r.child(crate::dnd::insert_line(z == crate::dnd::TopicZone::Before, row_inset() + px(depth as f32 * LEVEL), &t)),
+            None => {}
+        }
         if !selected {
             r = r.text_color(a(t.sidebar_foreground, 0.86));
         }
@@ -422,6 +433,9 @@ impl Workspace {
                         this.toggle_tree(&toggle_key, cx);
                     })),
             );
+        let r = self.reorder_target(r, e, true, pad(depth), cx);
+        let r = r.when(crate::dnd::dragged_entry_id(cx).as_deref() == Some(e.id.as_str()), |r| r.opacity(0.4));
+        let r = crate::dnd::drag_entry(r, e);
         let mut out = vec![r.into_any_element()];
         if open {
             let mut subs: Vec<AnyElement> = vec![];

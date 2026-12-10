@@ -80,7 +80,7 @@ fn progress_count(key: String, done: usize, total: usize, line_w: Rems, t: &Toke
         .child(div().flex().child(done.to_string()).child(div().text_color(t.faint).child(format!("/{total}"))))
 }
 
-fn sort_tasks<'a>(mut v: Vec<&'a Entry>, sort: &str) -> Vec<&'a Entry> {
+pub(crate) fn sort_tasks<'a>(mut v: Vec<&'a Entry>, sort: &str) -> Vec<&'a Entry> {
     // "Eigene Reihenfolge" is exactly the dragged order; every other sort puts higher priority first
     v.sort_by(|a, b| if sort == "custom" { std::cmp::Ordering::Equal } else { b.priority.cmp(&a.priority) }.then_with(|| crate::state::base_compare(sort, a, b)));
     v
@@ -358,7 +358,7 @@ impl Workspace {
         let folders: Vec<&Topic> =
             self.data.topics.iter().filter(|c| c.parent_id == root_id && !d.archived_topics.contains(&c.id)).collect();
         let mut folders = folders;
-        folders.sort_by_key(|t| t.name.to_lowercase());
+        folders.sort_by(|a, b| mindpalace_core::model::topic_cmp(a, b));
         let direct: Vec<&Entry> = open.iter().copied().filter(|e| e.topic_id == root_id).collect();
         let infos: Vec<FolderInfo> = folders.iter().filter_map(|c| self.folder_info(c, &open, &list, d, filter_active)).collect();
         let has_rows = !direct.is_empty() || !infos.is_empty();
@@ -519,7 +519,7 @@ impl Workspace {
                 let Some(pt) = self.data.topic(&parent) else { continue };
                 let mut kids: Vec<&Topic> =
                     self.data.topics.iter().filter(|x| x.parent_id.as_deref() == Some(pt.id.as_str()) && !d.archived_topics.contains(&x.id)).collect();
-                kids.sort_by_key(|x| x.name.to_lowercase());
+                kids.sort_by(|a, b| mindpalace_core::model::topic_cmp(a, b));
                 let items: Vec<FolderInfo> = kids.into_iter().filter_map(|c| self.folder_info(c, entries, all, d, filter_active)).collect();
                 if items.is_empty() {
                     continue;
@@ -822,7 +822,7 @@ impl Workspace {
         }));
         // the row being dragged stays in place, dimmed, until it is dropped
         let row = row.when(crate::dnd::dragged_entry_id(cx).as_deref() == Some(e.id.as_str()), |r| r.opacity(0.4));
-        let row = self.reorder_target(row, e, cx);
+        let row = self.reorder_target(row, e, false, px(-4.), cx);
         crate::dnd::drag_entry(row, e)
     }
 

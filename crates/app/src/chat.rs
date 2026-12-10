@@ -1495,10 +1495,7 @@ impl Workspace {
     }
 }
 
-/// The brand mark of one local model (from its name, else the server's host).
+/// The brand mark of one local model.
 fn local_icon(model: &str, s: &mindpalace_core::settings::Settings) -> gpui_kit::component::Icon {
-    match mindpalace_core::model_icons::pick_icon_key(crate::assets::model_icon_keys(), model, None, None, Some(s.local_base_url())) {
-        Some(k) => gpui_kit::component::Icon::empty().path(SharedString::from(format!("model-icons/{k}.svg"))).text_color(crate::ui::model_brand_color(&k)),
-        None => lucide("server").text_color(crate::ui::model_brand_color("")),
-    }
+    crate::ui::local_model_icon(model, s)
 }

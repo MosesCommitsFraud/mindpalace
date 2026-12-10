@@ -389,6 +389,7 @@ impl Workspace {
                 .await;
             this.update(cx, |this, cx| {
                 this.provider_status = status;
+                crate::ui::set_local_models(&caps);
                 this.local_caps = caps;
                 this.provider_checking = false;
                 cx.notify();

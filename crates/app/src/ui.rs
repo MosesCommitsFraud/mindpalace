@@ -142,22 +142,41 @@ pub fn model_brand_color(key: &str) -> Hsla {
     rgb(hex).into()
 }
 
+/// The served local models and their detected icon keys (from the last server check), so every place that draws
+/// the local model's mark finds the same icon as its name, also when no model is set ("automatisch").
+static LOCAL_MODELS: std::sync::Mutex<Vec<(String, Option<String>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Called after each check of the local server.
+pub fn set_local_models(caps: &[mindpalace_core::local_caps::LocalModelCaps]) {
+    if let Ok(mut g) = LOCAL_MODELS.lock() {
+        *g = caps.iter().map(|c| (c.id.clone(), c.icon_key.clone())).collect();
+    }
+}
+
+/// The icon key of a local model: what the server check found for it (name, vLLM root, Hugging Face org), else
+/// a guess from the name and the server's host. An empty `model` means the server's first model.
+pub fn local_icon_key(model: &str, settings: &mindpalace_core::settings::Settings) -> Option<String> {
+    let known = LOCAL_MODELS.lock().map(|g| g.clone()).unwrap_or_default();
+    let model = if model.is_empty() { known.first().map(|m| m.0.clone()).unwrap_or_default() } else { model.to_string() };
+    known
+        .iter()
+        .find(|m| m.0 == model)
+        .and_then(|m| m.1.clone())
+        .or_else(|| mindpalace_core::model_icons::pick_icon_key(crate::assets::model_icon_keys(), &model, None, None, Some(settings.local_base_url())))
+}
+
+/// The mark of a local model (its brand icon, else a violet server).
+pub fn local_model_icon(model: &str, settings: &mindpalace_core::settings::Settings) -> Icon {
+    match local_icon_key(model, settings) {
+        Some(k) => Icon::empty().path(SharedString::from(format!("model-icons/{k}.svg"))).text_color(model_brand_color(&k)),
+        None => lucide("server").text_color(model_brand_color("")),
+    }
+}
+
 pub fn provider_icon_for(provider: &str, settings: &mindpalace_core::settings::Settings) -> Icon {
     match provider {
         "codex" => Icon::empty().path("brand/openai.svg").text_color(rgb(0x10a37f)),
-        "local" => {
-            let key = mindpalace_core::model_icons::pick_icon_key(
-                crate::assets::model_icon_keys(),
-                settings.local_model(),
-                None,
-                None,
-                Some(settings.local_base_url()),
-            );
-            match key {
-                Some(k) => Icon::empty().path(SharedString::from(format!("model-icons/{k}.svg"))).text_color(model_brand_color(&k)),
-                None => lucide("server").text_color(model_brand_color("")),
-            }
-        }
+        "local" => local_model_icon(settings.local_model(), settings),
         _ => Icon::empty().path("brand/claude.svg").text_color(rgb(0xd97757)),
     }
 }
