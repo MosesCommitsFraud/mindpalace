@@ -109,6 +109,8 @@ pub struct Workspace {
     pub inline_input: Entity<InputState>,
     /// The entry being edited in place.
     pub edit: Option<crate::editor::EditDraft>,
+    /// The subtask being renamed in the list (subtasks.rs).
+    pub subtask_edit: Option<crate::subtasks::SubtaskEdit>,
     /// Month shown by each open date picker (year, month0).
     pub picker_cursor: std::collections::HashMap<String, (i32, u32)>,
     /// Composer selects (Capture.tsx topicChoice / kindChoice); None = automatic.
@@ -268,6 +270,7 @@ impl Workspace {
             inline_error: None,
             inline_input,
             edit: None,
+            subtask_edit: None,
             picker_cursor: Default::default(),
             topic_choice: None,
             kind_choice: None,
@@ -416,12 +419,23 @@ impl Workspace {
     /// on_hover handler for a row keyed `key`.
     pub fn hover_listener(&self, key: String, cx: &mut Context<Self>) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
         cx.listener(move |this, hovered: &bool, _, cx| {
+            // "hover:<key>" is fresh while the row's actions slide in or out (not while its open menu keeps them)
+            let note = |ws: &Self, key: &str| {
+                if ws.menu_open.as_deref() != Some(key) {
+                    crate::ui::note_toggle(&format!("hover:{key}"));
+                }
+            };
             if *hovered {
                 if this.hovered.as_deref() != Some(key.as_str()) {
+                    if let Some(old) = this.hovered.clone() {
+                        note(this, &old);
+                    }
+                    note(this, &key);
                     this.hovered = Some(key.clone());
                     cx.notify();
                 }
             } else if this.hovered.as_deref() == Some(key.as_str()) {
+                note(this, &key);
                 this.hovered = None;
                 cx.notify();
             }
@@ -743,6 +757,8 @@ impl Render for Workspace {
                     this.close_person_editor(window, cx);
                 } else if this.person_edit.is_some() && k.key == "enter" {
                     this.save_person(window, cx);
+                } else if k.key == "escape" && this.subtask_edit.is_some() {
+                    this.cancel_subtask_edit(window, cx);
                 } else if this.palette.is_some() && k.key == "escape" {
                     this.close_palette(window, cx);
                 } else if this.palette.is_some() && (k.key == "down" || k.key == "up") {

@@ -861,7 +861,12 @@ impl Workspace {
         let hover_key = format!("entry:{}", e.id);
         let hovered = self.is_hovered(&hover_key);
         let busy = self.hints.busy.get(&e.id).copied();
+        let toggle_key = hover_key.clone();
+        // a text being folded stays whole until its box is small (fold.rs)
+        let whole = expanded || crate::fold::moving(&toggle_key);
         let mut actions = hover_slot().h_5();
+        // the buttons in it: the title keeps their room free, so nothing wraps anew when they appear
+        let mut count = 1.;
         if let Some(job) = busy {
             actions = actions.child(
                 div()
@@ -877,10 +882,12 @@ impl Workspace {
         }
         // narrow rows keep only "Mehr"
         if md && is_task && !e.done && e.assignee.is_none() {
+            count += 1.;
             actions = actions.child(act(format!("assign-{}", e.id), "user-round-plus", cx).tip("Bearbeiter zuweisen"));
         }
         if md && is_task && !e.done {
             let eid = e.id.clone();
+            count += 1.;
             actions = actions.child(act(format!("addsub-{}", e.id), "corner-down-right", cx).tip("Unteraufgabe").on_click(cx.listener(move |ws, _, w, cx| {
                 cx.stop_propagation();
                 ws.open_palette(crate::palette::Palette::AddSubtask(eid.clone()), w, cx);
@@ -888,6 +895,7 @@ impl Workspace {
         }
         if md && !is_task {
             let (id, pinned) = (e.id.clone(), e.pinned);
+            count += 1.;
             actions = actions.child(
                 act(format!("pin-{}", e.id), "pin", cx)
                     .tip(if e.pinned { "Loslösen" } else { "Anheften" })
@@ -897,12 +905,17 @@ impl Workspace {
         }
         if md {
             let eid = e.id.clone();
+            count += 1.;
             actions = actions.child(act(format!("edit-{}", e.id), "pencil", cx).tip("Bearbeiten").on_click(cx.listener(move |ws, _, w, cx| {
                 cx.stop_propagation();
                 ws.start_edit(&eid, w, cx);
             })));
         }
         actions = actions.child(self.entry_menu(e, act(format!("more-{}", e.id), "ellipsis", cx), cx));
+        // IconXs buttons with gap_0p5, plus the gap to the marks beside them
+        let room = r(count * 1.5 + (count - 1.) * 0.125 + 0.375);
+        let in_out = format!("hover:{toggle_key}");
+        let in_out = just_toggled(&in_out).then(|| SharedString::from(format!("{in_out}-{hovered}")));
         div()
             .id(SharedString::from(format!("entry-{}", e.id)))
             .on_hover(self.hover_listener(hover_key, cx))
@@ -943,6 +956,7 @@ impl Workspace {
                     .flex_1()
                     .child(
                         div()
+                            .relative()
                             .flex()
                             .min_w_0()
                             .items_start()
@@ -966,11 +980,19 @@ impl Workspace {
                                     .id(SharedString::from(format!("title-{}", e.id)))
                                     .min_w_0()
                                     .flex_1()
+                                    .when(busy.is_none(), |d| d.pr(room))
                                     .cursor_pointer()
                                     .t_sm()
                                     .line_height(rems(1.25))
                                     .map(|d| if e.done { d.line_through().text_color(t.muted_foreground) } else { d.medium().text_color(t.foreground) })
-                                    .child(if e.title.is_empty() { "Ohne Titel".to_string() } else { e.title.clone() })
+                                    // folded, a long title ends after two lines
+                                    .child(crate::fold::fold(
+                                        "fold-title",
+                                        &toggle_key,
+                                        expanded,
+                                        2.,
+                                        div().when(!whole, |d| d.line_clamp(2).text_ellipsis()).child(if e.title.is_empty() { "Ohne Titel".to_string() } else { e.title.clone() }),
+                                    ))
                                     .on_click(cx.listener(move |this, ev: &ClickEvent, w, cx| {
                                         if !this.expanded.remove(&id) {
                                             this.expanded.insert(id.clone());
@@ -1017,7 +1039,7 @@ impl Workspace {
                                                 .child(div().truncate().cap_lift().child(p)),
                                         )
                                     })
-                                    .when(!e.subtasks.is_empty(), |d| d.child(div().id(SharedString::from(format!("meter-{}", e.id))).tip(format!("{sub_done} von {} Unteraufgaben erledigt{}", e.subtasks.len(), if expanded { "" } else { " – anzeigen" })).flex().h_5().items_center().px_1().rounded_sm().child(progress_count(format!("subtasks-{}", e.id), sub_done, e.subtasks.len(), if lg { rems(3.) } else { rems(1.75) }, &t))))
+                                    .when(!e.subtasks.is_empty(), |d| d.child(div().id(SharedString::from(format!("meter-{}", e.id))).tip(format!("{sub_done} von {} Unteraufgaben erledigt", e.subtasks.len())).flex().h_5().items_center().px_1().rounded_sm().child(progress_count(format!("subtasks-{}", e.id), sub_done, e.subtasks.len(), if lg { rems(3.) } else { rems(1.75) }, &t))))
                                     .children(self.reminder_marks(e, cx))
                                     .when_some(e.due.clone().filter(|_| !e.done), |d, due| {
                                         d.child(
@@ -1029,63 +1051,58 @@ impl Workspace {
                                                 .child(time::format_due(&due)),
                                         )
                                     })
-                                    .when_some(e.assignee.clone().filter(|_| is_task), |d, code| d.child(self.assignee_tag(&e.id, &code, cx))),
-                            ),
+                                    .when_some(e.assignee.clone().filter(|_| is_task), |d, code| d.child(self.assignee_tag(&e.id, &code, cx)))
+                                    // the marks move aside for the actions, into the room the title left
+                                    .relative()
+                                    .map(|d| match in_out.clone().filter(|_| busy.is_none()) {
+                                        Some(id) => d
+                                            .with_animation(id, Animation::new(anim_ms(180)).with_easing(ease_out_quint()), move |d, k| d.left(-room * if hovered { k } else { 1. - k }))
+                                            .into_any_element(),
+                                        None => d.when(hovered && busy.is_none(), |d| d.left(-room)).into_any_element(),
+                                    }),
+                            )
+                            .map(|d| match in_out {
+                                _ if busy.is_some() => d.child(actions),
+                                Some(id) => d.child(
+                                    actions.absolute().top_0().right_0().with_animation(SharedString::from(format!("acts-{id}")), Animation::new(anim_ms(180)).with_easing(ease_out_quint()), move |d, k| {
+                                        d.opacity(((if hovered { k } else { 1. - k }) * 2. - 1.).max(0.)) // only once the marks are out of the way
+                                    }),
+                                ),
+                                None => d.when(hovered, |d| d.child(actions.absolute().top_0().right_0())),
+                            }),
                     )
-                    .when(!expanded && (!e.body.is_empty() || !e.bullets.is_empty()), |d| {
-                        let text = if e.body.is_empty() { e.bullets[0].clone() } else { e.body.clone() };
-                        d.child(
+                    .when(!e.body.is_empty() || !e.bullets.is_empty(), |d| {
+                        // the whole text starts where the folded line was, so opening only adds to it
+                        let inner = if whole {
                             div()
-                                .mt_1()
+                                .when(!e.body.is_empty(), |d| d.child(div().child(e.body.clone())))
+                                .when(!e.bullets.is_empty(), |d| {
+                                    d.child(div().when(!e.body.is_empty(), |d| d.mt_1()).flex().flex_col().gap_0p5().children(e.bullets.iter().map(|b| bullet(b, &t))))
+                                })
+                        } else {
+                            // one line, also when the text has paragraphs
+                            let text = if e.body.is_empty() { &e.bullets[0] } else { &e.body }.split_whitespace().collect::<Vec<_>>().join(" ");
+                            div()
                                 .flex()
                                 .w_full()
                                 .min_w_0()
                                 .items_center()
                                 .gap_2()
-                                .t_px(13., 13. * 1.625)
-                                .text_color(t.muted_foreground)
                                 .child(div().truncate().child(text))
-                                .when(!e.bullets.is_empty(), |d| d.child(div().flex_shrink_0().mono().t_px(11.5, 15.).text_color(t.faint).child(format!("{} Punkte ▸", e.bullets.len())))),
-                        )
-                    })
-                    .when(expanded && (!e.body.is_empty() || !e.bullets.is_empty()), |d| {
-                        // the body text stays where the preview line was (no fade, no jump); only the bullets below are new
+                                .when(!e.bullets.is_empty(), |d| d.child(div().flex_shrink_0().mono().t_px(11.5, 15.).text_color(t.faint).child(format!("{} Punkte ▸", e.bullets.len()))))
+                        };
                         d.child(
                             div()
                                 .mt_1()
                                 .t_px(13., 13. * 1.625)
-                                .text_color(a(t.foreground, 0.8))
-                                .when(!e.body.is_empty(), |d| d.child(div().child(e.body.clone())))
-                                .when(!e.bullets.is_empty(), |d| {
-                                    d.child(reveal_part(div().mt_1().flex().flex_col().gap_0p5().children(e.bullets.iter().map(|b| bullet(b, &t))), &format!("entry:{}", e.id), "bullets"))
-                                }),
+                                .text_color(if expanded { a(t.foreground, 0.8) } else { t.muted_foreground })
+                                .child(crate::fold::fold(SharedString::from(format!("fold-body-{}", e.id)), &toggle_key, expanded, 1., inner)),
                         )
                     })
                     .when_some(self.link_row(e, !matches!(self.selection, Selection::Archive(_)), cx), |d, row| d.child(row.mt_1p5()))
-                    .when(expanded && is_task && !e.subtasks.is_empty(), |d| {
-                        d.child(reveal_part(div().mt_2().flex().flex_col().gap_0p5().children(e.subtasks.iter().map(|s| {
-                            let (eid, sid) = (e.id.clone(), s.id.clone());
-                            div()
-                                .id(SharedString::from(format!("sub-{}", s.id)))
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| this.toggle_subtask(&eid, &sid, cx)))
-                                .flex()
-                                .min_h_6()
-                                .items_center()
-                                .gap_2()
-                                .t_px(13., 19.5)
-                                .child(checkbox_anim(s.done, false, 0.875, &format!("sub:{}", s.id), cx))
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .flex_1()
-                                        .map(|d| if s.done { d.line_through().text_color(t.muted_foreground) } else { d.text_color(a(t.foreground, 0.85)) })
-                                        .child(s.text.clone()),
-                                )
-                        })), &format!("entry:{}", e.id), "subtasks"))
-                    }),
+                    // always there, whether the text above is folded or not
+                    .when(is_task && !e.subtasks.is_empty(), |d| d.child(self.subtask_list(e, crate::dnd::SubtaskPlace::List, cx).mt_1p5())),
             )
-            .when(hovered || busy.is_some(), |d| d.child(slide_in(actions, SharedString::from(format!("acts-{}", e.id)), r(if busy.is_some() { 14. } else { 8. }))))
     }
 
     fn done_section(&self, done: &[&Entry], group_topic: Option<&str>, cx: &mut Context<Self>) -> Option<AnyElement> {

@@ -180,7 +180,9 @@ impl Workspace {
             })
             || self.edit.as_ref().is_some_and(|e| {
                 e.title.read(cx).focus_handle(cx).is_focused(window) || e.body.read(cx).focus_handle(cx).is_focused(window) || e.bullets.read(cx).focus_handle(cx).is_focused(window)
+                    || e.subtasks.iter().any(|s| s.input.read(cx).focus_handle(cx).is_focused(window))
             })
+            || self.subtask_edit.as_ref().is_some_and(|e| e.input.read(cx).focus_handle(cx).is_focused(window))
     }
 
     /// The toast in the bottom-right corner (App.tsx Toast).

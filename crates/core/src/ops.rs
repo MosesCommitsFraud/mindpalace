@@ -307,15 +307,55 @@ pub fn add_subtask(d: &mut MindpalaceData, id: &str, text: &str) {
 }
 
 pub fn update_subtask(d: &mut MindpalaceData, id: &str, sub: &str, text: &str) {
-    if let Some(s) = d.entries.iter_mut().find(|e| e.id == id).and_then(|e| e.subtasks.iter_mut().find(|s| s.id == sub)) {
+    if let Some(e) = d.entries.iter_mut().find(|e| e.id == id)
+        && let Some(s) = e.subtasks.iter_mut().find(|s| s.id == sub)
+    {
         s.text = text.trim().to_string();
+        e.updated_at = now_ms();
     }
 }
 
 pub fn delete_subtask(d: &mut MindpalaceData, id: &str, sub: &str) {
     if let Some(e) = d.entries.iter_mut().find(|e| e.id == id) {
         e.subtasks.retain(|s| s.id != sub);
+        e.updated_at = now_ms();
     }
+}
+
+pub fn toggle_subtask(d: &mut MindpalaceData, id: &str, sub: &str) {
+    if let Some(e) = d.entries.iter_mut().find(|e| e.id == id)
+        && let Some(s) = e.subtasks.iter_mut().find(|s| s.id == sub)
+    {
+        s.done = !s.done;
+        e.updated_at = now_ms();
+    }
+}
+
+/// Moves the item `is` right before / after the item `anchor`; nothing happens when either is missing or both are
+/// the same one.
+pub fn place_by<T>(list: &mut Vec<T>, is: impl Fn(&T) -> bool, anchor: impl Fn(&T) -> bool, before: bool) {
+    let (Some(from), Some(to)) = (list.iter().position(is), list.iter().position(anchor)) else { return };
+    if from == to {
+        return;
+    }
+    let item = list.remove(from);
+    let to = if from < to { to - 1 } else { to };
+    list.insert(if before { to } else { to + 1 }, item);
+}
+
+/// Puts the subtask `sub` right before / after `anchor` (drag & drop).
+pub fn place_subtask(d: &mut MindpalaceData, id: &str, sub: &str, anchor: &str, before: bool) {
+    if let Some(e) = d.entries.iter_mut().find(|e| e.id == id) {
+        place_by(&mut e.subtasks, |s| s.id == sub, |s| s.id == anchor, before);
+        e.updated_at = now_ms();
+    }
+}
+
+/// The editor's subtasks replace those it started with (`known`); ones added meanwhile (AI suggestions) stay at the
+/// end. Lines without text are dropped.
+pub fn set_subtasks(e: &mut crate::model::Entry, edited: Vec<crate::model::Subtask>, known: &[String]) {
+    let added = std::mem::take(&mut e.subtasks).into_iter().filter(|s| !known.contains(&s.id));
+    e.subtasks = edited.into_iter().filter(|s| !s.text.trim().is_empty()).chain(added).collect();
 }
 
 #[cfg(test)]
@@ -369,6 +409,24 @@ mod tests {
         // from Unsortiert into A, between x and y
         place_entry(&mut d, "w", Some(&a), "x", false);
         assert_eq!(seq(&d), "xwyz");
+    }
+
+    #[test]
+    fn subtasks_reorder_and_keep_late_additions() {
+        use crate::model::Subtask;
+        let sub = |id: &str| Subtask { id: id.into(), text: id.into(), done: false };
+        let mut d = MindpalaceData::default();
+        d.entries.push(Entry { id: "e".into(), subtasks: vec![sub("a"), sub("b"), sub("c")], ..Default::default() });
+        let seq = |d: &MindpalaceData| d.entries[0].subtasks.iter().map(|s| s.id.clone()).collect::<String>();
+        for (id, anchor, before, want) in [("a", "c", false, "bca"), ("a", "b", true, "abc"), ("a", "c", true, "bac"), ("c", "b", false, "bca"), ("a", "a", true, "bca"), ("a", "x", true, "bca")] {
+            place_subtask(&mut d, "e", id, anchor, before);
+            assert_eq!(seq(&d), want);
+        }
+        // "n" came in while the editor was open with a, b, c; the editor deleted b and left an empty line
+        add_subtask(&mut d, "e", "n");
+        let known = ["a", "b", "c"].map(String::from);
+        set_subtasks(&mut d.entries[0], vec![sub("c"), Subtask { id: "leer".into(), ..Default::default() }, sub("a")], &known);
+        assert_eq!(d.entries[0].subtasks.iter().map(|s| s.text.as_str()).collect::<String>(), "can");
     }
 
     #[test]

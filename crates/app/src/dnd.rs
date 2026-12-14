@@ -20,6 +20,23 @@ pub struct DraggedTopic {
     pub name: String,
 }
 
+/// Where a subtask row is shown. The same subtask can be in the list and in the palette over it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SubtaskPlace {
+    List,
+    Editor,
+    Palette,
+}
+
+/// A subtask, dragged within its task.
+#[derive(Clone)]
+pub struct DraggedSubtask {
+    pub entry: String,
+    pub id: String,
+    pub text: String,
+    pub place: SubtaskPlace,
+}
+
 pub struct Ghost {
     icon: &'static str,
     label: String,
@@ -68,6 +85,9 @@ struct DragState {
     area_dest: Option<(String, Option<String>, String)>,
     /// topic drags in the sidebar: the topic row under the pointer and where the dragged topic would go
     topic: Option<(String, TopicZone)>,
+    /// subtask drags: the dragged subtask, and the row under the pointer with whether it goes before it
+    sub: Option<(SubtaskPlace, String)>,
+    sub_row: Option<(SubtaskPlace, String, bool)>,
 }
 
 /// Where a dragged topic lands relative to the topic row under the pointer.
@@ -131,6 +151,8 @@ pub fn reset_hints() {
         s.row_dest = None;
         s.area_dest = None;
         s.topic = None;
+        s.sub = None;
+        s.sub_row = None;
     });
 }
 
@@ -227,7 +249,54 @@ pub fn drag_topic(el: Stateful<Div>, id: &str, name: &str) -> Stateful<Div> {
     })
 }
 
+/// Makes `el` (a subtask row, or its grip in the editor) draggable.
+pub fn drag_subtask(el: Stateful<Div>, sub: DraggedSubtask) -> Stateful<Div> {
+    el.on_drag(sub, |d, _, _, cx| {
+        ENTRY_DRAG.store(false, std::sync::atomic::Ordering::Relaxed);
+        with_state(|s| *s = DragState { sub: Some((d.place, d.id.clone())), ..Default::default() });
+        cx.new(|_| Ghost { icon: "corner-down-right", label: d.text.clone() })
+    })
+}
+
 impl Workspace {
+    /// A subtask row as a drop target for the other subtasks of the same task: a line shows where the dragged one
+    /// goes (upper half: before, lower half: after), the dragged one is dimmed. `inset` is the width of
+    /// the row's grip, left of the line.
+    pub fn subtask_target(&self, el: Stateful<Div>, entry: &str, sub: &str, place: SubtaskPlace, inset: Pixels, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (dragged, line) = if cx.has_active_drag() {
+            with_state(|s| (s.sub.as_ref().is_some_and(|d| d.0 == place && d.1 == sub), s.sub_row.as_ref().filter(|r| r.0 == place && r.1 == sub).map(|r| r.2)))
+        } else {
+            (false, None)
+        };
+        let t = cx.tokens().clone();
+        let (entry, sid, anchor) = (entry.to_string(), sub.to_string(), sub.to_string());
+        el.relative()
+            .when(dragged, |d| d.opacity(0.4))
+            .when_some(line, |d, before| d.child(insert_line(before, inset, &t)))
+            .on_drag_move::<DraggedSubtask>(cx.listener(move |_, ev: &DragMoveEvent<DraggedSubtask>, _, cx| {
+                let pos = ev.event.position;
+                let d = ev.drag(cx);
+                let over = ev.bounds.contains(&pos) && d.entry == entry && d.place == place && d.id != sid;
+                let before = pos.y < ev.bounds.center().y;
+                let changed = with_state(|s| {
+                    let mine = s.sub_row.as_ref().is_some_and(|r| r.0 == place && r.1 == sid);
+                    let next = if over { Some((place, sid.clone(), before)) } else if mine { None } else { s.sub_row.clone() };
+                    std::mem::replace(&mut s.sub_row, next.clone()) != next
+                });
+                if changed {
+                    cx.notify();
+                }
+            }))
+            .on_drop(cx.listener(move |ws, d: &DraggedSubtask, window, cx| {
+                let line = with_state(|s| s.sub_row.clone().filter(|r| r.0 == place && r.1 == anchor));
+                reset_hints();
+                if let Some((_, _, before)) = line {
+                    ws.drop_subtask(d, &anchor, before, window, cx);
+                }
+                cx.notify();
+            }))
+    }
+
     fn topic_label(&self, topic: Option<&str>) -> String {
         topic.and_then(|t| self.data.topic(t)).map(|x| x.name.clone()).unwrap_or_else(|| "Unsortiert".into())
     }

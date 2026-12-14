@@ -99,23 +99,6 @@ impl Workspace {
             cx,
         );
     }
-
-    pub fn toggle_subtask(&mut self, entry_id: &str, sub_id: &str, cx: &mut Context<Self>) {
-        crate::ui::note_toggle(&format!("sub:{sub_id}"));
-        let (entry_id, sub_id) = (entry_id.to_string(), sub_id.to_string());
-        self.commit(
-            "Unteraufgabe abgehakt",
-            move |d| {
-                if let Some(e) = d.entries.iter_mut().find(|e| e.id == entry_id)
-                    && let Some(s) = e.subtasks.iter_mut().find(|s| s.id == sub_id)
-                {
-                    s.done = !s.done;
-                    e.updated_at = time::now_ms();
-                }
-            },
-            cx,
-        );
-    }
 }
 
 impl Workspace {

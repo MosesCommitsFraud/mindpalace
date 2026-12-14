@@ -1,5 +1,5 @@
-//! EntryRow.tsx EntryEditor: the row turns into a form (kind, folder, title, body / bullets, due, priority,
-//! assignee, reminder, recurrence). Ctrl+Enter saves, Escape cancels.
+//! EntryRow.tsx EntryEditor: the row turns into a form (kind, folder, title, body / bullets, subtasks, due,
+//! priority, assignee, reminder, recurrence). Ctrl+Enter saves, Escape cancels.
 
 use crate::datepicker::date_picker;
 use crate::select::{SelectOption, select};
@@ -10,7 +10,7 @@ use crate::workspace::Workspace;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use mindpalace_core::model::EntryKind;
+use mindpalace_core::model::{EntryKind, Subtask};
 use mindpalace_core::{capture, reminders, time};
 
 pub struct EditDraft {
@@ -25,6 +25,9 @@ pub struct EditDraft {
     pub title: Entity<InputState>,
     pub body: Entity<TextareaState>,
     pub bullets: Entity<TextareaState>,
+    pub subtasks: Vec<crate::subtasks::SubtaskDraft>,
+    /// The subtasks the entry had when the editor opened.
+    pub known_subtasks: Vec<String>,
 }
 
 const PRIORITY: [&str; 5] = ["Keine Priorität", "Niedrig", "Mittel", "Hoch", "Dringend"];
@@ -98,6 +101,7 @@ impl Workspace {
     }
 
     pub fn start_edit(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.save_subtask_edit(cx);
         let Some(e) = self.data.entries.iter().find(|e| e.id == id).cloned() else { return };
         let title = cx.new(|cx| InputState::new(window, cx).placeholder("Titel (Pflicht)"));
         let body = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 10).placeholder(if e.is_task() { "Beschreibung" } else { "Kernsatz" }));
@@ -108,6 +112,8 @@ impl Workspace {
         });
         body.update(cx, |s, cx| s.set_value(e.body.clone(), window, cx));
         bullets.update(cx, |s, cx| s.set_value(e.bullets.join("\n"), window, cx));
+        let known_subtasks = e.subtasks.iter().map(|s| s.id.clone()).collect();
+        let subtasks = e.subtasks.iter().map(|s| self.subtask_draft(s.clone(), window, cx)).collect();
         self.edit = Some(EditDraft {
             id: e.id.clone(),
             kind: e.kind,
@@ -120,6 +126,8 @@ impl Workspace {
             title,
             body,
             bullets,
+            subtasks,
+            known_subtasks,
         });
         cx.notify();
     }
@@ -148,6 +156,8 @@ impl Workspace {
             .collect();
         let (id, kind, topic, due, priority, assignee, remind, recurrence) =
             (ed.id.clone(), ed.kind, ed.topic.clone(), ed.due.clone(), ed.priority, ed.assignee.clone(), ed.remind.clone(), ed.recurrence.clone());
+        let subtasks: Vec<Subtask> = ed.subtasks.iter().map(|s| Subtask { id: s.id.clone(), text: s.input.read(cx).value().trim().to_string(), done: s.done }).collect();
+        let known = ed.known_subtasks.clone();
         let task = kind == EntryKind::Aufgabe;
         let title = title.trim().to_string();
         self.commit(
@@ -164,6 +174,7 @@ impl Workspace {
                 e.title = title;
                 e.body = body;
                 e.bullets = if task { vec![] } else { bullets };
+                mindpalace_core::ops::set_subtasks(e, subtasks, &known);
                 e.due = (task && !due.is_empty()).then_some(due);
                 let p = if task { priority } else { 0 };
                 e.priority = p;
@@ -299,6 +310,7 @@ impl Workspace {
                 None => div().flex().items_center().child(add),
             }
         });
+        let subtasks = if task { self.subtask_fields(cx) } else { None };
         let field = |el: AnyElement| div().rounded_control().border_1().border_color(t.border).bg(if t.dark { a(t.foreground, 0.035) } else { t.card }).px_3().py_1p5().child(el);
         // the kit's textarea brings its own inset: keep its text on the title's edge
         let area = |el: AnyElement| div().rounded_control().border_1().border_color(t.border).bg(if t.dark { a(t.foreground, 0.035) } else { t.card }).pl(px(4.)).pr_1().py_0p5().child(el);
@@ -314,6 +326,7 @@ impl Workspace {
             .child(field(Input::new(&ed.title).appearance(false).px_0().t_base().medium().into_any_element()))
             .child(area(Textarea::new(&ed.body).appearance(false).into_any_element()))
             .when(!task, |d| d.child(area(Textarea::new(&ed.bullets).appearance(false).into_any_element())))
+            .when_some(subtasks, |d, s| d.child(s))
             .when(task, |d| d.child(div().flex().flex_wrap().items_center().gap_2().child(due_picker).child(prio_sel)))
             .when(task, |d| d.child(div().flex().min_w_0().items_center().gap_2().child(div().flex_shrink_0().child(caps("Bearbeiter", &t))).child(chips)))
             .child(

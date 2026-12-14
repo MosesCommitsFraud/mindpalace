@@ -145,14 +145,8 @@ impl Workspace {
                 }
             }
             Palette::IconPick(_) => {}
-            Palette::AddSubtask(eid) => {
-                if let Some(e) = self.data.entries.iter().find(|e| &e.id == eid) {
-                    for s in &e.subtasks {
-                        let (eid, sid) = (eid.clone(), s.id.clone());
-                        out.push(item(if s.done { "circle-check" } else { "circle" }, s.text.clone(), move |ws, _, cx| ws.toggle_subtask(&eid, &sid, cx)));
-                    }
-                }
-            }
+            // shows the task's subtasks themselves (subtasks.rs subtask_list)
+            Palette::AddSubtask(_) => {}
         }
         out
     }
@@ -171,7 +165,6 @@ impl Workspace {
             let text = q.trim().to_string();
             if !text.is_empty() {
                 self.commit(format!("Unteraufgabe „{text}“"), |d| ops::add_subtask(d, &eid, &text), cx);
-                self.expanded.insert(eid);
                 self.palette_input.update(cx, |s, cx| s.set_value("", window, cx));
             }
             return;
@@ -262,6 +255,12 @@ impl Workspace {
             )
             .map(|d| match p {
                 Palette::IconPick(tid) => d.child(self.icon_grid(tid, &q, cx)),
+                Palette::AddSubtask(eid) => match self.data.entries.iter().find(|e| &e.id == eid && !e.subtasks.is_empty()) {
+                    Some(e) => d.child(
+                        div().id("palette-subtasks").max_h(rems(24.)).overflow_y_scroll().child(div().pl(px(20.)).pr_3().py_2().child(self.subtask_list(e, crate::dnd::SubtaskPlace::Palette, cx))),
+                    ),
+                    None => d,
+                },
                 _ => d.child(list),
             })
             .child(
@@ -275,7 +274,10 @@ impl Workspace {
                     .border_color(t.border)
                     .t_xs()
                     .text_color(t.muted_foreground)
-                    .child(div().flex().items_center().gap_1().child(kbd("↑", &t)).child(kbd("↓", &t)).child("auswählen"))
+                    .map(|d| match p {
+                        Palette::AddSubtask(_) => d.child(div().flex().items_center().gap_1().child(kbd("Ziehen", &t)).child("verschieben")),
+                        _ => d.child(div().flex().items_center().gap_1().child(kbd("↑", &t)).child(kbd("↓", &t)).child("auswählen")),
+                    })
                     .child(div().flex().items_center().gap_1().child(kbd("Enter", &t)).child(if matches!(p, Palette::AddSubtask(_)) { "hinzufügen" } else { "öffnen" }))
                     .child(div().ml_auto().flex().items_center().gap_1().child(kbd("Esc", &t)).child("schließen")),
             );
