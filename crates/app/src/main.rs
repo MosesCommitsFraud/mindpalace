@@ -16,6 +16,7 @@ mod draft_form;
 mod editor;
 mod entries;
 mod fold;
+mod folder_row;
 mod hints_ui;
 mod history;
 mod hotkey;

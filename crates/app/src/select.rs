@@ -290,24 +290,24 @@ pub fn select(
 
 /// One row of a DevBench menu (db/menu.tsx MenuItem / MenuSeparator).
 pub enum MenuEntry {
-    Item { icon: Option<&'static str>, label: String, detail: Option<String>, destructive: bool, checked: bool, action: Option<Rc<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>> },
+    Item { icon: Option<SharedString>, label: String, detail: Option<String>, destructive: bool, checked: bool, action: Option<Rc<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>> },
     Separator,
     Label(String),
     /// A row that opens its own list in place of the menu (Electron's submenus; keeps long menus short).
-    Sub { icon: Option<&'static str>, label: String, detail: Option<String>, entries: Rc<Vec<MenuEntry>> },
+    Sub { icon: Option<SharedString>, label: String, detail: Option<String>, entries: Rc<Vec<MenuEntry>> },
 }
 
 impl MenuEntry {
-    pub fn item(icon: &'static str, label: impl Into<String>, action: impl Fn(&mut Workspace, &mut Context<Workspace>) + 'static) -> Self {
-        MenuEntry::Item { icon: Some(icon), label: label.into(), detail: None, destructive: false, checked: false, action: Some(Rc::new(move |ws, _, cx| action(ws, cx))) }
+    pub fn item(icon: impl Into<SharedString>, label: impl Into<String>, action: impl Fn(&mut Workspace, &mut Context<Workspace>) + 'static) -> Self {
+        MenuEntry::Item { icon: Some(icon.into()), label: label.into(), detail: None, destructive: false, checked: false, action: Some(Rc::new(move |ws, _, cx| action(ws, cx))) }
     }
     /// An item whose action needs the window (focusing a field).
-    pub fn item_win(icon: &'static str, label: impl Into<String>, action: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static) -> Self {
-        MenuEntry::Item { icon: Some(icon), label: label.into(), detail: None, destructive: false, checked: false, action: Some(Rc::new(action)) }
+    pub fn item_win(icon: impl Into<SharedString>, label: impl Into<String>, action: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static) -> Self {
+        MenuEntry::Item { icon: Some(icon.into()), label: label.into(), detail: None, destructive: false, checked: false, action: Some(Rc::new(action)) }
     }
     /// A submenu row: picking it shows `entries`, with a row back to the menu.
-    pub fn sub(icon: &'static str, label: impl Into<String>, entries: Vec<MenuEntry>) -> Self {
-        MenuEntry::Sub { icon: Some(icon), label: label.into(), detail: None, entries: Rc::new(entries) }
+    pub fn sub(icon: impl Into<SharedString>, label: impl Into<String>, entries: Vec<MenuEntry>) -> Self {
+        MenuEntry::Sub { icon: Some(icon.into()), label: label.into(), detail: None, entries: Rc::new(entries) }
     }
     /// A text-only row.
     pub fn no_icon(mut self) -> Self {
@@ -337,8 +337,11 @@ impl MenuEntry {
     }
 }
 
-/// A menu row's icon: a Lucide name, or "prio:N" for the priority dot meter.
+/// A menu row's icon: a Lucide name, "prio:N" for the priority dot meter, or "person:AB" for a person's tag.
 fn menu_icon(name: &str, t: &crate::theme::Tokens) -> AnyElement {
+    if let Some(code) = name.strip_prefix("person:") {
+        return div().flex().min_w(rems(2.)).flex_shrink_0().child(crate::entries::assignee_pill(code, &Default::default(), t)).into_any_element();
+    }
     match name.strip_prefix("prio:").and_then(|n| n.parse::<usize>().ok()) {
         Some(p) => div().flex().w_4().flex_shrink_0().justify_center().child(crate::ui::priority_glyph(p as u8, 13., t)).into_any_element(),
         None => lucide(name).size_4().flex_shrink_0().into_any_element(),
@@ -418,7 +421,7 @@ impl Workspace {
                     .px_2()
                     .t_sm()
                     .hover(move |s| s.bg(hover))
-                    .when_some(*icon, |d, ic| d.child(menu_icon(ic, &t)))
+                    .when_some(icon.as_ref(), |d, ic| d.child(menu_icon(ic, &t)))
                     .child(div().min_w_0().flex_1().child(label.clone()))
                     .when_some(detail.clone(), |d, x| d.child(div().pl_3().mono().t_px(12., 16.).text_color(t.faint).child(x)))
                     .child(lucide("chevron-right").size_3p5().flex_shrink_0().text_color(t.muted_foreground))
@@ -445,7 +448,7 @@ impl Workspace {
                         .t_sm()
                         .text_color(fg)
                         .hover(move |s| s.bg(hover))
-                        .when_some(*icon, |d, ic| d.child(menu_icon(ic, &t)))
+                        .when_some(icon.as_ref(), |d, ic| d.child(menu_icon(ic, &t)))
                         .child(div().min_w_0().flex_1().child(label.clone()))
                         .when_some(detail.clone(), |d, x| d.child(div().pl_3().mono().t_px(12., 16.).text_color(t.faint).child(x)))
                         .when(*checked, |d| d.child(lucide("check").size_3p5().flex_shrink_0()))
@@ -587,7 +590,7 @@ fn menu_rows(entries: &[MenuEntry], id: &'static str, ws: &WeakEntity<Workspace>
                     .t_sm()
                     .text_color(t.foreground)
                     .hover(move |s| s.bg(hover))
-                    .when_some(*icon, |d, i| d.child(menu_icon(i, t)))
+                    .when_some(icon.as_ref(), |d, i| d.child(menu_icon(i, t)))
                     .child(div().min_w_0().flex_1().child(label.clone()))
                     .when_some(detail.clone(), |d, x| d.child(div().ml_auto().pl_3().mono().t_px(12., 16.).text_color(t.faint).child(x)))
                     .child(lucide("chevron-right").size_3p5().flex_shrink_0().text_color(t.muted_foreground))
@@ -620,7 +623,7 @@ fn menu_rows(entries: &[MenuEntry], id: &'static str, ws: &WeakEntity<Workspace>
                     .t_sm()
                     .text_color(fg)
                     .hover(move |s| s.bg(hover))
-                    .when_some(*icon, |d, i| d.child(div().flex().text_color(icon_fg).child(menu_icon(i, t))))
+                    .when_some(icon.as_ref(), |d, i| d.child(div().flex().text_color(icon_fg).child(menu_icon(i, t))))
                     .child(div().min_w_0().flex_1().child(label.clone()))
                     .when_some(detail.clone(), |d, x| d.child(div().ml_auto().pl_3().mono().t_px(12., 16.).text_color(t.faint).child(x)))
                     .when(*checked, |d| d.child(lucide("check").size_3p5().ml_auto().flex_shrink_0()))

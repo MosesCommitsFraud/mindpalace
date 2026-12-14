@@ -92,15 +92,15 @@ fn sort_thoughts<'a>(mut v: Vec<&'a Entry>, sort: &str) -> Vec<&'a Entry> {
 }
 
 /// What a folder holds, for its heading.
-struct FolderInfo<'a> {
-    topic: &'a Topic,
-    sub: Vec<&'a Entry>,
-    children: Vec<&'a Topic>,
-    open: bool,
-    thoughts: usize,
-    urgent: bool,
-    done_count: usize,
-    task_count: usize,
+pub(crate) struct FolderInfo<'a> {
+    pub(crate) topic: &'a Topic,
+    pub(crate) sub: Vec<&'a Entry>,
+    pub(crate) children: Vec<&'a Topic>,
+    pub(crate) open: bool,
+    pub(crate) thoughts: usize,
+    pub(crate) urgent: bool,
+    pub(crate) done_count: usize,
+    pub(crate) task_count: usize,
 }
 
 impl Workspace {
@@ -145,20 +145,10 @@ impl Workspace {
 
     fn toolbar(&self, base: &[&Entry], cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let any_open = !self.ui.group_open.is_empty() || !self.expanded.is_empty();
-        let show_assignees = !self.data.assignees.is_empty() && base.iter().any(|e| e.is_task());
-        let open_count = |code: Option<&str>| {
-            base.iter()
-                .filter(|e| is_open_task(e) && match code {
-                    Some("__none") => e.assignee.is_none(),
-                    Some(c) => e.assignee.as_deref() == Some(c),
-                    None => true,
-                })
-                .count()
-        };
         // @container/toolbar: the bar is the page column plus -mx-1/px-1
         let bar_w = (self.page_width.get() + 8.5) / crate::REM;
         let (seg_labels, toggle_label, sort_label) = (bar_w >= 36., bar_w >= 42., bar_w >= 48.);
-        // the kind filter uses the same chips as the assignee filter below it (user, 2026-12-08)
+        // the kind filter uses the same chips as the subtopic row (user, 2026-12-08)
         let segment = |id: &'static str, label: &'static str, f: Filter, cx: &mut Context<Self>| {
             let tk = cx.tokens().clone();
             let on = self.filter == f;
@@ -182,30 +172,6 @@ impl Workspace {
                     cx.notify();
                 }))
         };
-        let chip = |id: SharedString, code: Option<&str>, label: &str, n: Option<usize>, cx: &mut Context<Self>| {
-            let tk = cx.tokens().clone();
-            let on = self.assignee_filter.as_deref() == code;
-            let code_owned = code.map(str::to_owned);
-            button(id, if on { BtnVariant::Secondary } else { BtnVariant::GhostMuted }, BtnSize::Xs, cx)
-                .when(on, |b| b.border_color(tk.border))
-                .map(|b| match code {
-                    Some(c) if c != "__none" => b.child(assignee_pill(c, &self.data, &tk).ml(px(-4.)).h(rems(1.125)).px_1()),
-                    _ => b.child(label.to_string()),
-                })
-                .when_some(n, |b, n| b.child(div().opacity(0.6).child(n.to_string())))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.assignee_filter = if on && code_owned.is_some() { None } else { code_owned.clone() };
-                    cx.notify();
-                }))
-        };
-        let mut chips: Vec<AnyElement> = vec![chip("af-all".into(), None, "Alle", None, cx).into_any_element()];
-        for code in self.data.assignees.clone() {
-            let n = open_count(Some(&code));
-            chips.push(chip(SharedString::from(format!("af-{code}")), Some(&code), &code, Some(n), cx).into_any_element());
-        }
-        let none_n = open_count(Some("__none"));
-        chips.push(chip("af-none".into(), Some("__none"), "Ohne", Some(none_n), cx).into_any_element());
-
         div()
             .mx(px(-4.25))
             .flex()
@@ -241,6 +207,7 @@ impl Workspace {
                             .min_w_0()
                             .items_center()
                             .gap_1()
+                            .children(self.assignee_menu(base, toggle_label, cx))
                             .child({
                                 let thoughts_only = self.filter == Filter::Thoughts;
                                 let label = crate::state::sort_label(if thoughts_only { &self.ui.thought_sort } else { &self.ui.task_sort });
@@ -282,16 +249,71 @@ impl Workspace {
                             ),
                     ),
             )
-            .when(show_assignees, |el| {
-                el.child(
-                    div()
-                        .flex()
-                        .min_w_0()
-                        .items_center()
-                        .gap_1()
-                        .children(chips),
-                )
-            })
+    }
+
+    /// The person filter: one button in the toolbar with the people who have tasks in this view; while a person is
+    /// picked it shows them, with a button to take the filter off.
+    fn assignee_menu(&self, base: &[&Entry], show_label: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use crate::select::MenuEntry;
+        let t = cx.tokens().clone();
+        let current = self.assignee_filter.clone();
+        // (tasks, open tasks) of a person in this view
+        let count = |code: Option<&str>| {
+            let mut n = (0, 0);
+            for e in base.iter().filter(|e| e.is_task() && e.assignee.as_deref() == code) {
+                n.0 += 1;
+                n.1 += is_open_task(e) as usize;
+            }
+            n
+        };
+        let name = |code: &str| self.data.assignee_info.get(code).map(|i| i.name.clone()).filter(|n| !n.is_empty());
+        let pick = |code: Option<String>| {
+            move |ws: &mut Workspace, cx: &mut Context<Workspace>| {
+                ws.assignee_filter = code.clone();
+                cx.notify();
+            }
+        };
+        let mut items = vec![];
+        for code in &self.data.assignees {
+            let (tasks, open) = count(Some(code));
+            let on = current.as_deref() == Some(code.as_str());
+            if tasks > 0 || on {
+                items.push(MenuEntry::item(format!("person:{code}"), name(code).unwrap_or_default(), pick(Some(code.clone()))).detail(open.to_string()).checked(on));
+            }
+        }
+        let (tasks, open) = count(None);
+        let none_on = current.as_deref() == Some("__none");
+        if !items.is_empty() && (tasks > 0 || none_on) {
+            items.push(MenuEntry::item("user-round-x", "Ohne Bearbeiter", pick(Some("__none".into()))).detail(open.to_string()).checked(none_on));
+        }
+        if items.is_empty() {
+            return None;
+        }
+        items.insert(0, MenuEntry::item("users-round", "Alle Bearbeiter", pick(None)).checked(current.is_none()));
+        items.insert(1, MenuEntry::Separator);
+        let trigger = button("assignee-filter", if current.is_some() { BtnVariant::Secondary } else { BtnVariant::GhostMuted }, BtnSize::Xs, cx).when(!show_label, |b| b.tip("Nach Bearbeiter filtern")).map(|b| match current.as_deref() {
+            None => b.child(lucide("user-round").size_3p5()).when(show_label, |b| b.child("Bearbeiter")),
+            Some("__none") => b.border_color(t.border).child(lucide("user-round-x").size_3p5()).when(show_label, |b| b.child("Ohne")),
+            Some(code) => b
+                .border_color(t.border)
+                .child(assignee_pill(code, &self.data, &t).ml(px(-4.)).h(rems(1.125)).px_1())
+                .when_some(name(code).filter(|_| show_label), |b, n| b.child(div().max_w(rems(8.)).truncate().child(n.split(' ').next().unwrap_or_default().to_string()))),
+        });
+        let filtered = current.is_some();
+        Some(
+            div()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .child(crate::select::menu("assignee-menu", trigger, items, rems(14.), cx))
+                .when(filtered, |d| {
+                    d.child(button("assignee-clear", BtnVariant::GhostMuted, BtnSize::IconXs, cx).tip("Filter aufheben").child(lucide("x").size_3p5()).on_click(cx.listener(|ws, _, _, cx| {
+                        ws.assignee_filter = None;
+                        cx.notify();
+                    })))
+                })
+                .into_any_element(),
+        )
     }
 
     fn entry_list(&self, base: &[&Entry], d: &Derived, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -403,33 +425,28 @@ impl Workspace {
         col.into_any_element()
     }
 
-    fn folder_section(&self, f: &FolderInfo, entries: &[&Entry], all: &[&Entry], d: &Derived, filter_active: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn folder_section<'a>(&'a self, f: &FolderInfo<'a>, entries: &[&'a Entry], all: &[&'a Entry], d: &Derived, filter_active: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
         let topic = f.topic;
         let toggle_id = topic.id.clone();
         let open_topic_id = topic.id.clone();
 
-        // Chip rows down to the picked subfolder.
-        let picked = self.ui.folder_pick.get(&topic.id).cloned();
-        let mut chain: Vec<String> = vec![];
-        if let Some(p) = &picked {
+        // The picked subtopics from below this folder down, as far as they are there to see: an archived one, or one
+        // the list filter leaves empty, ends the path early.
+        let mut chain: Vec<FolderInfo> = vec![];
+        if let Some(p) = self.ui.folder_pick.get(&topic.id) {
             let mut path = vec![];
             let mut cur = self.data.topic(p);
-            while let Some(x) = cur {
-                path.push(x.id.clone());
+            while let Some(x) = cur.filter(|x| x.id != topic.id && path.len() < 64) {
+                path.push(x);
                 cur = x.parent_id.as_deref().and_then(|q| self.data.topic(q));
             }
-            path.reverse();
-            if let Some(at) = path.iter().position(|x| *x == topic.id) {
-                chain = path[at + 1..].to_vec();
+            if cur.is_some_and(|x| x.id == topic.id) {
+                chain = path.into_iter().rev().map_while(|x| (!d.archived_topics.contains(&x.id)).then(|| self.folder_info(x, entries, all, d, filter_active)).flatten()).collect();
             }
         }
-        let focus_id = chain.last().cloned().unwrap_or_else(|| topic.id.clone());
-        let focus_sub: Vec<&Entry> = if focus_id == topic.id {
-            f.sub.clone()
-        } else {
-            self.data.topic(&focus_id).and_then(|c| self.folder_info(c, entries, all, d, filter_active)).map(|x| x.sub).unwrap_or_else(|| f.sub.clone())
-        };
+        let focus = chain.last().unwrap_or(f);
+        let focus_id = focus.topic.id.clone();
 
         let ctx_id = topic.id.clone();
         let heading = div()
@@ -514,64 +531,25 @@ impl Workspace {
         if f.open {
             // the opened body (chip rows and entries) fades in when the folder was just unfolded
             let mut body = div().flex().flex_col().gap_1p5();
-            // one chip row per level
-            for (i, parent) in std::iter::once(topic.id.clone()).chain(chain.iter().cloned()).enumerate() {
-                let Some(pt) = self.data.topic(&parent) else { continue };
-                let mut kids: Vec<&Topic> =
-                    self.data.topics.iter().filter(|x| x.parent_id.as_deref() == Some(pt.id.as_str()) && !d.archived_topics.contains(&x.id)).collect();
+            let kids_of = |f: &FolderInfo<'a>| {
+                let mut kids = f.children.clone();
                 kids.sort_by(|a, b| mindpalace_core::model::topic_cmp(a, b));
-                let items: Vec<FolderInfo> = kids.into_iter().filter_map(|c| self.folder_info(c, entries, all, d, filter_active)).collect();
-                if items.is_empty() {
-                    continue;
-                }
-                let active = chain.get(i).cloned();
-                let section_id = topic.id.clone();
-                let parent_for_all = parent.clone();
-                let mut row = div().mx(px(-4.25)).flex().min_w_0().items_center().gap_1().px_1().py_0p5();
-                row = row.child(self.folder_chip(
-                    SharedString::from(format!("chip-all-{parent}")),
-                    None,
-                    "Alle",
-                    active.is_none(),
-                    cx,
-                    move |this, cx| {
-                        let pick = if parent_for_all == section_id { None } else { Some(parent_for_all.clone()) };
-                        let sid = section_id.clone();
-                        this.update_ui(|u| match pick {
-                            Some(p) => {
-                                u.folder_pick.insert(sid, p);
-                            }
-                            None => {
-                                u.folder_pick.remove(&sid);
-                            }
-                        }, cx);
-                    },
-                ));
-                for c in &items {
-                    let on = active.as_deref() == Some(c.topic.id.as_str());
-                    let sid = topic.id.clone();
-                    let cid = c.topic.id.clone();
-                    let parent_c = parent.clone();
-                    row = row.child(self.folder_chip(SharedString::from(format!("chip-{}", c.topic.id)), Some(c), &c.topic.name, on, cx, move |this, cx| {
-                        let pick = if on { if parent_c == sid { None } else { Some(parent_c.clone()) } } else { Some(cid.clone()) };
-                        let sid = sid.clone();
-                        this.update_ui(|u| match pick {
-                            Some(p) => {
-                                u.folder_pick.insert(sid, p);
-                            }
-                            None => {
-                                u.folder_pick.remove(&sid);
-                            }
-                        }, cx);
-                    }));
-                }
-                body = body.child(row);
+                kids.into_iter().filter_map(|c| self.folder_info(c, entries, all, d, filter_active)).collect::<Vec<_>>()
+            };
+            // one row: the path, then the next level; a picked subtopic without its own stays among its siblings
+            let mut path: Vec<&Topic> = chain.iter().map(|c| c.topic).collect();
+            let mut kids = kids_of(focus);
+            let mut leaf = None;
+            if kids.is_empty() && path.pop().is_some() {
+                kids = kids_of(chain.iter().rev().nth(1).unwrap_or(f));
+                leaf = Some(focus_id.as_str());
             }
+            body = body.children(self.subtopic_row(topic, &path, &kids, leaf, cx));
             // an empty folder shows nothing more: its heading already says "leer"
-            body = if focus_sub.is_empty() {
+            body = if focus.sub.is_empty() {
                 body
             } else {
-                body.child(group(&t).child(self.entry_section(&focus_sub, Some(&focus_id), cx)))
+                body.child(group(&t).child(self.entry_section(&focus.sub, Some(&focus_id), cx)))
             };
             section = section.child(reveal(body, &format!("group:{}", topic.id)));
         } else if !f.sub.is_empty() {
@@ -648,31 +626,6 @@ impl Workspace {
         // padding with a matching negative margin: a big target around heading and card without moving the layout
         let section = section.id(SharedString::from(format!("section-{}", topic.id))).group(drop_group).p(px(5.)).m(px(-5.)).rounded(px(12.));
         self.drop_area(section, Some(drop_into), cx)
-    }
-
-    fn folder_chip(
-        &self,
-        id: SharedString,
-        f: Option<&FolderInfo>,
-        label: &str,
-        active: bool,
-        cx: &mut Context<Self>,
-        on_click: impl Fn(&mut Self, &mut Context<Self>) + 'static,
-    ) -> Stateful<Div> {
-        let t = cx.tokens().clone();
-        button(id, if active { BtnVariant::Secondary } else { BtnVariant::GhostMuted }, BtnSize::Xs, cx)
-            .when(active, |b| b.border_color(t.border))
-            .when_some(f, |b, f| {
-                let hue = topic_hue(Derived::root_of(&self.data, &f.topic.id));
-                b.child(lucide(&topic_icon_name(f.topic.icon.as_deref(), active)).size_3p5().text_color(icon_tint(hue, &t)))
-            })
-            .child(label.to_string())
-            .when_some(f.filter(|f| f.urgent), |b, _| b.child(priority_icon(4, 12.75, cx)))
-            .when_some(f, |b, f| b.child(div().opacity(0.6).child(f.sub.len().to_string())))
-            .when_some(f.filter(|f| !f.children.is_empty()), |b, _| {
-                b.child(lucide("chevron-right").size_3p5().opacity(0.5).when(active, |i| i.rotate(radians(std::f32::consts::FRAC_PI_2))))
-            })
-            .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
     }
 
     /// EntrySection: urgent tasks, other tasks, thoughts, done tasks; rows divided by hairlines.
