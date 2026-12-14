@@ -62,7 +62,7 @@ impl Workspace {
         let Some((label, snapshot)) = self.undo_stack.pop() else { return };
         let current = std::mem::replace(&mut self.data, snapshot);
         self.redo_stack.push((label.clone(), current));
-        self.show_toast(format!("Rückgängig: {label}"), ToastKind::Redo, cx);
+        self.show_toast(trf!("Rückgängig: {label}", "Undone: {label}"), ToastKind::Redo, cx);
         self.schedule_save(cx);
     }
 
@@ -70,7 +70,7 @@ impl Workspace {
         let Some((label, snapshot)) = self.redo_stack.pop() else { return };
         let current = std::mem::replace(&mut self.data, snapshot);
         self.undo_stack.push((label.clone(), current));
-        self.show_toast(format!("Wiederholt: {label}"), ToastKind::Undo, cx);
+        self.show_toast(trf!("Wiederholt: {label}", "Redone: {label}"), ToastKind::Undo, cx);
         self.schedule_save(cx);
     }
 
@@ -236,14 +236,14 @@ impl Workspace {
             ])
             .child(div().min_w_0().flex_1().truncate().t_sm().text_color(ink).child(toast.text.clone()))
             .when(kind == ToastKind::Undo, |d| {
-                d.child(action("toast-undo", "undo-2", "Rückgängig", "Strg Z", cx).on_click(cx.listener(|this, _, _, cx| {
+                d.child(action("toast-undo", "undo-2", tr!("Rückgängig", "Undo"), tr!("Strg Z", "Ctrl Z"), cx).on_click(cx.listener(|this, _, _, cx| {
                     this.toast = None;
                     this.undo(cx);
                     this.toast = None;
                 })))
             })
             .when(kind == ToastKind::Redo, |d| {
-                d.child(action("toast-redo", "redo-2", "Wiederholen", "Strg Y", cx).on_click(cx.listener(|this, _, _, cx| {
+                d.child(action("toast-redo", "redo-2", tr!("Wiederholen", "Redo"), tr!("Strg Y", "Ctrl Y"), cx).on_click(cx.listener(|this, _, _, cx| {
                     this.redo(cx);
                     this.toast = None;
                 })))

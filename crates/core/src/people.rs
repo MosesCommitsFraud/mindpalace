@@ -9,7 +9,7 @@ use serde_json::Value;
 pub fn clean_code(raw: &str) -> Result<String, String> {
     let c = raw.trim().trim_start_matches('@').to_uppercase();
     if c.is_empty() || c.chars().count() > 8 || !c.chars().all(|ch| ch.is_ascii_alphanumeric() || "ÄÖÜ".contains(ch)) {
-        return Err("Ein Kürzel hat 1 bis 8 Buchstaben oder Ziffern.".into());
+        return Err(tr!("Ein Kürzel hat 1 bis 8 Buchstaben oder Ziffern.", "Initials are 1 to 8 letters or digits.").into());
     }
     Ok(c)
 }
@@ -52,7 +52,7 @@ pub fn rename_assignee(d: &mut MindpalaceData, from: &str, to: &str) -> Result<(
         return Ok(());
     }
     if d.assignees.iter().any(|a| *a == next) {
-        return Err(format!("{next} gibt es schon."));
+        return Err(trf!("{next} gibt es schon.", "{next} already exists."));
     }
     for a in d.assignees.iter_mut().filter(|a| *a == from) {
         *a = next.clone();
@@ -104,11 +104,13 @@ pub fn set_assignee_info(d: &mut MindpalaceData, code: &str, name: &str, aliases
     true
 }
 
-const PRIORITY_WORD: [&str; 5] = ["", "Priorität niedrig", "Priorität mittel", "Priorität hoch", "dringend"];
+fn priority_word(p: u8) -> &'static str {
+    tr!(["", "Priorität niedrig", "Priorität mittel", "Priorität hoch", "dringend"], ["", "low priority", "medium priority", "high priority", "urgent"])[p.min(4) as usize]
+}
 
 fn date_de(iso: &str) -> String {
     let p: Vec<&str> = iso.split('-').collect();
-    if p.len() == 3 { format!("{}.{}.{}", p[2], p[1], p[0]) } else { iso.to_string() }
+    if p.len() == 3 { trf!("{}.{}.{}", "{}/{}/{}", p[2], p[1], p[0]) } else { iso.to_string() }
 }
 
 /// exportTasks.ts tasksToText: one block per person, grouped by folder.
@@ -122,8 +124,8 @@ pub fn tasks_to_text(d: &MindpalaceData, blocks: &[(Option<String>, Vec<&Entry>)
         if !out.is_empty() {
             out.push(String::new());
         }
-        let heading = code.as_deref().map(|c| format!("Aufgaben für {c}")).unwrap_or_else(|| "Aufgaben ohne Bearbeiter".into());
-        out.push(format!("{heading} ({} offen)", tasks.len()));
+        let heading = code.as_deref().map(|c| trf!("Aufgaben für {c}", "Tasks for {c}")).unwrap_or_else(|| tr!("Aufgaben ohne Bearbeiter", "Tasks without an assignee").into());
+        out.push(trf!("{heading} ({} offen)", "{heading} ({} open)", tasks.len()));
         let mut groups: Vec<(String, Vec<&Entry>)> = vec![];
         for e in tasks {
             let k = idx.path_label(e.topic_id.as_deref());
@@ -138,10 +140,10 @@ pub fn tasks_to_text(d: &MindpalaceData, blocks: &[(Option<String>, Vec<&Entry>)
             for e in list {
                 let mut meta = vec![];
                 if e.is_task() && e.priority > 0 {
-                    meta.push(PRIORITY_WORD[e.priority.min(4) as usize].to_string());
+                    meta.push(priority_word(e.priority).to_string());
                 }
                 if let Some(due) = &e.due {
-                    meta.push(format!("fällig {}", date_de(due)));
+                    meta.push(trf!("fällig {}", "due {}", date_de(due)));
                 }
                 out.push(format!("• {}{}", e.title, if meta.is_empty() { String::new() } else { format!(" ({})", meta.join(", ")) }));
                 for line in e.body.trim().split('\n').filter(|l| !l.trim().is_empty()) {

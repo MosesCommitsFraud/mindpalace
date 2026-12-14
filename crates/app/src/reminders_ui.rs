@@ -24,7 +24,7 @@ const MAX_INDIVIDUAL: usize = 4;
 pub struct ReminderState {
     fired: HashMap<String, i64>,
     last_tick: Option<Instant>,
-    window: Option<AnyWindowHandle>,
+    pub window: Option<AnyWindowHandle>,
 }
 
 impl Default for ReminderState {
@@ -95,7 +95,7 @@ impl Workspace {
             if fire.len() > MAX_INDIVIDUAL {
                 let rest = &fire[MAX_INDIVIDUAL..];
                 let body = rest.iter().take(4).map(|i| i.title.as_str()).collect::<Vec<_>>().join("\n");
-                let _ = notify::show_plain(&format!("{} weitere Erinnerungen", rest.len()), &body, Some((rest[0].entry_id.clone(), rest[0].topic_id.clone())));
+                let _ = notify::show_plain(&trf!("{} weitere Erinnerungen", "{} more reminders", rest.len()), &body, Some((rest[0].entry_id.clone(), rest[0].topic_id.clone())));
             }
         }
         reminders::save_fired(&mut self.reminders.fired, now);
@@ -125,8 +125,8 @@ impl Workspace {
     pub fn set_reminder(&mut self, id: &str, at: Option<i64>, cx: &mut Context<Self>) {
         let Some(e) = self.data.entries.iter().find(|e| e.id == id) else { return };
         let label = match at {
-            Some(t) => format!("Erinnerung {}", reminders::format_reminder(t, time::now_ms())),
-            None => format!("Erinnerung für „{}“ entfernt", e.title),
+            Some(t) => trf!("Erinnerung {}", "Reminder {}", reminders::format_reminder(t, time::now_ms())),
+            None => trf!("Erinnerung für „{}“ entfernt", "Reminder for “{}” removed", e.title),
         };
         let id = id.to_string();
         self.commit_toast(
@@ -157,11 +157,11 @@ impl Workspace {
             return vec![];
         }
         let now = time::now_ms();
-        let mut v = vec![MenuEntry::Label("Erinnern".into())];
+        let mut v = vec![MenuEntry::Label(tr!("Erinnern", "Remind me").into())];
         for (label, until) in reminders::snooze_options(now) {
             let detail = match Local.timestamp_millis_opt(until).single() {
-                Some(t) if label.starts_with("Morgen") => time::weekday_short(t.date_naive()).to_string(),
-                Some(t) if label.starts_with("Montag") => time::format_day_month(t.date_naive()),
+                Some(t) if label.starts_with(tr!("Morgen", "Tomorrow")) => time::weekday_short(t.date_naive()).to_string(),
+                Some(t) if label.starts_with(tr!("Montag", "Monday")) => time::format_day_month(t.date_naive()),
                 _ => clock(until),
             };
             let id = e.id.clone();
@@ -169,10 +169,10 @@ impl Workspace {
         }
         v.push(MenuEntry::Separator);
         let id = e.id.clone();
-        v.push(MenuEntry::item_win("calendar-clock", "Benutzerdefiniert …", move |ws, w, cx| ws.start_edit(&id, w, cx)));
+        v.push(MenuEntry::item_win("calendar-clock", tr!("Benutzerdefiniert …", "Custom …"), move |ws, w, cx| ws.start_edit(&id, w, cx)));
         if let Some(r) = e.remind_at {
             let id = e.id.clone();
-            v.push(MenuEntry::item("bell-off", "Erinnerung entfernen", move |ws, cx| ws.set_reminder(&id, None, cx)).detail(reminders::format_reminder(r, now)));
+            v.push(MenuEntry::item("bell-off", tr!("Erinnerung entfernen", "Remove reminder"), move |ws, cx| ws.set_reminder(&id, None, cx)).detail(reminders::format_reminder(r, now)));
         }
         v.push(MenuEntry::Separator);
         v
@@ -214,7 +214,7 @@ impl Workspace {
     /// Settings › Benachrichtigungen › Testen.
     pub fn test_notification(&mut self, cx: &mut Context<Self>) {
         if let Err(e) = notify::test() {
-            self.show_toast(format!("Dieses System unterstützt keine Benachrichtigungen ({e})."), ToastKind::Plain, cx);
+            self.show_toast(trf!("Dieses System unterstützt keine Benachrichtigungen ({e}).", "This system does not support notifications ({e})."), ToastKind::Plain, cx);
         }
     }
 }

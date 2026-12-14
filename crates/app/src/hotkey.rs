@@ -35,7 +35,7 @@ impl Hotkey {
 
     /// (Re-)registers `accel`; returns a user-facing error text when the combination is taken or invalid.
     pub fn set(&mut self, accel: &str) -> Result<(), String> {
-        let Some(m) = &self.manager else { return Err("Globale Tastenkürzel sind nicht verfügbar.".into()) };
+        let Some(m) = &self.manager else { return Err(tr!("Globale Tastenkürzel sind nicht verfügbar.", "Global shortcuts are not available.").into()) };
         if self.current.as_ref().is_some_and(|(a, _)| a == accel) {
             return Ok(());
         }
@@ -45,8 +45,8 @@ impl Hotkey {
         if accel.trim().is_empty() {
             return Ok(());
         }
-        let hk = HotKey::from_str(&translate(accel)).map_err(|e| format!("Ungültiges Tastenkürzel {accel}: {e}"))?;
-        m.register(hk).map_err(|e| format!("{accel} ist schon belegt ({e})"))?;
+        let hk = HotKey::from_str(&translate(accel)).map_err(|e| trf!("Ungültiges Tastenkürzel {accel}: {e}", "Invalid shortcut {accel}: {e}"))?;
+        m.register(hk).map_err(|e| trf!("{accel} ist schon belegt ({e})", "{accel} is already taken ({e})"))?;
         self.current = Some((accel.to_string(), hk));
         Ok(())
     }

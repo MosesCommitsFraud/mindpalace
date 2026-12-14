@@ -12,7 +12,9 @@ use gpui_kit::*;
 use mindpalace_core::time;
 use std::rc::Rc;
 
-const WEEKDAYS: [&str; 7] = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+fn weekdays() -> [&'static str; 7] {
+    tr!(["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"], ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"])
+}
 
 fn parse(v: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(v.get(..10)?, "%Y-%m-%d").ok()
@@ -140,7 +142,7 @@ pub fn date_picker(
             let t = tokens.clone();
             let today_d = today();
             let with_t = |d: NaiveDate| if with_time { format!("{}T{}", d.format("%Y-%m-%d"), time_s) } else { d.format("%Y-%m-%d").to_string() };
-            let quick = [("Heute", today_d), ("Morgen", today_d + Days::days(1)), ("Nächster Montag", next_weekday(0)), ("In einer Woche", today_d + Days::days(7))];
+            let quick = [(tr!("Heute", "Today"), today_d), (tr!("Morgen", "Tomorrow"), today_d + Days::days(1)), (tr!("Nächster Montag", "Next Monday"), next_weekday(0)), (tr!("In einer Woche", "In a week"), today_d + Days::days(7))];
             let quick_el = div().grid().grid_cols(2).gap_1().children(quick.iter().enumerate().map(|(i, (label, d))| {
                 let sel = date == Some(*d);
                 let (v, f, w) = (with_t(*d), on_change.clone(), ws_handle.clone());
@@ -201,7 +203,7 @@ pub fn date_picker(
                 .grid()
                 .grid_cols(7)
                 .gap_y_0p5()
-                .children(WEEKDAYS.iter().map(|w| div().flex().justify_center().pb_1().mono().text_size(px(10.5)).text_color(t.faint).child(w.to_uppercase())))
+                .children(weekdays().into_iter().map(|w| div().flex().justify_center().pb_1().mono().text_size(px(10.5)).text_color(t.faint).child(w.to_uppercase())))
                 .children(time::month_grid(cy, cm).into_iter().enumerate().map(|(i, d)| {
                     let in_month = d.month0() == cm;
                     let sel = date == Some(d);
@@ -252,7 +254,7 @@ pub fn date_picker(
                         .items_center()
                         .gap_2()
                         .px_1()
-                        .child(caps("Uhrzeit", &t))
+                        .child(caps(tr!("Uhrzeit", "Time"), &t))
                         .child(
                             div().id("times").flex_1().h(rems(6.5)).overflow_y_scroll().rounded_md().border_1().border_color(t.border).children(times.into_iter().enumerate().map(|(i, tm)| {
                                 let sel = tm == cur;
@@ -272,7 +274,7 @@ pub fn date_picker(
                         )
                         .child(
                             button("picker-done", BtnVariant::Primary, BtnSize::Xs, cx)
-                                .child("Fertig")
+                                .child(tr!("Fertig", "Done"))
                                 .on_click(cx.listener(|state, _, window, cx| state.dismiss(window, cx))),
                         ),
                 );

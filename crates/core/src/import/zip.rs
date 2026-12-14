@@ -10,10 +10,10 @@ pub struct ZipEntry {
 }
 
 fn u16_at(b: &[u8], o: usize) -> Result<usize, String> {
-    b.get(o..o + 2).map(|s| u16::from_le_bytes([s[0], s[1]]) as usize).ok_or_else(|| "ZIP-Verzeichnis ist beschädigt.".to_string())
+    b.get(o..o + 2).map(|s| u16::from_le_bytes([s[0], s[1]]) as usize).ok_or_else(|| tr!("ZIP-Verzeichnis ist beschädigt.", "The ZIP file is corrupted.").to_string())
 }
 fn u32_at(b: &[u8], o: usize) -> Result<u32, String> {
-    b.get(o..o + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]])).ok_or_else(|| "ZIP-Verzeichnis ist beschädigt.".to_string())
+    b.get(o..o + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]])).ok_or_else(|| tr!("ZIP-Verzeichnis ist beschädigt.", "The ZIP file is corrupted.").to_string())
 }
 
 pub fn is_zip(b: &[u8]) -> bool {
@@ -33,13 +33,13 @@ pub fn read_zip(buf: &[u8]) -> Result<Vec<ZipEntry>, String> {
             }
         }
     }
-    let eocd = eocd.ok_or("Keine gültige ZIP-Datei.")?;
+    let eocd = eocd.ok_or(tr!("Keine gültige ZIP-Datei.", "Not a valid ZIP file."))?;
     let count = u16_at(buf, eocd + 10)?;
     let mut p = u32_at(buf, eocd + 16)? as usize;
     let mut out = vec![];
     for _ in 0..count {
         if u32_at(buf, p)? != 0x0201_4b50 {
-            return Err("ZIP-Verzeichnis ist beschädigt.".into());
+            return Err(tr!("ZIP-Verzeichnis ist beschädigt.", "The ZIP file is corrupted.").into());
         }
         let method = u16_at(buf, p + 10)?;
         let csize = u32_at(buf, p + 20)? as usize;
@@ -47,21 +47,21 @@ pub fn read_zip(buf: &[u8]) -> Result<Vec<ZipEntry>, String> {
         let extra_len = u16_at(buf, p + 30)?;
         let comment_len = u16_at(buf, p + 32)?;
         let local = u32_at(buf, p + 42)? as usize;
-        let name = String::from_utf8_lossy(buf.get(p + 46..p + 46 + name_len).ok_or("ZIP-Verzeichnis ist beschädigt.")?).into_owned();
+        let name = String::from_utf8_lossy(buf.get(p + 46..p + 46 + name_len).ok_or(tr!("ZIP-Verzeichnis ist beschädigt.", "The ZIP file is corrupted."))?).into_owned();
         p += 46 + name_len + extra_len + comment_len;
         if name.ends_with('/') {
             continue;
         }
         if u32_at(buf, local)? != 0x0403_4b50 {
-            return Err("ZIP-Eintrag ist beschädigt.".into());
+            return Err(tr!("ZIP-Eintrag ist beschädigt.", "The ZIP file is corrupted.").into());
         }
         let start = local + 30 + u16_at(buf, local + 26)? + u16_at(buf, local + 28)?;
-        let raw = buf.get(start..start + csize).ok_or("ZIP-Eintrag ist beschädigt.")?;
+        let raw = buf.get(start..start + csize).ok_or(tr!("ZIP-Eintrag ist beschädigt.", "The ZIP file is corrupted."))?;
         match method {
             0 => out.push(ZipEntry { name, data: raw.to_vec() }),
             8 => {
                 let mut data = vec![];
-                flate2::read::DeflateDecoder::new(raw).read_to_end(&mut data).map_err(|e| format!("ZIP-Eintrag ist beschädigt: {e}"))?;
+                flate2::read::DeflateDecoder::new(raw).read_to_end(&mut data).map_err(|e| trf!("ZIP-Eintrag ist beschädigt: {e}", "The ZIP file is corrupted: {e}"))?;
                 out.push(ZipEntry { name, data });
             }
             _ => {}

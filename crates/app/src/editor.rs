@@ -30,8 +30,6 @@ pub struct EditDraft {
     pub known_subtasks: Vec<String>,
 }
 
-const PRIORITY: [&str; 5] = ["Keine Priorität", "Niedrig", "Mittel", "Hoch", "Dringend"];
-
 /// "@MS Titel": a leading or trailing @-tag sets the assignee (Assignee.tsx parseAssigneeTag).
 fn parse_assignee_tag(title: &str) -> (String, Option<String>) {
     let mut code = None;
@@ -90,7 +88,7 @@ impl Workspace {
                             d.bg(bg).text_color(fg).border_color(a(fg, 0.5))
                         }
                     })
-                    .child(if code.is_empty() { "Ohne".to_string() } else { code.clone() })
+                    .child(if code.is_empty() { tr!("Ohne", "None").to_string() } else { code.clone() })
                     .on_click(cx.listener(move |ws, _, _, cx| {
                         pick(ws, c.clone());
                         cx.notify();
@@ -103,9 +101,9 @@ impl Workspace {
     pub fn start_edit(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.save_subtask_edit(cx);
         let Some(e) = self.data.entries.iter().find(|e| e.id == id).cloned() else { return };
-        let title = cx.new(|cx| InputState::new(window, cx).placeholder("Titel (Pflicht)"));
-        let body = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 10).placeholder(if e.is_task() { "Beschreibung" } else { "Kernsatz" }));
-        let bullets = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 10).placeholder("Stichpunkte, einer pro Zeile (z. B. „Offen: Rücksprache mit MS“)"));
+        let title = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Titel (Pflicht)", "Title (required)")));
+        let body = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 10).placeholder(if e.is_task() { tr!("Beschreibung", "Description") } else { tr!("Kernsatz", "Key point") }));
+        let bullets = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 10).placeholder(tr!("Stichpunkte, einer pro Zeile (z. B. „Offen: Rücksprache mit MS“)", "Bullet points, one per line (e.g. “Open: check with MS”)")));
         title.update(cx, |s, cx| {
             s.set_value(e.title.clone(), window, cx);
             s.focus(window, cx);
@@ -161,7 +159,7 @@ impl Workspace {
         let task = kind == EntryKind::Aufgabe;
         let title = title.trim().to_string();
         self.commit(
-            format!("„{title}“ bearbeitet"),
+            trf!("„{title}“ bearbeitet", "Edited “{title}”"),
             move |d| {
                 let a = if task { tag.or((!assignee.is_empty()).then_some(assignee)) } else { None };
                 if let Some(a) = &a
@@ -201,9 +199,9 @@ impl Workspace {
 
         let kind_sel = select(
             "ed-kind",
-            select_trigger("ed-kind-t", None, if task { "Aufgabe".into() } else { "Gedanke".into() }, rems(8.), cx),
+            select_trigger("ed-kind-t", None, if task { tr!("Aufgabe", "Task").into() } else { tr!("Gedanke", "Thought").into() }, rems(8.), cx),
             rems(8.),
-            vec![SelectOption::new("aufgabe", "Aufgabe"), SelectOption::new("gedanke", "Gedanke")],
+            vec![SelectOption::new("aufgabe", tr!("Aufgabe", "Task")), SelectOption::new("gedanke", tr!("Gedanke", "Thought"))],
             if task { "aufgabe" } else { "gedanke" },
             |ws, v, _| {
                 if let Some(ed) = ws.edit.as_mut() {
@@ -214,9 +212,9 @@ impl Workspace {
         );
         let mut topics: Vec<(String, String)> = self.data.topics.iter().filter(|t| !t.archived).map(|t| (t.id.clone(), self.data.topic_path(&t.id))).collect();
         topics.sort_by_key(|(_, p)| mindpalace_core::markdown::de_key(p));
-        let mut topic_opts = vec![SelectOption::new("", "Unsortiert").icon(|| lucide("inbox"))];
+        let mut topic_opts = vec![SelectOption::new("", tr!("Unsortiert", "Unsorted")).icon(|| lucide("inbox"))];
         topic_opts.extend(topics.into_iter().map(|(id, p)| SelectOption::new(id, p).icon(|| lucide("folder"))));
-        let topic_label = ed.topic.as_deref().map(|id| self.data.topic_path(id)).unwrap_or_else(|| "Unsortiert".into());
+        let topic_label = ed.topic.as_deref().map(|id| self.data.topic_path(id)).unwrap_or_else(|| tr!("Unsortiert", "Unsorted").into());
         let topic_sel = select(
             "ed-topic",
             select_trigger("ed-topic-t", Some(lucide(if ed.topic.is_some() { "folder" } else { "inbox" })), topic_label, rems(16.), cx),
@@ -235,7 +233,7 @@ impl Workspace {
             "ed-due",
             &ed.due.clone(),
             false,
-            "Kein Termin",
+            tr!("Kein Termin", "No due date"),
             rems(10.),
             |ws, v, _| {
                 let time = ws.settings.default_reminder_time().to_string();
@@ -253,9 +251,9 @@ impl Workspace {
         );
         let prio_sel = select(
             "ed-prio",
-            select_trigger("ed-prio-t", Some(lucide("signal")), PRIORITY[ed.priority.min(4) as usize].to_string(), rems(10.), cx),
+            select_trigger("ed-prio-t", Some(lucide("signal")), crate::ui::priority_label(ed.priority).to_string(), rems(10.), cx),
             rems(10.),
-            (0..5).map(|p| SelectOption::new(p.to_string(), PRIORITY[p]).glyph(move |t| crate::ui::priority_glyph(p as u8, 13., t))).collect(),
+            (0..5).map(|p| SelectOption::new(p.to_string(), crate::ui::priority_label(p as u8)).glyph(move |t| crate::ui::priority_glyph(p as u8, 13., t))).collect(),
             &ed.priority.to_string(),
             |ws, v, _| {
                 if let Some(ed) = ws.edit.as_mut() {
@@ -273,7 +271,7 @@ impl Workspace {
             "ed-remind",
             &ed.remind.clone(),
             true,
-            "Keine Erinnerung",
+            tr!("Keine Erinnerung", "No reminder"),
             rems(13.),
             |ws, v, _| {
                 if let Some(ed) = ws.edit.as_mut() {
@@ -303,7 +301,7 @@ impl Workspace {
             let eid = e.id.clone();
             let add = button("ed-link", BtnVariant::GhostMuted, BtnSize::Xs, cx)
                 .child(lucide("link-2").size_3p5())
-                .child("Verknüpfen …")
+                .child(tr!("Verknüpfen …", "Link to …"))
                 .on_click(cx.listener(move |ws, _, w, cx| ws.open_palette(crate::palette::Palette::LinkEntry(eid.clone()), w, cx)));
             match self.link_row(e, true, cx) {
                 Some(row) => row.child(add),
@@ -328,22 +326,22 @@ impl Workspace {
             .when(!task, |d| d.child(area(Textarea::new(&ed.bullets).appearance(false).into_any_element())))
             .when_some(subtasks, |d, s| d.child(s))
             .when(task, |d| d.child(div().flex().flex_wrap().items_center().gap_2().child(due_picker).child(prio_sel)))
-            .when(task, |d| d.child(div().flex().min_w_0().items_center().gap_2().child(div().flex_shrink_0().child(caps("Bearbeiter", &t))).child(chips)))
+            .when(task, |d| d.child(div().flex().min_w_0().items_center().gap_2().child(div().flex_shrink_0().child(caps(tr!("Bearbeiter", "Assignee"), &t))).child(chips)))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(div().flex().items_center().gap_1p5().text_color(t.faint).child(lucide("bell").size_3()).child(caps("Erinnerung", &t)))
+                    .child(div().flex().items_center().gap_1p5().text_color(t.faint).child(lucide("bell").size_3()).child(caps(tr!("Erinnerung", "Reminder"), &t)))
                     .child(remind_picker)
                     .when(task, |d| d.child(rec_sel)),
             )
             .when_some(links, |d, l| d.child(l))
             .when_some(entry, |d, e| {
-                d.child(div().mono().t_px(12., 16.).text_color(t.faint).child(format!("Erstellt {} · geändert {}", time::format_date(e.created_at), time::format_date(e.updated_at))))
+                d.child(div().mono().t_px(12., 16.).text_color(t.faint).child(trf!("Erstellt {} · geändert {}", "Created {} · edited {}", time::format_date(e.created_at), time::format_date(e.updated_at))))
                     .when(!e.original.is_empty(), |d| {
-                        d.child(div().rounded_control().border_1().border_color(a(t.border, 0.7)).bg(t.muted).px_2p5().py_1p5().t_xs().text_color(t.muted_foreground).child(format!("Ursprüngliche Notiz: {}", e.original)))
+                        d.child(div().rounded_control().border_1().border_color(a(t.border, 0.7)).bg(t.muted).px_2p5().py_1p5().t_xs().text_color(t.muted_foreground).child(trf!("Ursprüngliche Notiz: {}", "Original note: {}", e.original)))
                     })
             })
             .child(
@@ -351,11 +349,11 @@ impl Workspace {
                     .flex()
                     .justify_end()
                     .gap_2()
-                    .child(button("ed-cancel", BtnVariant::Ghost, BtnSize::Sm, cx).child("Abbrechen").on_click(cx.listener(|ws, _, window, cx| ws.cancel_edit(window, cx))))
+                    .child(button("ed-cancel", BtnVariant::Ghost, BtnSize::Sm, cx).child(tr!("Abbrechen", "Cancel")).on_click(cx.listener(|ws, _, window, cx| ws.cancel_edit(window, cx))))
                     .child(
                         button("ed-save", BtnVariant::Primary, BtnSize::Sm, cx)
                             .when(!title_ok, |b| b.opacity(0.5))
-                            .child("Speichern")
+                            .child(tr!("Speichern", "Save"))
                             .on_click(cx.listener(|ws, _, window, cx| ws.save_edit(window, cx))),
                     ),
             )

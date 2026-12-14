@@ -84,11 +84,11 @@ pub fn local_model(slug: &str, efforts: &[String], default: Option<&str>) -> Cat
 pub fn effort_label(id: &str) -> &str {
     match id {
         "minimal" => "Minimal",
-        "low" => "Niedrig",
-        "medium" => "Mittel",
-        "high" => "Hoch",
-        "xhigh" => "Sehr hoch",
-        "max" => "Maximal",
+        "low" => tr!("Niedrig", "Low"),
+        "medium" => tr!("Mittel", "Medium"),
+        "high" => tr!("Hoch", "High"),
+        "xhigh" => tr!("Sehr hoch", "Very high"),
+        "max" => tr!("Maximal", "Maximum"),
         "ultracode" => "Ultracode",
         "ultrathink" => "Ultrathink",
         other => other,

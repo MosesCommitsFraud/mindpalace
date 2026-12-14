@@ -12,26 +12,26 @@ use mindpalace_core::provider_status::{AuthStatus, ProviderStatus};
 
 /// providerStatus.ts getProviderSummary (+ LocalProviderCard's "Verbunden · N Modelle").
 fn summary(p: Option<&ProviderStatus>, enabled: bool) -> (String, bool) {
-    let Some(p) = p else { return ("Prüfe Provider-Status".into(), false) };
+    let Some(p) = p else { return (tr!("Prüfe Provider-Status", "Checking provider status").into(), false) };
     if !enabled {
-        return ("Deaktiviert".into(), false);
+        return (tr!("Deaktiviert", "Turned off").into(), false);
     }
     if p.id == "local" {
         return if p.installed {
-            (p.version.as_deref().map(|v| format!("Verbunden · {v}")).unwrap_or_else(|| "Verbunden".into()), false)
+            (p.version.as_deref().map(|v| trf!("Verbunden · {v}", "Connected · {v}")).unwrap_or_else(|| tr!("Verbunden", "Connected").into()), false)
         } else {
-            (p.message.clone().unwrap_or_else(|| "Nicht erreichbar".into()), true)
+            (p.message.clone().unwrap_or_else(|| tr!("Nicht erreichbar", "Not reachable").into()), true)
         };
     }
     if !p.installed {
-        return ("Nicht gefunden".into(), true);
+        return (tr!("Nicht gefunden", "Not found").into(), true);
     }
     let plan = p.auth.plan.as_deref().map(str::trim).filter(|s| !s.is_empty());
     match p.auth.status {
-        AuthStatus::Unauthenticated => (plan.map(|l| format!("Nicht angemeldet · {l}")).unwrap_or_else(|| "Nicht angemeldet".into()), true),
-        AuthStatus::Authenticated => (plan.map(|l| format!("Angemeldet · {l}")).unwrap_or_else(|| "Angemeldet".into()), false),
-        _ if p.message.is_some() => ("Prüfung nötig".into(), false),
-        _ => ("Verfügbar".into(), false),
+        AuthStatus::Unauthenticated => (plan.map(|l| trf!("Nicht angemeldet · {l}", "Not signed in · {l}")).unwrap_or_else(|| tr!("Nicht angemeldet", "Not signed in").into()), true),
+        AuthStatus::Authenticated => (plan.map(|l| trf!("Angemeldet · {l}", "Signed in · {l}")).unwrap_or_else(|| tr!("Angemeldet", "Signed in").into()), false),
+        _ if p.message.is_some() => (tr!("Prüfung nötig", "Needs attention").into(), false),
+        _ => (tr!("Verfügbar", "Available").into(), false),
     }
 }
 
@@ -41,9 +41,9 @@ fn version_label(v: Option<&str>) -> Option<String> {
 
 /// Effort levels per provider (ProviderInstanceCard.tsx effortOptions).
 fn effort_options(id: &str) -> Vec<(&'static str, &'static str)> {
-    let mut v = vec![("", "CLI-Standard"), ("low", "Niedrig"), ("medium", "Mittel"), ("high", "Hoch"), ("xhigh", "Sehr hoch")];
+    let mut v = vec![("", tr!("CLI-Standard", "CLI default")), ("low", tr!("Niedrig", "Low")), ("medium", tr!("Mittel", "Medium")), ("high", tr!("Hoch", "High")), ("xhigh", tr!("Sehr hoch", "Very high"))];
     if id == "claude" {
-        v.push(("max", "Maximal"));
+        v.push(("max", tr!("Maximal", "Maximum")));
     }
     v
 }
@@ -90,7 +90,16 @@ pub struct ProviderFields {
     _subs: Vec<Subscription>,
 }
 
+fn key_placeholder() -> &'static str {
+    tr!("Nicht nötig", "Not required")
+}
+
 impl ProviderFields {
+    /// After a language change.
+    pub fn retranslate(&self, window: &mut Window, cx: &mut App) {
+        self.local_key.update(cx, |s, cx| s.set_placeholder(key_placeholder(), window, cx));
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Self {
         let s = mindpalace_core::settings::Settings::load();
         // (setting, placeholder, masked)
@@ -100,7 +109,7 @@ impl ProviderFields {
             ("/providers/codex/homePath", "~/.codex", false),
             ("/providers/local/baseUrl", "http://…:8000/v1", false),
             ("/providers/local/displayName", "Talos", false),
-            ("/providers/local/apiKey", "Nicht nötig", true),
+            ("/providers/local/apiKey", key_placeholder(), true),
         ];
         let mut subs = vec![];
         let mut fields = vec![];
@@ -172,7 +181,7 @@ fn readonly_field(value: &str, placeholder: &str, t: &crate::theme::Tokens) -> A
 fn provider_models(id: &str) -> Vec<(&'static str, &'static str, &'static str)> {
     match id {
         "claude" => vec![("haiku", "Claude Haiku", "haiku"), ("sonnet", "Claude Sonnet", "sonnet"), ("opus", "Claude Opus", "opus")],
-        "codex" => vec![("default", "CLI-Standard", ""), ("gpt-5.5", "GPT-5.5", "gpt-5.5"), ("gpt-5.4-mini", "GPT-5.4 mini", "gpt-5.4-mini")],
+        "codex" => vec![("default", tr!("CLI-Standard", "CLI default"), ""), ("gpt-5.5", "GPT-5.5", "gpt-5.5"), ("gpt-5.4-mini", "GPT-5.4 mini", "gpt-5.4-mini")],
         _ => vec![],
     }
 }
@@ -182,12 +191,12 @@ impl Workspace {
         let t = cx.tokens().clone();
         let s = &self.settings;
         let selected = self.provider_selected.clone().unwrap_or_else(|| s.active_provider().to_string());
-        let checked = if self.provider_checking || self.provider_status.is_empty() { "Prüfe …".to_string() } else { "Gerade geprüft".to_string() };
+        let checked = if self.provider_checking || self.provider_status.is_empty() { tr!("Prüfe …", "Checking …").to_string() } else { tr!("Gerade geprüft", "Just checked").to_string() };
         let label_of = |id: &str| match id {
             "codex" => "Codex".to_string(),
             "local" => {
                 let n = s.local_display_name();
-                if n.is_empty() { "Lokales Modell".into() } else { n }
+                if n.is_empty() { tr!("Lokales Modell", "Local model").into() } else { n }
             }
             _ => "Claude Code".into(),
         };
@@ -330,7 +339,7 @@ impl Workspace {
                         .items_end()
                         .justify_between()
                         .px_1()
-                        .child(div().flex().flex_1().items_center().gap_2().mr_4().child(caps("Anbieter", &t)).child(div().flex_1().h_px().bg(a(t.border, 0.8))))
+                        .child(div().flex().flex_1().items_center().gap_2().mr_4().child(caps(tr!("Anbieter", "Providers"), &t)).child(div().flex_1().h_px().bg(a(t.border, 0.8))))
                         .child(
                             button("prov-refresh", BtnVariant::GhostMuted, BtnSize::Xs, cx)
                                 .map(|b| if self.provider_checking { b.child(crate::dotscope::working("prov-check", &t)) } else { b.child(lucide("refresh-cw").size_3p5()) })
@@ -350,7 +359,7 @@ impl Workspace {
         let heading = |text: &str| div().mx_4().mt_4().pt_4().pb_1().border_t_1().border_color(a(t.border, 0.8)).child(caps(text, &t));
         let label = if id == "local" {
             let n = s.local_display_name();
-            if n.is_empty() { "Lokales Modell".to_string() } else { n }
+            if n.is_empty() { tr!("Lokales Modell", "Local model").to_string() } else { n }
         } else if id == "codex" {
             "Codex".into()
         } else {
@@ -378,7 +387,7 @@ impl Workspace {
             (id == "local").then(|| {
                 button("prov-test", BtnVariant::Outline, BtnSize::Sm, cx)
                     .child(lucide("plug-zap").size_4())
-                    .child("Verbindung testen")
+                    .child(tr!("Verbindung testen", "Test connection"))
                     .on_click(cx.listener(|this, _, _, cx| this.refresh_provider_status(cx)))
                     .into_any_element()
             }),
@@ -389,29 +398,29 @@ impl Workspace {
             let icon_name = caps.as_ref().and_then(|c| c.icon_key.clone()).map(|k| mindpalace_core::model_icons::icon_key_label(&k));
             let model = s.local_model().to_string();
             let f = &self.provider_fields;
-            let mut model_opts = vec![SelectOption::new("", "Automatisch (erstes Modell)")];
+            let mut model_opts = vec![SelectOption::new("", tr!("Automatisch (erstes Modell)", "Automatic (first model)"))];
             if !model.is_empty() && !self.local_caps.iter().any(|c| c.id == model) {
                 model_opts.push(SelectOption::new(model.clone(), model.clone()));
             }
             model_opts.extend(self.local_caps.iter().map(|c| SelectOption::new(c.id.clone(), c.id.clone())));
             col = col
-                .child(heading("Einrichtung"))
+                .child(heading(tr!("Einrichtung", "Setup")))
                 .child(setting_row(
-                    "Server-URL",
+                    tr!("Server-URL", "Server URL"),
                     None,
                     None,
                     Some(text_field(&f.local_url, &t)),
                     &t,
                 ))
-                .child(setting_row("Anzeigename", None, None, Some(text_field(&f.local_name, &t)), &t))
+                .child(setting_row(tr!("Anzeigename", "Display name"), None, None, Some(text_field(&f.local_name, &t)), &t))
                 .child(setting_row(
-                    "Modell",
+                    tr!("Modell", "Model"),
                     None,
                     None,
                     Some(
                         select(
                             "local-model",
-                            select_trigger("local-model-t", None, if model.is_empty() { "Automatisch".into() } else { model.clone() }, rems(16.), cx),
+                            select_trigger("local-model-t", None, if model.is_empty() { tr!("Automatisch", "Automatic").into() } else { model.clone() }, rems(16.), cx),
                             rems(16.),
                             model_opts,
                             &model,
@@ -425,15 +434,15 @@ impl Workspace {
             // LocalEffortRow: only when the server measurably offers levels
             if let Some(c) = caps.as_ref().filter(|c| !c.efforts.is_empty()) {
                 let label = |l: &str| mindpalace_core::model_catalog::effort_label(l).to_string();
-                let server = c.effort_default.as_deref().map(|d| format!("Modell-Standard ({})", label(d))).unwrap_or_else(|| "Modell-Standard".into());
+                let server = c.effort_default.as_deref().map(|d| trf!("Modell-Standard ({})", "Model default ({})", label(d))).unwrap_or_else(|| tr!("Modell-Standard", "Model default").into());
                 let current = s.provider("local").effort_default;
                 let current = if c.efforts.contains(&current) { current } else { String::new() };
                 let shown = if current.is_empty() { server.clone() } else { label(&current) };
                 let opts = std::iter::once(SelectOption::new("", server)).chain(c.efforts.iter().map(|e| SelectOption::new(e.clone(), label(e)))).collect();
                 let (efforts, cap) = (c.efforts.clone(), c.effort_default.clone());
                 col = col.child(setting_row(
-                    "Denkaufwand",
-                    Some(format!("Vom Server gemessene Stufen für {}, als reasoning_effort übergeben. Mehr Aufwand dauert länger.", c.id)),
+                    tr!("Denkaufwand", "Reasoning effort"),
+                    Some(trf!("Vom Server gemessene Stufen für {}, als reasoning_effort übergeben. Mehr Aufwand dauert länger.", "Levels measured on the server for {}, passed as reasoning_effort. More effort takes longer.", c.id)),
                     None,
                     Some(
                         select("local-effort", select_trigger("local-effort-t", Some(lucide("brain")), shown, rems(16.), cx), rems(16.), opts, &current, move |ws, v, cx| {
@@ -453,7 +462,7 @@ impl Workspace {
                 ));
             }
             col = col
-                .child(setting_row("API-Schlüssel", None, None, Some(text_field(&f.local_key, &t)), &t))
+                .child(setting_row(tr!("API-Schlüssel", "API key"), None, None, Some(text_field(&f.local_key, &t)), &t))
                 .child(setting_row(
                     "Icon",
                     None,
@@ -464,14 +473,14 @@ impl Workspace {
                             .gap_2()
                             .pt_1()
                             .child(provider_icon_for("local", s).size(px(18.)))
-                            .child(format!("Automatisch erkannt: {n}"))
+                            .child(trf!("Automatisch erkannt: {n}", "Detected automatically: {n}"))
                             .into_any_element()
                     }),
-                    Some(button("local-icon", BtnVariant::Outline, BtnSize::Default, cx).h_7().child(lucide("image").size_4()).child("Icon wählen …").into_any_element()),
+                    Some(button("local-icon", BtnVariant::Outline, BtnSize::Default, cx).h_7().child(lucide("image").size_4()).child(tr!("Icon wählen …", "Choose icon …")).into_any_element()),
                     &t,
                 ))
-                .child(heading("Modelle"))
-                .child(self.models_section(id, "Ausgeblendete Modelle erscheinen nicht in der Modellauswahl. Welches Modell verwendet wird, legst du oben oder unter Allgemein fest.", cx));
+                .child(heading(tr!("Modelle", "Models")))
+                .child(self.models_section(id, tr!("Ausgeblendete Modelle erscheinen nicht in der Modellauswahl. Welches Modell verwendet wird, legst du oben oder unter Allgemein fest.", "Hidden models do not appear in the model picker. You choose which model is used above or under General."), cx));
         } else {
             let ps = s.provider(id);
             let source = st.as_ref().and_then(|p| p.source.as_ref()).map(|src| format!("{src:?}"));
@@ -479,13 +488,12 @@ impl Workspace {
                 if p.update_available {
                     col = col.child(setting_row(
                         "Update",
-                        Some(format!(
-                            "Version {} ist verfügbar (installiert: {}).",
+                        Some(trf!("Version {} ist verfügbar (installiert: {}).", "Version {} is available (installed: {}).",
                             p.latest_version.clone().unwrap_or_default(),
                             p.version.clone().unwrap_or_else(|| "?".into())
                         )),
                         None,
-                        Some(button("prov-update", BtnVariant::Outline, BtnSize::Sm, cx).child(lucide("circle-arrow-up").size_4()).child("Aktualisieren").into_any_element()),
+                        Some(button("prov-update", BtnVariant::Outline, BtnSize::Sm, cx).child(lucide("circle-arrow-up").size_4()).child(tr!("Aktualisieren", "Update")).into_any_element()),
                         &t,
                     ));
                 }
@@ -497,14 +505,14 @@ impl Workspace {
                         .flex_wrap()
                         .items_center()
                         .gap_1p5()
-                        .child("Angemeldet")
-                        .when_some(account, |d, acc| d.child("als").child(redacted(id, &acc, &t)))
+                        .child(tr!("Angemeldet", "Signed in"))
+                        .when_some(account, |d, acc| d.child(tr!("als", "as")).child(redacted(id, &acc, &t)))
                         .when_some(p.auth.plan.clone(), |d, plan| d.child(div().text_color(t.muted_foreground).child(format!("· {plan}"))))
                         .into_any_element()
                 } else if !p.installed {
-                    div().child(format!("Installiere {label}, um dich anzumelden.")).into_any_element()
+                    div().child(trf!("Installiere {label}, um dich anzumelden.", "Install {label} to sign in.")).into_any_element()
                 } else {
-                    div().child("Melde dich auf diesem Rechner an.").into_any_element()
+                    div().child(tr!("Melde dich auf diesem Rechner an.", "Sign in on this computer.")).into_any_element()
                 };
                 col = col.child(
                     div()
@@ -514,13 +522,13 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap_6()
-                        .child(div().flex_1().min_w_0().flex().flex_col().gap_0p5().child(div().t_sm().medium().child("Konto")).child(div().t_xs().text_color(t.muted_foreground).child(desc)))
-                        .child(button("prov-acc", BtnVariant::Outline, BtnSize::Sm, cx).child(if signed_in { "Konto wechseln" } else { "Anmelden" })),
+                        .child(div().flex_1().min_w_0().flex().flex_col().gap_0p5().child(div().t_sm().medium().child(tr!("Konto", "Account"))).child(div().t_xs().text_color(t.muted_foreground).child(desc)))
+                        .child(button("prov-acc", BtnVariant::Outline, BtnSize::Sm, cx).child(if signed_in { tr!("Konto wechseln", "Switch account") } else { tr!("Anmelden", "Sign in") })),
                 );
                 col = col.child(setting_row(
-                    "Programm",
-                    Some(p.binary_path.as_deref().map(break_anywhere).unwrap_or_else(|| p.message.clone().unwrap_or_else(|| "Nicht installiert".into()))),
-                    source.map(|src| div().child(format!("Quelle: {src}")).into_any_element()),
+                    tr!("Programm", "Program"),
+                    Some(p.binary_path.as_deref().map(break_anywhere).unwrap_or_else(|| p.message.clone().unwrap_or_else(|| tr!("Nicht installiert", "Not installed").into()))),
+                    source.map(|src| div().child(trf!("Quelle: {src}", "Source: {src}")).into_any_element()),
                     None,
                     &t,
                 ));
@@ -528,18 +536,18 @@ impl Workspace {
             // DevBench's managed Codex: Mindpalace picked the program, the path is shown read-only
             let managed = id == "codex" && st.as_ref().is_some_and(|p| matches!(p.source, Some(mindpalace_core::provider_status::BinarySource::Managed)));
             let f = &self.provider_fields;
-            col = col.child(heading("Laufzeit")).child(if managed {
+            col = col.child(heading(tr!("Laufzeit", "Runtime"))).child(if managed {
                 setting_row(
-                    "Programmpfad",
-                    Some("Von Mindpalace gewählt.".into()),
+                    tr!("Programmpfad", "Program path"),
+                    Some(tr!("Von Mindpalace gewählt.", "Chosen by Mindpalace.").into()),
                     None,
-                    Some(readonly_field(st.as_ref().and_then(|p| p.binary_path.as_deref()).unwrap_or(""), "Nicht installiert", &t)),
+                    Some(readonly_field(st.as_ref().and_then(|p| p.binary_path.as_deref()).unwrap_or(""), tr!("Nicht installiert", "Not installed"), &t)),
                     &t,
                 )
             } else {
                 setting_row(
-                    "Programmpfad",
-                    Some(format!("Pfad zur {}-Programmdatei. Leer lassen für automatische Erkennung.", if id == "codex" { "Codex" } else { "Claude" })),
+                    tr!("Programmpfad", "Program path"),
+                    Some(trf!("Pfad zur {}-Programmdatei. Leer lassen für automatische Erkennung.", "Path to the {} executable. Leave empty to detect it automatically.", if id == "codex" { "Codex" } else { "Claude" })),
                     None,
                     Some(text_field(f.bin(id), &t)),
                     &t,
@@ -547,8 +555,8 @@ impl Workspace {
             });
             if id == "codex" {
                 col = col.child(setting_row(
-                    "CODEX_HOME-Pfad",
-                    Some(if managed { "Gemeinsame Codex-Konfiguration, Sitzungen und Zustand." } else { "Eigenes Codex-Verzeichnis für Konfiguration und Anmeldung." }.into()),
+                    tr!("CODEX_HOME-Pfad", "CODEX_HOME path"),
+                    Some(if managed { tr!("Gemeinsame Codex-Konfiguration, Sitzungen und Zustand.", "Shared Codex configuration, sessions and state.") } else { tr!("Eigenes Codex-Verzeichnis für Konfiguration und Anmeldung.", "Your own Codex directory for configuration and sign-in.") }.into()),
                     None,
                     Some(text_field(&f.codex_home, &t)),
                     &t,
@@ -558,10 +566,9 @@ impl Workspace {
             let effort_label = efforts.iter().find(|(v, _)| *v == ps.effort_default).map(|(_, l)| l.to_string()).unwrap_or_else(|| ps.effort_default.clone());
             let pid = id.to_string();
             col = col.child(setting_row(
-                "Denkaufwand",
-                Some(format!(
-                    "{} Mehr Aufwand dauert länger und verbraucht mehr Kontingent.",
-                    if id == "claude" { "Wird als --effort übergeben." } else { "Wird als model_reasoning_effort übergeben." }
+                tr!("Denkaufwand", "Reasoning effort"),
+                Some(trf!("{} Mehr Aufwand dauert länger und verbraucht mehr Kontingent.", "{} More effort takes longer and uses more of your allowance.",
+                    if id == "claude" { tr!("Wird als --effort übergeben.", "Passed as --effort.") } else { tr!("Wird als model_reasoning_effort übergeben.", "Passed as model_reasoning_effort.") }
                 )),
                 None,
                 Some(
@@ -583,9 +590,9 @@ impl Workspace {
                 ),
                 &t,
             ));
-            col = col.child(heading("Modelle")).child(self.models_section(
+            col = col.child(heading(tr!("Modelle", "Models"))).child(self.models_section(
                 id,
-                "Ausgeblendete Modelle erscheinen nicht in der Modellauswahl. Welches Modell verwendet wird, legst du unter Allgemein fest.",
+                tr!("Ausgeblendete Modelle erscheinen nicht in der Modellauswahl. Welches Modell verwendet wird, legst du unter Allgemein fest.", "Hidden models do not appear in the model picker. You choose which model is used under General."),
                 cx,
             ));
         }
@@ -605,7 +612,7 @@ impl Workspace {
                 ids.insert(0, configured.clone());
             }
             let used = if configured.is_empty() { ids.first().cloned().unwrap_or_default() } else { configured };
-            ids.into_iter().map(|m| { let roles = if m == used { vec!["Schnell", "Standard"] } else { vec![] }; (m.clone(), m, roles) }).collect()
+            ids.into_iter().map(|m| { let roles = if m == used { vec![tr!("Schnell", "Fast"), tr!("Standard", "Default")] } else { vec![] }; (m.clone(), m, roles) }).collect()
         } else {
             let ps = s.provider(id);
             provider_models(id)
@@ -613,10 +620,10 @@ impl Workspace {
                 .map(|(slug, name, value)| {
                     let mut roles = vec![];
                     if ps.model_quick == value {
-                        roles.push("Schnell");
+                        roles.push(tr!("Schnell", "Fast"));
                     }
                     if ps.model_default == value {
-                        roles.push("Standard");
+                        roles.push(tr!("Standard", "Default"));
                     }
                     (slug.to_string(), name.to_string(), roles)
                 })
@@ -631,12 +638,12 @@ impl Workspace {
         let hidden_n = models.iter().filter(|m| is_hidden(&m.0, &m.2)).count();
         let togglable: Vec<String> = models.iter().filter(|m| m.2.is_empty()).map(|m| m.0.clone()).collect();
         let all_hidden = !togglable.is_empty() && togglable.iter().all(|s| hidden.contains(s));
-        let mut counts = if models.len() == 1 { "1 Modell".to_string() } else { format!("{} Modelle", models.len()) };
+        let mut counts = if models.len() == 1 { tr!("1 Modell", "1 model").to_string() } else { trf!("{} Modelle", "{} models", models.len()) };
         if used_n > 0 {
-            counts.push_str(&format!(" · {used_n} verwendet"));
+            counts.push_str(&trf!(" · {used_n} verwendet", " · {used_n} in use"));
         }
         if hidden_n > 0 {
-            counts.push_str(&format!(" · {hidden_n} ausgeblendet"));
+            counts.push_str(&trf!(" · {hidden_n} ausgeblendet", " · {hidden_n} hidden"));
         }
         let pid = id.to_string();
         let mut list = div().flex().flex_col().mt_2().mx(px(-8.));
@@ -646,9 +653,9 @@ impl Workspace {
             let group = if !roles.is_empty() { "used" } else if hid { "hidden" } else { "visible" };
             if group != last_group {
                 let label = match group {
-                    "used" => Some("Verwendet"),
-                    "visible" if used_n > 0 => Some("Alle"),
-                    "hidden" => Some("In der Auswahl ausgeblendet"),
+                    "used" => Some(tr!("Verwendet", "In use")),
+                    "visible" if used_n > 0 => Some(tr!("Alle", "All")),
+                    "hidden" => Some(tr!("In der Auswahl ausgeblendet", "Hidden in the picker")),
                     _ => None,
                 };
                 if let Some(l) = label {
@@ -704,7 +711,7 @@ impl Workspace {
             );
         }
         if models.is_empty() {
-            list = list.child(div().px_2().py_2().t_xs().text_color(t.muted_foreground).child("Für diesen Provider sind keine Modelle bekannt."));
+            list = list.child(div().px_2().py_2().t_xs().text_color(t.muted_foreground).child(tr!("Für diesen Provider sind keine Modelle bekannt.", "No models are known for this provider.")));
         }
         let pid = id.to_string();
         div()
@@ -720,7 +727,7 @@ impl Workspace {
                     .items_center()
                     .gap_2()
                     .when(!togglable.is_empty(), |d| {
-                        d.child(button(SharedString::from(format!("bulk-{id}")), BtnVariant::GhostMuted, BtnSize::Xs, cx).child(if all_hidden { "Alle einblenden" } else { "Alle ausblenden" }).on_click(cx.listener(
+                        d.child(button(SharedString::from(format!("bulk-{id}")), BtnVariant::GhostMuted, BtnSize::Xs, cx).child(if all_hidden { tr!("Alle einblenden", "Show all") } else { tr!("Alle ausblenden", "Hide all") }).on_click(cx.listener(
                             move |ws, _, _, cx| {
                                 let (pid, togglable) = (pid.clone(), togglable.clone());
                                 ws.update_ui(

@@ -22,9 +22,9 @@ pub struct PersonEdit {
 impl Workspace {
     pub fn open_person_editor(&mut self, code: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         let info = code.and_then(|c| self.data.assignee_info.get(c)).cloned().unwrap_or_default();
-        let code_input = cx.new(|cx| InputState::new(window, cx).placeholder("Kürzel, z. B. MS"));
-        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("Voller Name"));
-        let alias_input = cx.new(|cx| InputState::new(window, cx).placeholder("Wird auch genannt (mit Komma getrennt)"));
+        let code_input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Kürzel, z. B. MS", "Initials, e.g. MS")));
+        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Voller Name", "Full name")));
+        let alias_input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Wird auch genannt (mit Komma getrennt)", "Also known as (separated by commas)")));
         code_input.update(cx, |s, cx| {
             s.set_value(code.unwrap_or("").to_string(), window, cx);
             s.focus(window, cx);
@@ -63,13 +63,13 @@ impl Workspace {
             None => {
                 if self.data.assignees.contains(&code) {
                     if let Some(pe) = self.person_edit.as_mut() {
-                        pe.error = Some(format!("{code} gibt es schon."));
+                        pe.error = Some(trf!("{code} gibt es schon.", "{code} already exists."));
                     }
                     cx.notify();
                     return;
                 }
                 let c = code.clone();
-                self.commit_toast(format!("Bearbeiter {code} angelegt"), move |d| people::add_assignee(d, &c), cx);
+                self.commit_toast(trf!("Bearbeiter {code} angelegt", "Added assignee {code}"), move |d| people::add_assignee(d, &c), cx);
             }
             Some(from) if *from != code => {
                 let mut probe = self.data.clone();
@@ -83,21 +83,21 @@ impl Workspace {
                 if !self.data.assignees.contains(from) {
                     // a code that only exists on tasks: put it on the list first
                     let f = from.clone();
-                    self.commit("Bearbeiter übernommen", move |d| people::add_assignee(d, &f), cx);
+                    self.commit(tr!("Bearbeiter übernommen", "Assignee added"), move |d| people::add_assignee(d, &f), cx);
                 }
                 let (f, c) = (from.clone(), code.clone());
-                self.commit_toast(format!("{from} in {code} umbenannt"), move |d| { people::rename_assignee(d, &f, &c).ok(); }, cx);
+                self.commit_toast(trf!("{from} in {code} umbenannt", "Renamed {from} to {code}"), move |d| { people::rename_assignee(d, &f, &c).ok(); }, cx);
             }
             Some(_) => {
                 if !self.data.assignees.contains(&code) {
                     let c = code.clone();
-                    self.commit("Bearbeiter übernommen", move |d| people::add_assignee(d, &c), cx);
+                    self.commit(tr!("Bearbeiter übernommen", "Assignee added"), move |d| people::add_assignee(d, &c), cx);
                 }
             }
         }
         let mut probe = self.data.clone();
         if people::set_assignee_info(&mut probe, &code, &name, &aliases) {
-            let label = if name.trim().is_empty() { format!("Name von {code} entfernt") } else { format!("Name von {code}: {}", name.trim()) };
+            let label = if name.trim().is_empty() { trf!("Name von {code} entfernt", "Name of {code} removed") } else { trf!("Name von {code}: {}", "Name of {code}: {}", name.trim()) };
             let c = code.clone();
             self.commit(label, move |d| { people::set_assignee_info(d, &c, &name, &aliases); }, cx);
         }
@@ -105,7 +105,7 @@ impl Workspace {
     }
 
     pub fn remove_person(&mut self, code: &str, unassign: bool, cx: &mut Context<Self>) {
-        let label = if unassign { format!("Bearbeiter {code} gelöscht") } else { format!("Bearbeiter {code} aus der Liste entfernt") };
+        let label = if unassign { trf!("Bearbeiter {code} gelöscht", "Assignee {code} deleted") } else { trf!("Bearbeiter {code} aus der Liste entfernt", "Assignee {code} removed from the list") };
         let c = code.to_string();
         self.commit_toast(label, move |d| people::remove_assignee(d, &c, unassign), cx);
     }
@@ -119,7 +119,7 @@ impl Workspace {
         }
         let text = people::tasks_to_text(&self.data, &refs);
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.show_toast(if n == 1 { "1 Aufgabe kopiert".to_string() } else { format!("{n} Aufgaben kopiert") }, crate::history::ToastKind::Plain, cx);
+        self.show_toast(if n == 1 { tr!("1 Aufgabe kopiert", "1 task copied").to_string() } else { trf!("{n} Aufgaben kopiert", "{n} tasks copied") }, crate::history::ToastKind::Plain, cx);
     }
 
     pub fn render_person_editor(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -149,20 +149,20 @@ impl Workspace {
             .shadow(modal_shadow(&t))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(div().t_base().semibold().child(match &pe.code {
-                Some(c) => format!("Bearbeiter {c}"),
-                None => "Neuer Bearbeiter".to_string(),
+                Some(c) => trf!("Bearbeiter {c}", "Assignee {c}"),
+                None => tr!("Neuer Bearbeiter", "New assignee").to_string(),
             }))
-            .child(field("Kürzel", &pe.code_input))
-            .child(field("Voller Name", &pe.name_input))
-            .child(field("Weitere Namen", &pe.alias_input))
+            .child(field(tr!("Kürzel", "Initials"), &pe.code_input))
+            .child(field(tr!("Voller Name", "Full name"), &pe.name_input))
+            .child(field(tr!("Weitere Namen", "Other names"), &pe.alias_input))
             .when_some(pe.error.clone(), |d, e| d.child(div().t_xs().text_color(t.destructive_foreground).child(e)))
             .child(
                 div()
                     .flex()
                     .justify_end()
                     .gap_2()
-                    .child(button("pe-cancel", BtnVariant::Ghost, BtnSize::Sm, cx).child("Abbrechen").on_click(cx.listener(|ws, _, w, cx| ws.close_person_editor(w, cx))))
-                    .child(button("pe-save", BtnVariant::Primary, BtnSize::Sm, cx).child("Speichern").on_click(cx.listener(|ws, _, w, cx| ws.save_person(w, cx)))),
+                    .child(button("pe-cancel", BtnVariant::Ghost, BtnSize::Sm, cx).child(tr!("Abbrechen", "Cancel")).on_click(cx.listener(|ws, _, w, cx| ws.close_person_editor(w, cx))))
+                    .child(button("pe-save", BtnVariant::Primary, BtnSize::Sm, cx).child(tr!("Speichern", "Save")).on_click(cx.listener(|ws, _, w, cx| ws.save_person(w, cx)))),
             );
         Some(
             div()

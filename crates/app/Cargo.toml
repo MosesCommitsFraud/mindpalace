@@ -16,6 +16,7 @@ mindpalace-dictation = { path = "../dictation" }
 gpui-kit = "1.0.0"
 serde_json.workspace = true
 anyhow.workspace = true
+dirs.workspace = true
 serde.workspace = true
 image = { version = "0.25", default-features = false }
 smallvec = "1"

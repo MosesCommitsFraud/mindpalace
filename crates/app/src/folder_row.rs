@@ -103,7 +103,7 @@ impl Workspace {
         let sep_w = 12.75 + GAP;
         let part_w: Vec<f32> = path.iter().map(|p| chip_width(&p.name, &[], cx) + GAP + sep_w).collect();
         let more_w = chip_width("+99", &[icon], cx) + GAP;
-        let all_w = chip_width("Alle", &[], cx) + GAP;
+        let all_w = chip_width(tr!("Alle", "All"), &[], cx) + GAP;
         let need = widths.get(leaf_at.unwrap_or(0)).map_or(0., |w| w + GAP + more_w);
         let path_w = |hidden: usize| all_w + part_w[hidden..].iter().sum::<f32>() + if hidden > 0 { more_w + sep_w } else { 0. } + if path.is_empty() { 0. } else { sep_w };
         let most = if leaf.is_some() { path.len() } else { path.len().saturating_sub(1) };
@@ -112,7 +112,7 @@ impl Workspace {
 
         let at_root = path.is_empty() && leaf.is_none();
         let mut row = div().mx(px(-GAP)).flex().min_w_0().items_center().gap_1().px_1().py_0p5();
-        row = row.child(self.subtopic_chip(&topic.id, "all", "Alle", at_root, None, None, cx));
+        row = row.child(self.subtopic_chip(&topic.id, "all", tr!("Alle", "All"), at_root, None, None, cx));
         if hidden > 0 {
             let items = path[..hidden]
                 .iter()

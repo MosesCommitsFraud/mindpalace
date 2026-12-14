@@ -7,14 +7,14 @@ use std::time::Duration;
 pub fn normalize_base_url(raw: &str) -> Result<String, String> {
     let mut s = raw.trim().to_string();
     if s.is_empty() {
-        return Err("Keine Server-Adresse eingetragen.".into());
+        return Err(tr!("Keine Server-Adresse eingetragen.", "No server address entered.").into());
     }
     if !s.contains("://") {
         s = format!("http://{s}");
     }
-    let u = url::Url::parse(&s).map_err(|_| "Die Server-Adresse ist ungültig.".to_string())?;
+    let u = url::Url::parse(&s).map_err(|_| tr!("Die Server-Adresse ist ungültig.", "The server address is not valid.").to_string())?;
     if u.scheme() != "http" && u.scheme() != "https" {
-        return Err("Die Server-Adresse muss mit http:// oder https:// beginnen.".into());
+        return Err(tr!("Die Server-Adresse muss mit http:// oder https:// beginnen.", "The server address must start with http:// or https://.").into());
     }
     let mut p = u.path().trim_end_matches('/').to_string();
     for suffix in ["/audio/transcriptions", "/models"] {
@@ -31,13 +31,13 @@ pub fn normalize_base_url(raw: &str) -> Result<String, String> {
 pub fn parse_response(body: &str, content_type: &str) -> Result<String, String> {
     let t = body.trim();
     if content_type.contains("json") || t.starts_with('{') {
-        let v: serde_json::Value = serde_json::from_str(t).map_err(|_| "Der Server lieferte kein gültiges JSON.".to_string())?;
+        let v: serde_json::Value = serde_json::from_str(t).map_err(|_| tr!("Der Server lieferte kein gültiges JSON.", "The server did not return valid JSON.").to_string())?;
         for k in ["text", "transcript"] {
             if let Some(s) = v.get(k).and_then(|x| x.as_str()) {
                 return Ok(s.trim().to_string());
             }
         }
-        return Err("Die Antwort des Servers enthält keinen Text.".into());
+        return Err(tr!("Die Antwort des Servers enthält keinen Text.", "The server's response contains no text.").into());
     }
     Ok(t.to_string())
 }
@@ -50,10 +50,10 @@ fn http_error_text(status: u16, body: &str) -> String {
         })
         .unwrap_or_else(|| body.trim().chars().take(200).collect());
     let head = match status {
-        401 | 403 => "Zugriff verweigert – API-Schlüssel prüfen".to_string(),
-        404 => "Endpunkt nicht gefunden – Adresse prüfen (meist endet sie auf /v1)".to_string(),
-        413 => "Die Aufnahme ist zu groß für den Server".to_string(),
-        s => format!("Server-Fehler (HTTP {s})"),
+        401 | 403 => tr!("Zugriff verweigert – API-Schlüssel prüfen", "Access denied, check the API key").to_string(),
+        404 => tr!("Endpunkt nicht gefunden – Adresse prüfen (meist endet sie auf /v1)", "Endpoint not found, check the address (it usually ends in /v1)").to_string(),
+        413 => tr!("Die Aufnahme ist zu groß für den Server", "The recording is too large for the server").to_string(),
+        s => trf!("Server-Fehler (HTTP {s})", "Server error (HTTP {s})"),
     };
     if detail.is_empty() { head } else { format!("{head}: {detail}") }
 }
@@ -92,7 +92,7 @@ pub fn transcribe(base_url: &str, model: &str, language: &str, api_key: &str, wa
             parse_response(&text, &ct)
         }
         Err(ureq::Error::Status(code, res)) => Err(http_error_text(code, &res.into_string().unwrap_or_default())),
-        Err(e) => Err(format!("{base} ist nicht erreichbar: {e}")),
+        Err(e) => Err(trf!("{base} ist nicht erreichbar: {e}", "{base} can't be reached: {e}")),
     }
 }
 

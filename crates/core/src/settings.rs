@@ -43,6 +43,7 @@ impl Default for Settings {
             raw: json!({
                 "dataDir": null,
                 "theme": "system",
+                "language": "system",
                 "activeProvider": "claude",
                 "providers": {
                     "claude": { "enabled": true, "binaryPath": "", "modelQuick": "haiku", "modelDefault": "sonnet", "effortQuick": "", "effortDefault": "" },
@@ -66,6 +67,11 @@ impl Settings {
             merge(&mut s.raw, v);
         }
         s
+    }
+
+    /// The interface language: chosen in the setup window or under Darstellung, otherwise the one of Windows.
+    pub fn language(&self) -> crate::i18n::Lang {
+        crate::i18n::Lang::parse(&self.str("/language")).unwrap_or_else(crate::i18n::Lang::system)
     }
 
     /// Sets a value by JSON pointer ("/providers/local/model"), creating objects on the way.

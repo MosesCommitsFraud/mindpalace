@@ -146,7 +146,7 @@ pub fn parse_recurrence(raw: &str) -> Option<Recurrence> {
     Some(Recurrence { kind: kind.clone(), interval: (n > 1 && kind != "weekdays").then_some(n) })
 }
 
-pub const URGENT_WORDS: [&str; 6] = ["dringend", "asap", "sofort", "heute noch", "eilig", "urgent"];
+pub const URGENT_WORDS: [&str; 8] = ["dringend", "asap", "sofort", "heute noch", "eilig", "urgent", "immediately", "right away"];
 
 pub fn looks_urgent(note: &str) -> bool {
     let l = note.to_lowercase();

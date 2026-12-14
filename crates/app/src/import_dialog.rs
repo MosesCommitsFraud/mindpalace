@@ -25,11 +25,11 @@ impl Workspace {
 
     /// "Sicherung oder Gedankenbuch importieren …": pick a .zip / .json and show what was recognised.
     pub fn import_backup(&mut self, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Sicherung importieren".into()) });
+        let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr!("Sicherung importieren", "Import backup").into()) });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else { return };
             let Some(path) = paths.into_iter().next() else { return };
-            let parsed = cx.background_spawn(async move { std::fs::read(&path).map_err(|e| format!("Die Datei konnte nicht gelesen werden: {e}")).and_then(|b| import::parse_backup(&b)) }).await;
+            let parsed = cx.background_spawn(async move { std::fs::read(&path).map_err(|e| trf!("Die Datei konnte nicht gelesen werden: {e}", "Couldn't read the file: {e}")).and_then(|b| import::parse_backup(&b)) }).await;
             this.update(cx, |this, cx| {
                 match parsed {
                     Ok(backup) => this.import = Some(ImportState { backup }),
@@ -92,17 +92,17 @@ impl Workspace {
         let note = |text: String| div().flex().gap_2().child(lucide("circle-check").size_3p5().flex_shrink_0().mt(px(1.))).child(div().min_w_0().flex_1().child(text));
         let mut notes = vec![];
         if unsorted > 0 {
-            notes.push(format!("{unsorted} Einträge ohne Thema landen unter „Unsortiert“."));
+            notes.push(trf!("{unsorted} Einträge ohne Thema landen unter „Unsortiert“.", "{unsorted} entries without a topic will go to “Unsorted”."));
         }
         if !new_people.is_empty() {
-            notes.push(format!("Neue Kürzel werden angelegt: {}.", new_people.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")));
+            notes.push(trf!("Neue Kürzel werden angelegt: {}.", "New assignees will be created: {}.", new_people.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")));
         }
         notes.push(if updates > 0 {
-            format!("{updates} Themen oder Einträge gibt es schon; sie werden mit dem Stand aus der Datei überschrieben.")
+            trf!("{updates} Themen oder Einträge gibt es schon; sie werden mit dem Stand aus der Datei überschrieben.", "{updates} topics or entries already exist and will be replaced by the version in the file.")
         } else {
-            "Nichts davon gibt es schon. Vorhandene Daten bleiben unverändert.".into()
+            tr!("Nichts davon gibt es schon. Vorhandene Daten bleiben unverändert.", "Everything in it is new. Your existing data stays untouched.").into()
         });
-        notes.push("Rückgängig ist danach mit Strg+Z möglich.".into());
+        notes.push(tr!("Rückgängig ist danach mit Strg+Z möglich.", "You can undo this with Ctrl+Z afterwards.").into());
         let total = data.topics.len() + data.entries.len();
         let with_bullets = thoughts.iter().filter(|e| !e.bullets.is_empty()).count();
         let pinned = thoughts.iter().filter(|e| e.pinned).count();
@@ -126,11 +126,11 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(div().t_base().semibold().child(if gb { "Aus dem Gedankenbuch übernehmen" } else { "Sicherung importieren" }))
+                    .child(div().t_base().semibold().child(if gb { tr!("Aus dem Gedankenbuch übernehmen", "Import from Gedankenbuch") } else { tr!("Sicherung importieren", "Import backup") }))
                     .child(div().t_sm().text_color(t.muted_foreground).child(if gb {
-                        "Die Datei stammt aus dem alten Gedankenbuch-Artifact. Das wurde darin erkannt:"
+                        tr!("Die Datei stammt aus dem alten Gedankenbuch-Artifact. Das wurde darin erkannt:", "This file comes from the old Gedankenbuch artifact. Here is what it contains:")
                     } else {
-                        "Das wurde in der Mindpalace-Sicherung erkannt:"
+                        tr!("Das wurde in der Mindpalace-Sicherung erkannt:", "Here is what this Mindpalace backup contains:")
                     })),
             )
             .child(
@@ -142,11 +142,11 @@ impl Workspace {
                     .border_1()
                     .border_color(a(t.border, 0.7))
                     .bg(t.card)
-                    .child(stat("folder", "Themen", data.topics.len(), join(vec![nz(sub_topics, "Unterthemen"), nz(arch_topics, "archiviert")])))
-                    .child(stat("lightbulb", "Gedanken", thoughts.len(), join(vec![nz(with_bullets, "mit Stichpunkten"), nz(pinned, "angeheftet")])))
-                    .child(stat("list-todo", "Aufgaben", tasks.len(), join(vec![format!("{open} offen"), nz(tasks.len() - open, "erledigt"), nz(urgent, "dringend")])))
-                    .child(stat("archive", "Archiv", archived, String::new()))
-                    .child(stat("users", "Bearbeiter", people.len(), people.iter().take(8).cloned().collect::<Vec<_>>().join(", ")).border_b_0()),
+                    .child(stat("folder", tr!("Themen", "Topics"), data.topics.len(), join(vec![nz(sub_topics, tr!("Unterthemen", "subtopics")), nz(arch_topics, tr!("archiviert", "archived"))])))
+                    .child(stat("lightbulb", tr!("Gedanken", "Thoughts"), thoughts.len(), join(vec![nz(with_bullets, tr!("mit Stichpunkten", "with bullet points")), nz(pinned, tr!("angeheftet", "pinned"))])))
+                    .child(stat("list-todo", tr!("Aufgaben", "Tasks"), tasks.len(), join(vec![trf!("{open} offen", "{open} open"), nz(tasks.len() - open, tr!("erledigt", "done")), nz(urgent, tr!("dringend", "urgent"))])))
+                    .child(stat("archive", tr!("Archiv", "Archive"), archived, String::new()))
+                    .child(stat("users", tr!("Bearbeiter", "Assignees"), people.len(), people.iter().take(8).cloned().collect::<Vec<_>>().join(", ")).border_b_0()),
             )
             .child(div().flex().flex_col().gap_1p5().t_xs().text_color(t.muted_foreground).children(notes.into_iter().map(note)))
             .child(
@@ -154,14 +154,14 @@ impl Workspace {
                     .flex()
                     .justify_end()
                     .gap_2()
-                    .child(button("imp-cancel", BtnVariant::Ghost, BtnSize::Sm, cx).child("Abbrechen").on_click(cx.listener(|ws, _, _, cx| {
+                    .child(button("imp-cancel", BtnVariant::Ghost, BtnSize::Sm, cx).child(tr!("Abbrechen", "Cancel")).on_click(cx.listener(|ws, _, _, cx| {
                         ws.import = None;
                         cx.notify();
                     })))
                     .child(
                         button("imp-apply", BtnVariant::Primary, BtnSize::Sm, cx)
                             .child(lucide("file-braces").size_4())
-                            .child(format!("{total} übernehmen"))
+                            .child(trf!("{total} übernehmen", "Import {total}"))
                             .on_click(cx.listener(|ws, _, _, cx| ws.apply_import(cx))),
                     ),
             );
@@ -209,7 +209,7 @@ impl Workspace {
         let text = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
         match import::parse_text_import(&text, None) {
             Some(m) => self.import_message(m, cx),
-            None => self.show_toast("Die Zwischenablage ist leer.", crate::history::ToastKind::Plain, cx),
+            None => self.show_toast(tr!("Die Zwischenablage ist leer.", "The clipboard is empty."), crate::history::ToastKind::Plain, cx),
         }
     }
 
@@ -219,7 +219,7 @@ impl Workspace {
         let usable: Vec<std::path::PathBuf> = paths.iter().filter(|p| import::is_importable_file(&name_of(p))).cloned().collect();
         let Some(first) = usable.first().cloned() else {
             if let Some(p) = paths.first() {
-                self.show_toast(format!("„{}“ kann nicht importiert werden – nur .msg, .eml, Text oder Links.", name_of(p)), crate::history::ToastKind::Plain, cx);
+                self.show_toast(trf!("„{}“ kann nicht importiert werden – nur .msg, .eml, Text oder Links.", "“{}” cannot be imported, only .msg, .eml, text or links.", name_of(p)), crate::history::ToastKind::Plain, cx);
             }
             return;
         };
@@ -232,14 +232,14 @@ impl Workspace {
                 match res {
                     Ok(m) => this.import_message(m, cx),
                     Err((e, fallback)) => {
-                        this.show_toast(format!("„{name}“ konnte nicht gelesen werden: {e}"), crate::history::ToastKind::Plain, cx);
+                        this.show_toast(trf!("„{name}“ konnte nicht gelesen werden: {e}", "Couldn't read “{name}”: {e}"), crate::history::ToastKind::Plain, cx);
                         if let Some(f) = fallback {
                             this.import_message(f, cx);
                         }
                     }
                 }
                 if more {
-                    this.show_toast(format!("Nur „{name}“ übernommen – bitte Dateien einzeln ablegen."), crate::history::ToastKind::Plain, cx);
+                    this.show_toast(trf!("Nur „{name}“ übernommen – bitte Dateien einzeln ablegen.", "Only “{name}” was imported. Please drop one file at a time."), crate::history::ToastKind::Plain, cx);
                 }
             })
             .ok();
@@ -249,7 +249,7 @@ impl Workspace {
 
     /// "Datei importieren …" (.msg, .eml, .txt, .html).
     pub fn pick_import_file(&mut self, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Nachricht importieren".into()) });
+        let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr!("Nachricht importieren", "Import message").into()) });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else { return };
             this.update(cx, |this, cx| this.import_files(paths, cx)).ok();
@@ -261,7 +261,7 @@ impl Workspace {
     /// else one plain task draft). The source line becomes entry.original.
     pub fn import_message(&mut self, msg: ImportedMessage, cx: &mut Context<Self>) {
         if matches!(self.formulating, Formulating::Running) {
-            self.show_toast("Es läuft gerade schon eine Ausformulierung.", crate::history::ToastKind::Plain, cx);
+            self.show_toast(tr!("Es läuft gerade schon eine Ausformulierung.", "Another note is still being written up."), crate::history::ToastKind::Plain, cx);
             return;
         }
         // the composer (and its proposals) is hidden in trash / archive / people
@@ -276,7 +276,7 @@ impl Workspace {
             let title: String = [msg.subject.as_str(), first, msg.file_name.as_deref().unwrap_or("")]
                 .into_iter()
                 .find(|s| !s.is_empty())
-                .unwrap_or("Importierte Nachricht")
+                .unwrap_or(tr!("Importierte Nachricht", "Imported message"))
                 .chars()
                 .take(90)
                 .collect();
@@ -288,7 +288,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.show_toast(format!("Werte aus: {line}"), crate::history::ToastKind::Plain, cx);
+        self.show_toast(trf!("Werte aus: {line}", "Analyzing: {line}"), crate::history::ToastKind::Plain, cx);
         let prompt = import::build_import_prompt(&msg, &self.data, context_topic.as_deref());
         let settings = self.settings.clone();
         let body = msg.body.clone();
@@ -300,7 +300,7 @@ impl Workspace {
             let secs = started.elapsed().as_secs_f32();
             this.update(cx, |this, cx| {
                 let (drafts, provider, model) = match res.map_err(|e| e.to_string()).and_then(|ok| {
-                    serde_json::from_value::<Formulated>(ok.data).map(|f| (f, ok.provider, ok.model)).map_err(|e| format!("Antwort unlesbar: {e}"))
+                    serde_json::from_value::<Formulated>(ok.data).map(|f| (f, ok.provider, ok.model)).map_err(|e| trf!("Antwort unlesbar: {e}", "Couldn't read the AI's answer: {e}"))
                 }) {
                     Ok((f, provider, model)) => {
                         let resolved = resolve_formulated(f.entries, &this.data);
@@ -308,7 +308,7 @@ impl Workspace {
                         (if list.is_empty() { plain } else { list }, provider, model)
                     }
                     Err(e) => {
-                        this.show_toast(format!("Import ausformulieren fehlgeschlagen: {e}"), crate::history::ToastKind::Plain, cx);
+                        this.show_toast(trf!("Import ausformulieren fehlgeschlagen: {e}", "Couldn't write up the import: {e}"), crate::history::ToastKind::Plain, cx);
                         (plain, String::new(), None)
                     }
                 };

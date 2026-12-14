@@ -64,8 +64,19 @@ pub struct Formulated {
     pub entries: Vec<FormulatedEntry>,
 }
 
-const STYLE_RULES: &str = "Formulierungsregeln:
-- Sprache: Deutsch, sachlich, knapp.
+/// The language the model writes in: the interface language (the instructions themselves stay German).
+pub fn output_language() -> &'static str {
+    tr!(
+        "Sprache: Deutsch, sachlich, knapp.",
+        "Sprache: Schreibe ALLE ausgegebenen Texte auf Englisch, sachlich, knapp, auch wenn Notiz oder Material deutsch sind. Die deutschen Beispiele hier zeigen nur die Form. Namen, Kürzel und vorhandene Themennamen bleiben, wie sie sind."
+    )
+}
+
+fn style_rules() -> String {
+    format!("Formulierungsregeln:\n- {}\n{STYLE_RULES}", output_language())
+}
+
+const STYLE_RULES: &str = "\
 - Aufgaben werden IMMER allgemein formuliert: kein „ich“, „wir“, „du“, „mein“, „unser“. Titel und Unteraufgaben im Infinitiv (z. B. „Angebot an Müller schicken“). Beschreibung in 1–2 neutralen Sätzen (z. B. „Das Angebot muss bis Freitag raus.“).
 - Gedanken ebenfalls sachlich und möglichst ohne Ich-Form.
 - Hänge NIE den Themennamen oder ein Kürzel in Klammern an Titel oder Text an (also nicht „… (MS2)“).
@@ -197,6 +208,7 @@ pub fn build_formulate_prompt_with(note: &str, data: &MindpalaceData, topic_id: 
 
     let list = |v: &[String], empty: &str| if v.is_empty() { format!("- {empty}") } else { v.iter().map(|x| format!("- {x}")).collect::<Vec<_>>().join("\n") };
 
+    let style_rules = style_rules();
     format!(
         "{intro}
 
@@ -215,7 +227,7 @@ Regeln für die Einträge:
 - subtasks: nur bei Aufgaben, sonst leer.
 {RECURRENCE_RULE}
 
-{STYLE_RULES}
+{style_rules}
 
 Abgleich mit vorhandenen Themen und Personen (wichtig):
 - Der Nutzer redet oft einfach frei drauflos (Diktat). Namen kommen dann falsch geschrieben, klein, getrennt oder lautschriftlich an: „Litev“/„Lithef“ kann „LITEF“ sein, „MS 2“/„em es zwei“ ist „MS2“, „Schmidt“ kann „Schmitt“ sein. Ordne solche Wörter dem passenden vorhandenen Thema bzw. der vorhandenen Person zu, wenn die Ähnlichkeit klar ist.
@@ -299,6 +311,7 @@ pub fn build_entries_summary_prompt(data: &MindpalaceData, what: &str, list: &[&
         s
     };
     let entries = list.iter().map(|e| fmt(e)).collect::<Vec<_>>().join("\n");
+    let style_rules = style_rules();
     format!(
         "Fasse {what} knapp zusammen. Unten stehen die Gedanken und Aufgaben dazu.
 - text: 2 bis 4 Sätze Fließtext: wo es steht, was entschieden oder festgehalten ist (Zahlen, Termine), was als Nächstes ansteht. Keine Aufzählung.
@@ -308,7 +321,7 @@ pub fn build_entries_summary_prompt(data: &MindpalaceData, what: &str, list: &[&
   - what: was konkret zu tun ist, im Infinitiv, max. ~70 Zeichen.
 VERBOTEN: Einleitungen, Beschreibungen worum es im Thema geht oder was für Aufgaben das sind (also nicht „X bündelt Aufgaben rund um …“), Bewertungen, allgemeine Ratschläge.
 Reiner Text ohne Markdown-Zeichen.
-{STYLE_RULES}
+{style_rules}
 
 Heute: {}
 Einträge:
@@ -411,10 +424,11 @@ pub fn merge_schema() -> Value {
 /// ai.ts buildStepsPrompt: 2–6 new subtasks for a task.
 pub fn build_steps_prompt(e: &Entry, path: &str) -> String {
     let subs = if e.subtasks.is_empty() { "- (keine)".to_string() } else { e.subtasks.iter().map(|s| format!("- {}", s.text)).collect::<Vec<_>>().join("\n") };
+    let style_rules = style_rules();
     format!(
         "Zerlege die folgende Aufgabe in 2–6 konkrete, umsetzbare Unteraufgaben. Nenne nur neue Schritte, die nicht schon als Unteraufgabe existieren.
 
-{STYLE_RULES}
+{style_rules}
 
 Thema: {path}
 Aufgabe: {}
@@ -428,13 +442,14 @@ Aufgabe: {}
 /// ai.ts buildStructurePrompt: a long thought as core sentence plus bullets.
 pub fn build_structure_prompt(e: &Entry, path: &str) -> String {
     let text = std::iter::once(e.body.as_str()).chain(e.bullets.iter().map(String::as_str)).filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
+    let style_rules = style_rules();
     format!(
         "Strukturiere den folgenden Gedanken um: ein Kernsatz plus Stichpunkte.
 - Behalte ALLE Fakten, Namen, Zahlen und Entscheidungen. Nichts weglassen, nichts erfinden – nur ordnen.
 - title: auf die Kernaussage geschärft (max. ~60 Zeichen).
 - core: ein Satz mit der Kernaussage.
 - bullets: 2–8 Stichpunkte im Format „Stichwort: Inhalt“ (z. B. „Stand: …“, „Entscheidung: …“, „Offen: …“).
-{STYLE_RULES}
+{style_rules}
 
 Thema: {path}
 Titel: {}
@@ -462,6 +477,7 @@ pub fn build_merge_prompt(target: &Entry, source: &Entry, path: &str) -> String 
         s
     };
     let task = target.is_task();
+    let style_rules = style_rules();
     format!(
         "Zwei Einträge beschreiben dasselbe. Führe den zweiten in den ersten ({}) zusammen.
 - Behalte ALLE Fakten, Namen, Zahlen und Termine aus beiden. Nichts erfinden, Doppeltes nur einmal.
@@ -469,7 +485,7 @@ pub fn build_merge_prompt(target: &Entry, source: &Entry, path: &str) -> String 
 - body: {}
 - bullets: {}
 - subtasks: {}
-{STYLE_RULES}
+{style_rules}
 
 Thema: {path}
 

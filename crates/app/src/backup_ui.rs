@@ -15,7 +15,7 @@ impl Workspace {
         let (name, bytes) = match mindpalace_core::backup::backup_zip(&self.data) {
             Ok(x) => x,
             Err(e) => {
-                self.show_toast(format!("Sicherung fehlgeschlagen: {e:#}"), crate::history::ToastKind::Plain, cx);
+                self.show_toast(trf!("Sicherung fehlgeschlagen: {e:#}", "Backup failed: {e:#}"), crate::history::ToastKind::Plain, cx);
                 return;
             }
         };
@@ -26,8 +26,8 @@ impl Workspace {
             let res = std::fs::write(&path, &bytes);
             this.update(cx, |this, cx| {
                 let msg = match res {
-                    Ok(()) => format!("Sicherung gespeichert: {}", path.display()),
-                    Err(e) => format!("Sicherung fehlgeschlagen: {e}"),
+                    Ok(()) => trf!("Sicherung gespeichert: {}", "Backup saved: {}", path.display()),
+                    Err(e) => trf!("Sicherung fehlgeschlagen: {e}", "Backup failed: {e}"),
                 };
                 this.show_toast(msg, crate::history::ToastKind::Plain, cx);
             })

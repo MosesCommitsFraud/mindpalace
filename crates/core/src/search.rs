@@ -32,7 +32,8 @@ pub fn fold(text: &str) -> String {
     out
 }
 
-const STOPWORDS: &str = "aber alle alles als also am an auch auf aus bei bin bis bist da damit dann das dass dein deine dem den der des dessen die dies diese dieser dieses doch dort du durch ein eine einem einen einer eines er es etwas euch fuer gibt hab habe haben hat hatte hier ich ihm ihn ihr ihre im in ist ja jede jeder jetzt kann kein keine man mehr mein meine mich mir mit muss nach nicht noch nur ob oder ohne sein seine sich sie sind so soll sollte ueber um und uns unser unter vom von vor war waren was weil welche wenn wer werden wie wieder wir wird wo wurde zu zum zur zwischen fasse zusammen bitte zeige zeig gib sag sage welcher welches wann warum wieso gerade eigentlich mal";
+const STOPWORDS: &str = "aber alle alles als also am an auch auf aus bei bin bis bist da damit dann das dass dein deine dem den der des dessen die dies diese dieser dieses doch dort du durch ein eine einem einen einer eines er es etwas euch fuer gibt hab habe haben hat hatte hier ich ihm ihn ihr ihre im in ist ja jede jeder jetzt kann kein keine man mehr mein meine mich mir mit muss nach nicht noch nur ob oder ohne sein seine sich sie sind so soll sollte ueber um und uns unser unter vom von vor war waren was weil welche wenn wer werden wie wieder wir wird wo wurde zu zum zur zwischen fasse zusammen bitte zeige zeig gib sag sage welcher welches wann warum wieso gerade eigentlich mal \
+    the and or but if then than that this these those is are was were be been being do does did have has had can could should would will shall may might must not no yes of in on at by for from to with without about into over under between as it its he she they them their his her we us our you your me my what which who whom whose when where why how all any some more most please show give tell list summarize summarise";
 
 fn stopwords() -> &'static HashSet<&'static str> {
     static S: std::sync::OnceLock<HashSet<&'static str>> = std::sync::OnceLock::new();
@@ -191,30 +192,31 @@ fn weekday(d: NaiveDate) -> &'static str {
 /// DATE_RE of search.ts on folded words.
 fn is_date_question(folded: &str) -> bool {
     const EXACT: [&str; 15] = ["bis", "wann", "heute", "morgen", "uebermorgen", "wochenende", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag", "datum", "bald"];
-    const PREFIX: [&str; 7] = ["faellig", "frist", "deadline", "termin", "woche", "ueberfaellig", "monat"];
-    words(folded).any(|w| EXACT.contains(&w) || w == "demnaechst" || PREFIX.iter().any(|p| w.starts_with(p)))
+    const EXACT_EN: [&str; 14] = ["when", "today", "tomorrow", "weekend", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "date", "soon", "until"];
+    const PREFIX: [&str; 12] = ["faellig", "frist", "deadline", "termin", "woche", "ueberfaellig", "monat", "due", "overdue", "appointment", "week", "month"];
+    words(folded).any(|w| EXACT.contains(&w) || EXACT_EN.contains(&w) || w == "demnaechst" || PREFIX.iter().any(|p| w.starts_with(p)))
 }
 
 /// OPEN_RE of search.ts on folded words.
 fn is_open_question(folded: &str) -> bool {
     let ws: Vec<&str> = words(folded).collect();
-    ws.iter().any(|w| w.starts_with("offen") || w.starts_with("erledig") || w.starts_with("dringend") || matches!(*w, "todo" | "todos" | "aufgabe" | "aufgaben"))
+    ws.iter().any(|w| w.starts_with("offen") || w.starts_with("erledig") || w.starts_with("dringend") || matches!(*w, "todo" | "todos" | "aufgabe" | "aufgaben" | "open" | "done" | "finished" | "completed" | "urgent" | "task" | "tasks"))
         || ws.windows(2).any(|p| (p[0] == "zu" && p[1] == "tun") || (p[0] == "to" && (p[1] == "do" || p[1] == "dos")))
 }
 
 /// search.ts recencyWindow: "seit gestern", "letzte Woche", "diesen Monat" → days.
 fn recency_window(q: &str) -> Option<i64> {
     let f = fold(q);
-    if f.contains("gestern") {
+    if f.contains("gestern") || f.contains("yesterday") {
         return Some(2);
     }
     let ws: Vec<&str> = words(&f).collect();
-    let lead = |w: &str| w == "seit" || w.starts_with("letzte") || w.starts_with("vergangene") || w.starts_with("diese");
+    let lead = |w: &str| w == "seit" || w.starts_with("letzte") || w.starts_with("vergangene") || w.starts_with("diese") || matches!(w, "since" | "last" | "past" | "this");
     let pair = |second: &str| ws.windows(2).any(|p| lead(p[0]) && p[1].starts_with(second));
-    if pair("woche") || f.contains("neulich") || f.contains("kuerzlich") || f.contains("zuletzt") || ws.windows(2).any(|p| p[0].starts_with("neu") && p[1].starts_with("eintraeg")) {
+    if pair("woche") || pair("week") || ws.iter().any(|w| matches!(*w, "recent" | "recently" | "lately")) || f.contains("neulich") || f.contains("kuerzlich") || f.contains("zuletzt") || ws.windows(2).any(|p| p[0].starts_with("neu") && p[1].starts_with("eintraeg")) {
         return Some(8);
     }
-    if pair("monat") {
+    if pair("monat") || pair("month") {
         return Some(31);
     }
     None

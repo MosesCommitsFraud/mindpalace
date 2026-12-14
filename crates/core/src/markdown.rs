@@ -57,7 +57,7 @@ impl<'a> TopicIndex<'a> {
 
     pub fn path_label(&self, id: Option<&str>) -> String {
         if id.is_none() {
-            return "Unsortiert".into();
+            return tr!("Unsortiert", "Unsorted").into();
         }
         self.path(id).iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(" › ")
     }
@@ -71,17 +71,17 @@ fn safe_name(name: &str) -> String {
     let cleaned: String = name.chars().map(|c| if "<>:\"/\\|?*".contains(c) || (c as u32) < 0x20 { '_' } else { c }).collect();
     let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     let cut: String = collapsed.trim().chars().take(80).collect();
-    if cut.is_empty() { "Thema".into() } else { cut }
+    if cut.is_empty() { tr!("Thema", "Topic").into() } else { cut }
 }
 
 fn entry_md(e: &Entry) -> String {
     let mut lines = vec![];
     let mut meta = vec![];
     if e.urgent {
-        meta.push("**dringend**".to_string());
+        meta.push(tr!("**dringend**", "**urgent**").to_string());
     }
     if let Some(d) = &e.due {
-        meta.push(format!("fällig {d}"));
+        meta.push(trf!("fällig {d}", "due {d}"));
     }
     let assignee = e.assignee.as_deref().map(|a| format!(" [{a}]")).unwrap_or_default();
     if e.is_task() {
@@ -115,7 +115,7 @@ fn section(title: &str, list: &[&Entry]) -> String {
 /// `new Date(ms).toLocaleDateString("de-DE")` = "7.12.2026".
 fn de_date(ms: i64) -> String {
     use chrono::{Datelike, Local, TimeZone};
-    Local.timestamp_millis_opt(ms).single().map(|t| format!("{}.{}.{}", t.day(), t.month(), t.year())).unwrap_or_default()
+    Local.timestamp_millis_opt(ms).single().map(|t| trf!("{}.{}.{}", "{}/{}/{}", t.day(), t.month(), t.year())).unwrap_or_default()
 }
 
 fn topic_body(idx: &TopicIndex, data: &MindpalaceData, topic_id: &str, depth: usize, archived: bool) -> String {
@@ -133,14 +133,14 @@ fn topic_body(idx: &TopicIndex, data: &MindpalaceData, topic_id: &str, depth: us
         && !archived
         && let Some(s) = &t.summary
     {
-        out += &format!("> **Zusammenfassung** ({})\n>\n> {}\n\n", de_date(s.at), s.text.replace('\n', "\n> "));
+        out += &trf!("> **Zusammenfassung** ({})\n>\n> {}\n\n", "> **Summary** ({})\n>\n> {}\n\n", de_date(s.at), s.text.replace('\n', "\n> "));
     }
     let tasks: Vec<&Entry> = own.iter().copied().filter(|e| e.is_task() && !e.done).collect();
     let thoughts: Vec<&Entry> = own.iter().copied().filter(|e| !e.is_task()).collect();
     let done: Vec<&Entry> = own.iter().copied().filter(|e| e.is_task() && e.done).collect();
-    out += &section("Aufgaben", &tasks);
-    out += &section("Gedanken", &thoughts);
-    out += &section("Erledigt", &done);
+    out += &section(tr!("Aufgaben", "Tasks"), &tasks);
+    out += &section(tr!("Gedanken", "Thoughts"), &thoughts);
+    out += &section(tr!("Erledigt", "Done"), &done);
     for c in idx.children.get(&Some(topic_id)).map(Vec::as_slice).unwrap_or(&[]) {
         out += &topic_body(idx, data, &c.id, depth + 1, archived);
     }
@@ -170,7 +170,7 @@ pub fn build_markdown_files(data: &MindpalaceData) -> BTreeMap<String, String> {
         let done: Vec<&Entry> = unsorted.iter().copied().filter(|e| e.is_task() && e.done).collect();
         files.insert(
             "Themen/Unsortiert.md".into(),
-            format!("# Unsortiert\n\n{}{}{}", section("Aufgaben", &tasks), section("Gedanken", &thoughts), section("Erledigt", &done)).trim_end().to_string() + "\n",
+            trf!("# Unsortiert\n\n{}{}{}", "# Unsorted\n\n{}{}{}", section(tr!("Aufgaben", "Tasks"), &tasks), section(tr!("Gedanken", "Thoughts"), &thoughts), section(tr!("Erledigt", "Done"), &done)).trim_end().to_string() + "\n",
         );
     }
     let archived: Vec<&Entry> = data.entries.iter().filter(|e| e.archived || idx.is_archived(e.topic_id.as_deref())).collect();
@@ -184,7 +184,7 @@ pub fn build_markdown_files(data: &MindpalaceData) -> BTreeMap<String, String> {
             }
         }
         by_path.sort_by_key(|(k, _)| de_key(k));
-        let mut md = "# Archiv\n\n".to_string();
+        let mut md = tr!("# Archiv\n\n", "# Archive\n\n").to_string();
         for (p, list) in by_path {
             md += &format!("## {p}\n\n{}\n\n", list.iter().map(|e| entry_md(e)).collect::<Vec<_>>().join("\n"));
         }

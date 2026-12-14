@@ -17,10 +17,10 @@ pub fn now_ms() -> i64 {
     Local::now().timestamp_millis()
 }
 
-/// Intl de-DE short month names ("Dez.", "März", "Juni").
-const MONTHS: [&str; 12] = ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."];
-/// Intl de-DE short weekdays, Monday first.
-const WEEKDAYS_SHORT: [&str; 7] = ["Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa.", "So."];
+/// Intl de-DE short month names ("Dez.", "März", "Juni") / English ones.
+fn month_short(month0: u32) -> &'static str {
+    tr!(["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."], ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])[month0.min(11) as usize]
+}
 
 fn parse_iso(iso: &str) -> Option<chrono::NaiveDate> {
     chrono::NaiveDate::parse_from_str(iso, "%Y-%m-%d").ok()
@@ -35,23 +35,23 @@ pub fn days_until(iso: &str) -> Option<i64> {
 pub fn format_date_time(ms: i64) -> String {
     use chrono::{TimeZone, Timelike};
     let Some(t) = Local.timestamp_millis_opt(ms).single() else { return String::new() };
-    format!("{}. {}, {:02}:{:02}", t.day(), MONTHS[t.month0() as usize], t.hour(), t.minute())
+    format!("{}, {:02}:{:02}", format_day_month(t.date_naive()), t.hour(), t.minute())
 }
 
-/// "11. Dez."
+/// "11. Dez." / "11 Dec"
 pub fn format_day_month(d: chrono::NaiveDate) -> String {
-    format!("{}. {}", d.day(), MONTHS[d.month0() as usize])
+    trf!("{}. {}", "{} {}", d.day(), month_short(d.month0()))
 }
 
 /// model.ts formatDue: heute / morgen / gestern / "3 T. überfällig" / "Fr., 11. Dez." (within a week) / "11. Dez.".
 pub fn format_due(iso: &str) -> String {
     let (Some(date), Some(d)) = (parse_iso(iso), days_until(iso)) else { return iso.to_string() };
     match d {
-        0 => "heute".into(),
-        1 => "morgen".into(),
-        -1 => "gestern".into(),
-        d if d < 0 => format!("{} T. überfällig", -d),
-        d if d < 7 => format!("{}, {}", WEEKDAYS_SHORT[date.weekday().num_days_from_monday() as usize], format_day_month(date)),
+        0 => tr!("heute", "today").into(),
+        1 => tr!("morgen", "tomorrow").into(),
+        -1 => tr!("gestern", "yesterday").into(),
+        d if d < 0 => trf!("{} T. überfällig", "{}d overdue", -d),
+        d if d < 7 => format!("{}, {}", weekday_short(date), format_day_month(date)),
         _ => format_day_month(date),
     }
 }
@@ -77,18 +77,14 @@ mod tests {
 pub fn format_date(ms: i64) -> String {
     use chrono::TimeZone;
     let Some(t) = Local.timestamp_millis_opt(ms).single() else { return String::new() };
-    format!("{}. {} {}", t.day(), MONTHS[t.month0() as usize], t.year())
+    format!("{} {}", format_day_month(t.date_naive()), t.year())
 }
-
-const WD_SHORT: [&str; 7] = ["Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa.", "So."];
-const MON_SHORT: [&str; 12] = ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."];
-const MON_LONG: [&str; 12] = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 
 /// DatePicker.tsx label: "Mo., 7. Dez." (with the year when it is not this year), optionally ", 09:00".
 pub fn picker_label(date: chrono::NaiveDate, time: Option<&str>) -> String {
     use chrono::Datelike;
     let this_year = chrono::Local::now().year();
-    let mut s = format!("{}, {}. {}", WD_SHORT[date.weekday().num_days_from_monday() as usize], date.day(), MON_SHORT[date.month0() as usize]);
+    let mut s = format!("{}, {}", weekday_short(date), format_day_month(date));
     if date.year() != this_year {
         s += &format!(" {}", date.year());
     }
@@ -100,12 +96,16 @@ pub fn picker_label(date: chrono::NaiveDate, time: Option<&str>) -> String {
 
 pub fn weekday_short(date: chrono::NaiveDate) -> &'static str {
     use chrono::Datelike;
-    WD_SHORT[date.weekday().num_days_from_monday() as usize]
+    tr!(["Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa.", "So."], ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])[date.weekday().num_days_from_monday() as usize]
 }
 
 /// "Dezember 2026".
 pub fn month_label(year: i32, month0: u32) -> String {
-    format!("{} {year}", MON_LONG[month0.min(11) as usize])
+    let names = tr!(
+        ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"],
+        ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    );
+    format!("{} {year}", names[month0.min(11) as usize])
 }
 
 /// 6×7 days starting on the Monday on/before the 1st of the month (DatePicker.tsx monthGrid).

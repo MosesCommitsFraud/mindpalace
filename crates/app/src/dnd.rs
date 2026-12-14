@@ -216,7 +216,7 @@ impl Render for EntryGhost {
                         .text_color(t.primary_foreground)
                         .shadow(modal_shadow(&t))
                         .child(lucide("corner-down-right").size_3().flex_shrink_0())
-                        .child(div().truncate().child(format!("Nach „{name}“"))),
+                        .child(div().truncate().child(trf!("Nach „{name}“", "Move to “{name}”"))),
                 )
             })
     }
@@ -298,7 +298,7 @@ impl Workspace {
     }
 
     fn topic_label(&self, topic: Option<&str>) -> String {
-        topic.and_then(|t| self.data.topic(t)).map(|x| x.name.clone()).unwrap_or_else(|| "Unsortiert".into())
+        topic.and_then(|t| self.data.topic(t)).map(|x| x.name.clone()).unwrap_or_else(|| tr!("Unsortiert", "Unsorted").into())
     }
 
     /// Tracks the pointer over `el` during an entry drag: it names `topic` as the destination while hovered.
@@ -384,12 +384,12 @@ impl Workspace {
         let sort = if task { self.ui.task_sort.clone() } else { self.ui.thought_sort.clone() };
         let switch = sort != "custom";
         let mut label = if e.topic_id.as_deref() == topic {
-            "Reihenfolge geändert".to_string()
+            tr!("Reihenfolge geändert", "Order changed").to_string()
         } else {
-            format!("„{}“ nach {} verschoben", e.title, topic.map(|t| self.data.topic_path(t)).unwrap_or_else(|| "Unsortiert".into()))
+            trf!("„{}“ nach {} verschoben", "Moved “{}” to {}", e.title, topic.map(|t| self.data.topic_path(t)).unwrap_or_else(|| tr!("Unsortiert", "Unsorted").into()))
         };
         if switch {
-            label.push_str(" · Sortierung: Eigene Reihenfolge");
+            label.push_str(tr!(" · Sortierung: Eigene Reihenfolge", " · Sorting: custom order"));
         }
         let (id, topic, anchor) = (id.to_string(), topic.map(str::to_string), anchor.to_string());
         self.commit_toast(label, move |d| {
@@ -425,7 +425,7 @@ impl Workspace {
             .when(dragging, |d| d.child(drop_highlight(group.clone(), &t)))
             .map(|d| match body {
                 Some(b) => d.child(b),
-                None => d.child(drop_placeholder(group.clone(), format!("In „{name}“ ablegen"), &t)),
+                None => d.child(drop_placeholder(group.clone(), trf!("In „{name}“ ablegen", "Put into “{name}”"), &t)),
             });
         Some(self.drop_area(el, Some(topic.to_string()), cx).into_any_element())
     }
@@ -505,9 +505,9 @@ impl Workspace {
                 let same = self.data.topic(id).is_some_and(|t| t.parent_id.as_deref() == parent);
                 let name = self.data.topic(id).map(|t| t.name.clone()).unwrap_or_default();
                 let label = if same {
-                    "Reihenfolge geändert".to_string()
+                    tr!("Reihenfolge geändert", "Order changed").to_string()
                 } else {
-                    format!("„{name}“ nach {} verschoben", parent.map(|p| self.data.topic_path(p)).unwrap_or_else(|| "oberste Ebene".into()))
+                    trf!("„{name}“ nach {} verschoben", "Moved “{name}” to {}", parent.map(|p| self.data.topic_path(p)).unwrap_or_else(|| tr!("oberste Ebene", "top level").into()))
                 };
                 let (id, parent, anchor) = (id.to_string(), parent.map(str::to_string), anchor.to_string());
                 self.commit_toast(label, move |d| {

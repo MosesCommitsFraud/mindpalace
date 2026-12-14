@@ -76,7 +76,7 @@ impl Workspace {
         let t = cx.tokens().clone();
         let page = div().mx_auto().flex().flex_col().w_full().max_w(rems(64.)).gap_8().px_6().pt_6().pb_12();
         let Some(r) = self.usage_history.report.as_ref() else {
-            return page.child(div().flex().items_center().gap_3().py_12().justify_center().t_sm().text_color(t.muted_foreground).child(dot_loader("usage-first", 4., &t)).child("Lese die Verläufe von Claude Code und Codex …"));
+            return page.child(div().flex().items_center().gap_3().py_12().justify_center().t_sm().text_color(t.muted_foreground).child(dot_loader("usage-first", 4., &t)).child(tr!("Lese die Verläufe von Claude Code und Codex …", "Reading the histories of Claude Code and Codex …")));
         };
         let by_cost = self.ui.usage_metric != "tokens";
         let dim = self.usage_history.loading;
@@ -105,18 +105,18 @@ impl Workspace {
                         .t_xs()
                         .text_color(t.muted_foreground)
                         .child(uh::sessions_label(r.sessions))
-                        .when(by_cost, |d| d.child("· API-Schätzung"))
+                        .when(by_cost, |d| d.child(tr!("· API-Schätzung", "· API estimate")))
                         .when(by_cost && r.unpriced_share() > 0., |d| {
-                            d.child(div().text_color(t.faint).child(format!("· {} ohne Preis", uh::format_percent(r.unpriced_share()))))
+                            d.child(div().text_color(t.faint).child(trf!("· {} ohne Preis", "· {} unpriced", uh::format_percent(r.unpriced_share()))))
                         }),
                 ),
         );
         for p in &providers {
             let share = if by_cost { p.cost_share } else { p.token_share };
             let sub = if by_cost {
-                format!("{} · {} der Kosten · {} Tokens", uh::sessions_label(p.sessions), uh::format_percent(share), uh::format_tokens(p.tokens))
+                trf!("{} · {} der Kosten · {} Tokens", "{} · {} of the cost · {} tokens", uh::sessions_label(p.sessions), uh::format_percent(share), uh::format_tokens(p.tokens))
             } else {
-                format!("{} · {} der Tokens · {}", uh::sessions_label(p.sessions), uh::format_percent(share), uh::format_eur(p.cost_usd))
+                trf!("{} · {} der Tokens · {}", "{} · {} of the tokens · {}", uh::sessions_label(p.sessions), uh::format_percent(share), uh::format_eur(p.cost_usd))
             };
             left = left.child(
                 div()
@@ -138,14 +138,14 @@ impl Workspace {
             );
         }
         if providers.is_empty() {
-            left = left.child(div().t_sm().text_color(t.muted_foreground).child("Keine Aktivität in diesem Zeitraum."));
+            left = left.child(div().t_sm().text_color(t.muted_foreground).child(tr!("Keine Aktivität in diesem Zeitraum.", "No activity in this period.")));
         }
 
         let chart_title = match (hourly, by_cost) {
-            (true, true) => "Kosten pro Stunde",
-            (true, false) => "Verarbeitete Tokens pro Stunde",
-            (false, true) => "Kosten pro Tag",
-            (false, false) => "Verarbeitete Tokens pro Tag",
+            (true, true) => tr!("Kosten pro Stunde", "Cost per hour"),
+            (true, false) => tr!("Verarbeitete Tokens pro Stunde", "Tokens processed per hour"),
+            (false, true) => tr!("Kosten pro Tag", "Cost per day"),
+            (false, false) => tr!("Verarbeitete Tokens pro Tag", "Tokens processed per day"),
         };
         let top = div()
             .flex()
@@ -158,7 +158,7 @@ impl Workspace {
         let metric = |label: &str, value: String| {
             div().flex().flex_col().gap_1().min_w(rems(5.5)).flex_1().child(caps(label, &t)).child(div().mono().t_base().text_color(t.foreground).when(dim, |d| d.opacity(0.4)).child(value))
         };
-        let sums = div().flex().flex_col().gap_3().child(caps("Summen", &t)).child(
+        let sums = div().flex().flex_col().gap_3().child(caps(tr!("Summen", "Totals"), &t)).child(
             plate(&t)
                 .flex()
                 .flex_wrap()
@@ -166,13 +166,13 @@ impl Workspace {
                 .gap_y_4()
                 .px_5()
                 .py_4()
-                .child(metric("Verarbeitet", uh::format_tokens(r.total_tokens())))
-                .child(metric("Aus Cache", uh::format_tokens(r.totals.cached_input)))
-                .child(metric("Ohne Cache", uh::format_tokens(r.totals.uncached_input)))
-                .child(metric("Ausgabe", uh::format_tokens(r.totals.output)))
-                .child(metric("Cache-Ersparnis", uh::format_eur(r.cache_savings_usd))),
+                .child(metric(tr!("Verarbeitet", "Processed"), uh::format_tokens(r.total_tokens())))
+                .child(metric(tr!("Aus Cache", "From cache"), uh::format_tokens(r.totals.cached_input)))
+                .child(metric(tr!("Ohne Cache", "Uncached"), uh::format_tokens(r.totals.uncached_input)))
+                .child(metric(tr!("Ausgabe", "Output"), uh::format_tokens(r.totals.output)))
+                .child(metric(tr!("Cache-Ersparnis", "Cache savings"), uh::format_eur(r.cache_savings_usd))),
         )
-        .child(div().mono().t_px(12., 16.).text_color(t.faint).child(format!("Kosten in Euro, umgerechnet aus US-Dollar (1 $ = {} €, gerundet)", format!("{:.2}", uh::USD_EUR).replace('.', ","))));
+        .child(div().mono().t_px(12., 16.).text_color(t.faint).child(trf!("Kosten in Euro, umgerechnet aus US-Dollar (1 $ = {} €, gerundet)", "Cost in euros, converted from US dollars ($1 = €{}, rounded)", format!("{:.2}", uh::USD_EUR).replace('.', ","))));
 
         // share bars
         let shares = (r.total_tokens() > 0).then(|| {
@@ -181,25 +181,25 @@ impl Workspace {
             let (label, segs, money): (&str, Vec<(&str, f64, Hsla)>, bool) = if by_cost {
                 let c = &r.category;
                 (
-                    "Kosten nach Art",
+                    tr!("Kosten nach Art", "Cost by type"),
                     vec![
-                        ("Eingabe", c.input, lv(0.6)),
-                        ("Cache-Lesen", c.cache_read, lv(0.28)),
-                        ("Cache-Schreiben", c.cache_write, lv(0.78)),
-                        ("Ausgabe", c.output, lv(1.)),
-                        ("Sonstiges", if r.unsplit_cost_usd >= 0.005 { r.unsplit_cost_usd } else { 0. }, lv(0.44)),
+                        (tr!("Eingabe", "Input"), c.input, lv(0.6)),
+                        (tr!("Cache-Lesen", "Cache read"), c.cache_read, lv(0.28)),
+                        (tr!("Cache-Schreiben", "Cache write"), c.cache_write, lv(0.78)),
+                        (tr!("Ausgabe", "Output"), c.output, lv(1.)),
+                        (tr!("Sonstiges", "Other"), if r.unsplit_cost_usd >= 0.005 { r.unsplit_cost_usd } else { 0. }, lv(0.44)),
                     ],
                     true,
                 )
             } else {
                 let x = &r.totals;
                 (
-                    "Tokens nach Art",
+                    tr!("Tokens nach Art", "Tokens by type"),
                     vec![
-                        ("Eingabe", x.uncached_input as f64, lv(0.6)),
-                        ("Cache-Lesen", x.cached_input as f64, lv(0.28)),
-                        ("Cache-Schreiben", x.cache_creation as f64, lv(0.78)),
-                        ("Ausgabe", x.output as f64, lv(1.)),
+                        (tr!("Eingabe", "Input"), x.uncached_input as f64, lv(0.6)),
+                        (tr!("Cache-Lesen", "Cache read"), x.cached_input as f64, lv(0.28)),
+                        (tr!("Cache-Schreiben", "Cache write"), x.cache_creation as f64, lv(0.78)),
+                        (tr!("Ausgabe", "Output"), x.output as f64, lv(1.)),
                     ],
                     false,
                 )
@@ -208,8 +208,8 @@ impl Workspace {
             if by_cost && r.fast_cost_usd + r.ultrafast_cost_usd > 0. {
                 let standard = (r.cost_usd - r.fast_cost_usd - r.ultrafast_cost_usd).max(0.);
                 out = out.child(share_bar(
-                    "Kosten nach Tempo",
-                    &[("Standard", standard, lv(0.34)), ("Schnell", r.fast_cost_usd, lv(0.66)), ("Ultraschnell", r.ultrafast_cost_usd, lv(1.))],
+                    tr!("Kosten nach Tempo", "Cost by speed"),
+                    &[("Standard", standard, lv(0.34)), (tr!("Schnell", "Fast"), r.fast_cost_usd, lv(0.66)), (tr!("Ultraschnell", "Ultrafast"), r.ultrafast_cost_usd, lv(1.))],
                     true,
                     dim,
                     &t,
@@ -224,9 +224,9 @@ impl Workspace {
             .flex_col()
             .gap_3()
             .child(
-                div().flex().items_center().justify_between().gap_3().child(caps("Aufschlüsselung", &t)).child(crate::select::segmented(
+                div().flex().items_center().justify_between().gap_3().child(caps(tr!("Aufschlüsselung", "Breakdown"), &t)).child(crate::select::segmented(
                     "usage-breakdown",
-                    &[("model", "Modell"), ("time", if hourly { "Stunde" } else { "Tag" })],
+                    &[("model", tr!("Modell", "Model")), ("time", if hourly { tr!("Stunde", "Hour") } else { tr!("Tag", "Day") })],
                     if by_time { "time" } else { "model" },
                     |ws, v, _, cx| {
                         ws.usage_history.by_time = v == "time";
@@ -239,9 +239,9 @@ impl Workspace {
 
         page.when(r.malformed > 0, |d| {
             d.child(div().t_sm().text_color(t.muted_foreground).child(if r.malformed == 1 {
-                "1 fehlerhafter oder widersprüchlicher Nutzungseintrag wurde übersprungen; die Nutzung ist eventuell unvollständig.".to_string()
+                tr!("1 fehlerhafter oder widersprüchlicher Nutzungseintrag wurde übersprungen; die Nutzung ist eventuell unvollständig.", "1 invalid or conflicting usage record was skipped, so totals may be incomplete.").to_string()
             } else {
-                format!("{} fehlerhafte oder widersprüchliche Nutzungseinträge wurden übersprungen; die Nutzung ist eventuell unvollständig.", r.malformed)
+                trf!("{} fehlerhafte oder widersprüchliche Nutzungseinträge wurden übersprungen; die Nutzung ist eventuell unvollständig.", "{} invalid or conflicting usage records were skipped, so totals may be incomplete.", r.malformed)
             }))
         })
         .child(top)
@@ -411,13 +411,13 @@ impl Workspace {
                 .border_b_1()
                 .border_color(a(t.border, 0.8))
                 .child(div().w(px(18.)).child(head("#")))
-                .child(div().flex_1().child(head("Modell")))
-                .child(div().w(rems(6.)).flex().justify_end().child(head("Kosten")))
-                .when(!self.narrow, |d| d.child(div().w(rems(4.5)).flex().justify_end().child(head("Anteil"))))
+                .child(div().flex_1().child(head(tr!("Modell", "Model"))))
+                .child(div().w(rems(6.)).flex().justify_end().child(head(tr!("Kosten", "Cost"))))
+                .when(!self.narrow, |d| d.child(div().w(rems(4.5)).flex().justify_end().child(head(tr!("Anteil", "Share")))))
                 .child(div().w(rems(4.5)).flex().justify_end().child(head("Tokens"))),
         );
         if models.is_empty() {
-            card = card.child(div().py_6().flex().justify_center().t_sm().text_color(t.muted_foreground).child("Keine Aktivität in diesem Zeitraum."));
+            card = card.child(div().py_6().flex().justify_center().t_sm().text_color(t.muted_foreground).child(tr!("Keine Aktivität in diesem Zeitraum.", "No activity in this period.")));
         }
         for (i, m) in models.iter().enumerate() {
             let v = if by_cost { m.cost_usd } else { m.tokens as f64 };
@@ -451,7 +451,7 @@ impl Workspace {
                             .flex()
                             .justify_end()
                             .mono()
-                            .child(if m.cost_unknown() { div().t_xs().text_color(t.muted_foreground).child("ohne Preis") } else { div().text_color(t.foreground).child(uh::format_eur(m.cost_usd)) }),
+                            .child(if m.cost_unknown() { div().t_xs().text_color(t.muted_foreground).child(tr!("ohne Preis", "unpriced")) } else { div().text_color(t.foreground).child(uh::format_eur(m.cost_usd)) }),
                     )
                     .when(!self.narrow, |d| d.child(div().w(rems(4.5)).flex().justify_end().mono().text_color(t.muted_foreground).child(share.map(uh::format_percent).unwrap_or_default())))
                     .child(div().w(rems(4.5)).flex().justify_end().mono().text_color(t.muted_foreground).child(uh::format_tokens(m.tokens))),
@@ -474,14 +474,14 @@ impl Workspace {
                 .h_9()
                 .border_b_1()
                 .border_color(a(t.border, 0.8))
-                .child(div().flex_1().child(head(if hourly { "Stunde" } else { "Tag" })))
+                .child(div().flex_1().child(head(if hourly { tr!("Stunde", "Hour") } else { tr!("Tag", "Day") })))
                 .children(active.iter().map(|p| div().w(rems(6.5)).flex().justify_end().child(head(p.label()))))
-                .child(div().w(rems(6.)).flex().justify_end().child(head("Gesamt")))
+                .child(div().w(rems(6.)).flex().justify_end().child(head(tr!("Gesamt", "Total"))))
                 .child(div().w(rems(4.5)).flex().justify_end().child(head("Tokens"))),
         );
         let rows: Vec<(usize, &uh::PeriodTotals)> = r.periods.iter().enumerate().filter(|(_, p)| p.tokens > 0 || p.cost_usd > 0.).collect();
         if rows.is_empty() {
-            card = card.child(div().py_6().flex().justify_center().t_sm().text_color(t.muted_foreground).child("Keine Aktivität in diesem Zeitraum."));
+            card = card.child(div().py_6().flex().justify_center().t_sm().text_color(t.muted_foreground).child(tr!("Keine Aktivität in diesem Zeitraum.", "No activity in this period.")));
         }
         for (n, (i, p)) in rows.into_iter().rev().enumerate() {
             card = card.child(

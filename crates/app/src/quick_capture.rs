@@ -132,7 +132,7 @@ pub struct QuickCapture {
 
 impl QuickCapture {
     fn new(main: WeakEntity<Workspace>, topics: Vec<(String, String)>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).placeholder("Gedanke oder Aufgabe …"));
+        let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).placeholder(tr!("Gedanke oder Aufgabe …", "Thought or task …")));
         input.update(cx, |s, cx| s.focus(window, cx));
         let enter = cx.subscribe_in(&input, window, |this, input, ev: &InputEvent, window, cx| match ev {
             InputEvent::PressEnter { shift: false, .. } => this.submit(window, cx),
@@ -191,7 +191,7 @@ fn close(window: &mut Window, cx: &mut App) {
 impl Render for QuickCapture {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.tokens().clone();
-        let label = self.topic.as_deref().and_then(|id| self.topics.iter().find(|(i, _)| i == id)).map(|(_, p)| p.clone()).unwrap_or_else(|| "Thema: automatisch".into());
+        let label = self.topic.as_deref().and_then(|id| self.topics.iter().find(|(i, _)| i == id)).map(|(_, p)| p.clone()).unwrap_or_else(|| tr!("Thema: automatisch", "Topic: automatic").into());
         let empty = self.input.read(cx).value().trim().is_empty();
         let hover = t.accent;
         let kbd = |k: &str| div().px_1().rounded_sm().border_1().border_color(t.border).bg(t.muted).text_size(px(11.)).child(k.to_string());
@@ -260,10 +260,10 @@ impl Render for QuickCapture {
                                     .t_xs()
                                     .text_color(a(t.muted_foreground, 0.8))
                                     .child(kbd("Enter"))
-                                    .child("speichern")
+                                    .child(tr!("speichern", "save"))
                                     .child(lucide("folder-search").size_3())
                                     .child(div().ml_1p5().child(kbd("Esc")))
-                                    .child("schließen"),
+                                    .child(tr!("schließen", "close")),
                             )
                             .child(
                                 div()
@@ -283,7 +283,7 @@ impl Render for QuickCapture {
                             ),
                     )
                     .when(self.picking, |d| {
-                        let rows = std::iter::once((String::new(), "Thema: automatisch".to_string())).chain(self.topics.iter().cloned());
+                        let rows = std::iter::once((String::new(), tr!("Thema: automatisch", "Topic: automatic").to_string())).chain(self.topics.iter().cloned());
                         d.child(
                             div().id("qc-topics").h(px(PICKER - 16.)).overflow_y_scroll().border_t_1().border_color(a(t.border, 0.5)).p_1().children(rows.enumerate().map(|(i, (id, path))| {
                                 let on = self.topic.as_deref().unwrap_or("") == id;
@@ -359,7 +359,7 @@ impl Workspace {
         let reminder_time = self.settings.default_reminder_time().to_string();
         let mut id = String::new();
         let raw_note = note.clone();
-        self.commit_toast("Schnellerfassung gespeichert", |d| id = capture::add_drafts(d, &[draft], &raw_note, &reminder_time).pop().unwrap_or_default(), cx);
+        self.commit_toast(tr!("Schnellerfassung gespeichert", "Quick capture saved"), |d| id = capture::add_drafts(d, &[draft], &raw_note, &reminder_time).pop().unwrap_or_default(), cx);
         if id.is_empty() {
             return;
         }
@@ -374,11 +374,11 @@ impl Workspace {
     }
 
     fn apply_quick_proposals(&mut self, id: &str, saved_at: i64, note: &str, topic: Option<String>, res: Result<mindpalace_core::run_ai::AiResult, String>, cx: &mut Context<Self>) {
-        let parsed = res.and_then(|ok| serde_json::from_value::<ai::Formulated>(ok.data).map_err(|e| format!("Antwort unlesbar: {e}")));
+        let parsed = res.and_then(|ok| serde_json::from_value::<ai::Formulated>(ok.data).map_err(|e| trf!("Antwort unlesbar: {e}", "Couldn't read the AI's answer: {e}")));
         let formulated = match parsed {
             Ok(f) => f,
             Err(e) => {
-                self.show_toast(format!("Schnellerfassung gespeichert, Ausformulieren fehlgeschlagen: {e}"), crate::history::ToastKind::Plain, cx);
+                self.show_toast(trf!("Schnellerfassung gespeichert, Ausformulieren fehlgeschlagen: {e}", "Quick capture saved, but writing it up failed: {e}"), crate::history::ToastKind::Plain, cx);
                 return;
             }
         };
@@ -397,7 +397,7 @@ impl Workspace {
         let first = drafts.remove(0);
         let (id, note, time_s) = (id.to_string(), note.to_string(), self.settings.default_reminder_time().to_string());
         self.commit_toast(
-            format!("„{}“ ausformuliert", first.title.trim()),
+            trf!("„{}“ ausformuliert", "Wrote up “{}”", first.title.trim()),
             move |d| {
                 let topic_id = if !first.topic_path.trim().is_empty() {
                     capture::find_topic_by_path(d, &first.topic_path).map(|t| t.id.clone()).or_else(|| capture::ensure_topic_path(d, &first.topic_path))

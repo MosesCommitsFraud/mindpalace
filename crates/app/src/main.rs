@@ -1,6 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! Mindpalace – native app (GPUI). Being rebuilt to look exactly like the Electron version.
 
+#[macro_use(tr, trf)]
+extern crate mindpalace_core;
+
 mod actions;
 mod appearance;
 mod assets;
@@ -34,6 +37,7 @@ mod person_editor;
 mod providers_page;
 mod settings_search;
 mod settings_view;
+mod setup;
 mod select;
 mod sidebar;
 mod smooth_scroll;
@@ -55,8 +59,43 @@ use std::time::Instant;
 /// Root font size of the Electron app (interface size "17").
 pub const REM: f32 = 17.;
 
+/// Kit, fonts, colours and root font size: what every window of the app needs.
+fn init_ui(cx: &mut App) {
+    gpui_kit::init(cx);
+    cx.text_system()
+        .add_fonts(vec![
+            Cow::Borrowed(include_bytes!("../assets/fonts/FunnelSans.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../assets/fonts/Outfit.ttf").as_slice()),
+            // Geist Mono (OFL) for numbers, labels and key hints
+            Cow::Borrowed(include_bytes!("../assets/fonts/GeistMono-Regular.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../assets/fonts/GeistMono-Medium.ttf").as_slice()),
+        ])
+        .expect("fonts");
+    let mut settings = mindpalace_core::settings::Settings::load();
+    let forced = std::env::var("MINDPALACE_DEBUG_LANG").ok().and_then(|l| mindpalace_core::i18n::Lang::parse(&l)); // screenshots
+    mindpalace_core::i18n::set_lang(forced.unwrap_or_else(|| settings.language()));
+    if let Ok(m) = std::env::var("MINDPALACE_DEBUG_THEME") {
+        settings.set("/theme", serde_json::json!(m)); // in memory only
+    }
+    theme::install(theme::Tokens::for_settings(&settings, cx.window_appearance()), cx);
+    // gpui-kit's Root sets the window's rem size from its theme on every frame.
+    {
+        let kit = gpui_kit::component::Theme::global_mut(cx);
+        kit.font_size = px(REM);
+        kit.font_family = "Funnel Sans".into();
+    }
+}
+
 fn main() {
     let started = Instant::now();
+    // run by the installer to draw its window; never touches a running app or its settings
+    if let Some(args) = setup::args() {
+        gpui_kit::application().with_assets(assets::AppAssets).run(move |cx| {
+            init_ui(cx);
+            setup::open(args, cx);
+        });
+        return;
+    }
     // a second launch of the installed app hands over to the running one
     let handover = match instance::claim() {
         Ok(None) => return,
@@ -65,30 +104,8 @@ fn main() {
     };
     notify::init();
     gpui_kit::application().with_assets(assets::AppAssets).run(move |cx| {
-        gpui_kit::init(cx);
-        cx.text_system()
-            .add_fonts(vec![
-                Cow::Borrowed(include_bytes!("../assets/fonts/FunnelSans.ttf").as_slice()),
-                Cow::Borrowed(include_bytes!("../assets/fonts/Outfit.ttf").as_slice()),
-                // Geist Mono (OFL) for numbers, labels and key hints
-                Cow::Borrowed(include_bytes!("../assets/fonts/GeistMono-Regular.ttf").as_slice()),
-                Cow::Borrowed(include_bytes!("../assets/fonts/GeistMono-Medium.ttf").as_slice()),
-            ])
-            .expect("fonts");
-        let settings = mindpalace_core::settings::Settings::load();
-        let mut settings = settings;
-        if let Ok(m) = std::env::var("MINDPALACE_DEBUG_THEME") {
-            settings.set("/theme", serde_json::json!(m)); // in memory only
-        }
-        theme::install(theme::Tokens::for_settings(&settings, cx.window_appearance()), cx);
+        init_ui(cx);
         updater_ui::init(cx);
-        // gpui-kit's Root sets the window's rem size from its theme on every frame.
-        {
-            let kit = gpui_kit::component::Theme::global_mut(cx);
-            kit.font_size = px(REM);
-            kit.font_family = "Funnel Sans".into();
-        }
-
         {
             let prefs = state::UiPrefs::load();
             appearance::apply_ui_size(prefs.ui_size, cx);

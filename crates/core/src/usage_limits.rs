@@ -88,27 +88,39 @@ impl ProviderUsage {
 /* Messages                                                            */
 /* ------------------------------------------------------------------ */
 
-pub const MSG_CLAUDE_API_KEY: &str = "Mit API-Key gibt es keine Abo-Limits.";
-pub const MSG_CLAUDE_NOT_LOGGED_IN: &str = "Nicht bei Claude angemeldet.";
-pub const MSG_CLAUDE_TOKEN_EXPIRED: &str = "Token abgelaufen – Claude Code einmal starten";
-pub const MSG_CODEX_API_KEY: &str = "Nutzungslimits gibt es nur bei Anmeldung mit ChatGPT.";
-pub const MSG_CODEX_NOT_LOGGED_IN: &str = "Nicht bei Codex angemeldet.";
-pub const MSG_CODEX_EXPIRED: &str = "Anmeldung abgelaufen – bitte Codex neu anmelden.";
+pub fn msg_claude_api_key() -> &'static str {
+    tr!("Mit API-Key gibt es keine Abo-Limits.", "There are no plan limits with an API key.")
+}
+pub fn msg_claude_not_logged_in() -> &'static str {
+    tr!("Nicht bei Claude angemeldet.", "Not signed in to Claude.")
+}
+pub fn msg_claude_token_expired() -> &'static str {
+    tr!("Token abgelaufen – Claude Code einmal starten", "Token expired, start Claude Code once")
+}
+pub fn msg_codex_api_key() -> &'static str {
+    tr!("Nutzungslimits gibt es nur bei Anmeldung mit ChatGPT.", "Usage limits are only available when signed in with ChatGPT.")
+}
+pub fn msg_codex_not_logged_in() -> &'static str {
+    tr!("Nicht bei Codex angemeldet.", "Not signed in to Codex.")
+}
+pub fn msg_codex_expired() -> &'static str {
+    tr!("Anmeldung abgelaufen – bitte Codex neu anmelden.", "Sign-in expired, please sign in to Codex again.")
+}
 
 /// `httpError` of usage.ts.
 pub fn http_error_text(status: u16) -> String {
     match status {
-        401 | 403 => format!("Anmeldung abgelehnt (HTTP {status})."),
-        429 => "Zu viele Anfragen – später erneut versuchen.".into(),
-        _ => format!("Abruf fehlgeschlagen (HTTP {status})."),
+        401 | 403 => trf!("Anmeldung abgelehnt (HTTP {status}).", "Sign-in rejected (HTTP {status})."),
+        429 => tr!("Zu viele Anfragen – später erneut versuchen.", "Too many requests, try again later.").into(),
+        _ => trf!("Abruf fehlgeschlagen (HTTP {status}).", "Could not load the limits (HTTP {status})."),
     }
 }
 
 /// `errorText` of usage.ts: timeouts get their own text, everything else (transport, bad JSON) is generic.
 pub fn error_text(e: Option<&HttpError>) -> &'static str {
     match e {
-        Some(HttpError::Timeout) => "Zeitüberschreitung beim Abruf.",
-        _ => "Abruf fehlgeschlagen.",
+        Some(HttpError::Timeout) => tr!("Zeitüberschreitung beim Abruf.", "Loading the limits timed out."),
+        _ => tr!("Abruf fehlgeschlagen.", "Could not load the limits."),
     }
 }
 
@@ -177,8 +189,8 @@ pub fn map_claude_usage(json: &Value) -> Vec<UsageWindow> {
         }
         windows.push(UsageWindow { label, used_percent: clamp_percent(w.get("utilization")), resets_at: to_iso(w.get("resets_at")), window_minutes: Some(minutes) });
     };
-    add(&mut windows, "Session (5 Std.)".into(), j.get("five_hour"), 300);
-    add(&mut windows, "Woche".into(), j.get("seven_day"), 10080);
+    add(&mut windows, tr!("Session (5 Std.)", "Session (5 h)").into(), j.get("five_hour"), 300);
+    add(&mut windows, tr!("Woche", "Week").into(), j.get("seven_day"), 10080);
     let mut scoped: Vec<String> = Vec::new();
     if let Some(limits) = j.get("limits").and_then(Value::as_array) {
         for l in limits.iter().filter_map(Value::as_object) {
@@ -195,7 +207,7 @@ pub fn map_claude_usage(json: &Value) -> Vec<UsageWindow> {
             let Some(model) = model else { continue };
             scoped.push(model.to_lowercase());
             windows.push(UsageWindow {
-                label: format!("Woche · {model}"),
+                label: trf!("Woche · {model}", "Week · {model}"),
                 used_percent: clamp_percent(l.get("percent")),
                 resets_at: to_iso(l.get("resets_at")),
                 window_minutes: Some(10080),
@@ -204,7 +216,7 @@ pub fn map_claude_usage(json: &Value) -> Vec<UsageWindow> {
     }
     for (key, name) in [("seven_day_opus", "Opus"), ("seven_day_sonnet", "Sonnet")] {
         if !scoped.contains(&name.to_lowercase()) {
-            add(&mut windows, format!("Woche · {name}"), j.get(key), 10080);
+            add(&mut windows, trf!("Woche · {name}", "Week · {name}"), j.get(key), 10080);
         }
     }
     windows
@@ -214,12 +226,12 @@ pub fn map_claude_usage(json: &Value) -> Vec<UsageWindow> {
 pub fn codex_window_label(seconds: Option<f64>) -> String {
     let Some(s) = seconds.filter(|s| *s != 0.0 && s.is_finite()) else { return "Limit".into() };
     if s <= 5.0 * 3600.0 {
-        return "Session (5 Std.)".into();
+        return tr!("Session (5 Std.)", "Session (5 h)").into();
     }
     if (s - 7.0 * 86400.0).abs() <= 12.0 * 3600.0 {
-        return "Woche".into();
+        return tr!("Woche", "Week").into();
     }
-    format!("{} Std.", js_round(s / 3600.0) as i64)
+    trf!("{} Std.", "{} h", js_round(s / 3600.0) as i64)
 }
 
 /// Maps the JSON of https://chatgpt.com/backend-api/wham/usage to windows + plan type (`mapCodexUsage`).
@@ -286,13 +298,13 @@ fn claude_preflight(creds: Option<&ClaudeCredentials>, now: i64, api_key_env: bo
     let plan = claude_plan_label(creds.and_then(|c| c.subscription_type.as_deref()));
     let Some((c, token)) = creds.and_then(|c| non_empty(&c.access_token).map(|t| (c, t))) else {
         return Preflight::Done(if api_key_env {
-            ProviderUsage::unavailable("claude", UsageReason::Unsupported, MSG_CLAUDE_API_KEY, None)
+            ProviderUsage::unavailable("claude", UsageReason::Unsupported, msg_claude_api_key(), None)
         } else {
-            ProviderUsage::unavailable("claude", UsageReason::Unauthenticated, MSG_CLAUDE_NOT_LOGGED_IN, None)
+            ProviderUsage::unavailable("claude", UsageReason::Unauthenticated, msg_claude_not_logged_in(), None)
         });
     };
     if c.expires_at.is_some_and(|e| e != 0.0 && e < now as f64) {
-        return Preflight::Done(ProviderUsage::unavailable("claude", UsageReason::Unauthenticated, MSG_CLAUDE_TOKEN_EXPIRED, plan));
+        return Preflight::Done(ProviderUsage::unavailable("claude", UsageReason::Unauthenticated, msg_claude_token_expired(), plan));
     }
     Preflight::Fetch(token)
 }
@@ -301,7 +313,7 @@ fn claude_preflight(creds: Option<&ClaudeCredentials>, now: i64, api_key_env: bo
 pub fn claude_usage_from_response(result: Result<http::Response, HttpError>, plan: Option<String>) -> ProviderUsage {
     match result {
         Err(e) => ProviderUsage::failed("claude", error_text(Some(&e)), plan),
-        Ok(res) if res.status == 401 => ProviderUsage::unavailable("claude", UsageReason::Unauthenticated, MSG_CLAUDE_TOKEN_EXPIRED, plan),
+        Ok(res) if res.status == 401 => ProviderUsage::unavailable("claude", UsageReason::Unauthenticated, msg_claude_token_expired(), plan),
         Ok(res) if !res.ok() => ProviderUsage::failed("claude", &http_error_text(res.status), plan),
         Ok(res) => match res.json() {
             Some(j) => ProviderUsage::ok("claude", map_claude_usage(&j), plan),
@@ -329,9 +341,9 @@ fn codex_preflight(auth: Option<&CodexAuth>, api_key_env: bool) -> Preflight<'_>
     match auth.and_then(|a| non_empty(&a.access_token)) {
         Some(t) => Preflight::Fetch(t),
         None if auth.is_some_and(|a| non_empty(&a.api_key).is_some()) || api_key_env => {
-            Preflight::Done(ProviderUsage::unavailable("codex", UsageReason::Unsupported, MSG_CODEX_API_KEY, None))
+            Preflight::Done(ProviderUsage::unavailable("codex", UsageReason::Unsupported, msg_codex_api_key(), None))
         }
-        None => Preflight::Done(ProviderUsage::unavailable("codex", UsageReason::Unauthenticated, MSG_CODEX_NOT_LOGGED_IN, None)),
+        None => Preflight::Done(ProviderUsage::unavailable("codex", UsageReason::Unauthenticated, msg_codex_not_logged_in(), None)),
     }
 }
 
@@ -340,7 +352,7 @@ fn codex_preflight(auth: Option<&CodexAuth>, api_key_env: bool) -> Preflight<'_>
 pub fn codex_usage_from_response(result: Result<http::Response, HttpError>, token_plan: Option<String>) -> ProviderUsage {
     match result {
         Err(e) => ProviderUsage::failed("codex", error_text(Some(&e)), token_plan),
-        Ok(res) if res.status == 401 => ProviderUsage::unavailable("codex", UsageReason::Unauthenticated, MSG_CODEX_EXPIRED, token_plan),
+        Ok(res) if res.status == 401 => ProviderUsage::unavailable("codex", UsageReason::Unauthenticated, msg_codex_expired(), token_plan),
         Ok(res) if !res.ok() => ProviderUsage::failed("codex", &http_error_text(res.status), token_plan),
         Ok(res) => match res.json() {
             Some(j) => {
@@ -391,11 +403,17 @@ const DAY: i64 = 24 * HOUR;
 /// Display order of the limits page (`PROVIDER_ORDER`).
 pub const PROVIDER_ORDER: [&str; 2] = ["codex", "claude"];
 /// Refresh button label on the limits view.
-pub const REFRESH_LABEL: &str = "Limits aktualisieren";
+pub fn refresh_label() -> &'static str {
+    tr!("Limits aktualisieren", "Refresh limits")
+}
 /// Shown when nothing at all is listed.
-pub const EMPTY_TEXT: &str = "Kein Anbieter meldet Abo-Limits.";
+pub fn empty_text() -> &'static str {
+    tr!("Kein Anbieter meldet Abo-Limits.", "No provider reports plan limits.")
+}
 /// Tooltip line explaining the pace tick.
-pub const PACE_HINT: &str = "Die Linie zeigt, wo gleichmäßiger Verbrauch stünde.";
+pub fn pace_hint() -> &'static str {
+    tr!("Die Linie zeigt, wo gleichmäßiger Verbrauch stünde.", "The line marks where even usage would be.")
+}
 
 /// `PROVIDER_PRESENTATION[id].label`.
 pub fn usage_provider_label(id: &str) -> &'static str {
@@ -447,9 +465,9 @@ impl LimitPace {
     /// Tooltip / aria label of the pace icon (TrendingUp / Gauge / TrendingDown).
     pub fn label(self) -> &'static str {
         match self {
-            LimitPace::Ahead => "Über dem Tempo: Verbrauch schneller, als das Zeitfenster vergeht",
-            LimitPace::On => "Im Tempo des Zeitfensters",
-            LimitPace::Under => "Unter dem Tempo: Reserve für den Rest des Zeitfensters",
+            LimitPace::Ahead => tr!("Über dem Tempo: Verbrauch schneller, als das Zeitfenster vergeht", "Ahead of pace: at this rate the limit runs out before it resets"),
+            LimitPace::On => tr!("Im Tempo des Zeitfensters", "On pace with the time window"),
+            LimitPace::Under => tr!("Unter dem Tempo: Reserve für den Rest des Zeitfensters", "Below pace: plenty left until the reset"),
         }
     }
 }
@@ -489,11 +507,11 @@ pub fn format_duration(ms: i64) -> String {
     let r = ms.max(0);
     let (days, hours, minutes) = (r / DAY, (r % DAY) / HOUR, (r % HOUR) / MINUTE);
     if days > 0 {
-        format!("{days} T. {hours} Std.")
+        trf!("{days} T. {hours} Std.", "{days} d {hours} h")
     } else if hours > 0 {
-        format!("{hours} Std. {minutes} Min.")
+        trf!("{hours} Std. {minutes} Min.", "{hours} h {minutes} min")
     } else {
-        format!("{minutes} Min.")
+        trf!("{minutes} Min.", "{minutes} min")
     }
 }
 
@@ -511,12 +529,12 @@ pub enum ResetStyle {
 /// `formatResetsIn`. Past resets: "wird jetzt zurückgesetzt", under a minute: "Wird gleich zurückgesetzt".
 pub fn format_resets_in(w: &UsageWindow, now_ms: i64, style: ResetStyle) -> Option<String> {
     Some(match reset_countdown(w, now_ms)? {
-        ResetCountdown::Now => "wird jetzt zurückgesetzt".into(),
-        ResetCountdown::Momentarily => "Wird gleich zurückgesetzt".into(),
+        ResetCountdown::Now => tr!("wird jetzt zurückgesetzt", "resetting now").into(),
+        ResetCountdown::Momentarily => tr!("Wird gleich zurückgesetzt", "Resets any moment").into(),
         ResetCountdown::In(ms) => {
             let d = format_duration(ms);
             match style {
-                ResetStyle::Full => format!("Reset in {d}"),
+                ResetStyle::Full => trf!("Reset in {d}", "Resets in {d}"),
                 ResetStyle::In => format!("in {d}"),
                 ResetStyle::Refill => format!("↻ {d}"),
             }
@@ -534,9 +552,9 @@ pub fn format_upcoming_timestamp_in<Tz: TimeZone>(iso: &str, now_ms: i64, tz: &T
     let day_diff = date.date_naive().num_days_from_ce() - now.date_naive().num_days_from_ce();
     match day_diff {
         0 => time,
-        1 => format!("morgen um {time}"),
-        _ if date.year() == now.year() => format!("{}.{}. {time}", date.day(), date.month()),
-        _ => format!("{}.{}.{} {time}", date.day(), date.month(), date.year()),
+        1 => trf!("morgen um {time}", "tomorrow at {time}"),
+        _ if date.year() == now.year() => trf!("{}.{}. {time}", "{}/{} {time}", date.day(), date.month()),
+        _ => trf!("{}.{}.{} {time}", "{}/{}/{} {time}", date.day(), date.month(), date.year()),
     }
 }
 
@@ -552,7 +570,7 @@ pub fn remaining_figure(w: &UsageWindow) -> String {
 
 /// Compact list cell: "87 % übrig".
 pub fn remaining_text(w: &UsageWindow) -> String {
-    format!("{} % übrig", remaining_percent(w))
+    trf!("{} % übrig", "{}% left", remaining_percent(w))
 }
 
 /// Tooltip lines of a window bar (`WindowBar` label): first line, optional pace hint, optional reset line.
@@ -560,16 +578,16 @@ pub fn window_bar_tooltip(w: &UsageWindow, now_ms: i64, tz: &impl TimeZone) -> V
     let remaining = remaining_percent(w);
     let time_left = pace_remaining_percent(w, now_ms);
     let mut lines = vec![match time_left {
-        Some(t) => format!("{remaining} % übrig · {t} % des Zeitfensters übrig"),
-        None => format!("{remaining} % übrig"),
+        Some(t) => trf!("{remaining} % übrig · {t} % des Zeitfensters übrig", "{remaining}% left · {t}% of the time window left"),
+        None => trf!("{remaining} % übrig", "{remaining}% left"),
     }];
     if time_left.is_some() {
-        lines.push(PACE_HINT.into());
+        lines.push(pace_hint().into());
     }
     if let Some(at) = w.resets_at.as_deref().map(|r| format_upcoming_timestamp_in(r, now_ms, tz)).filter(|s| !s.is_empty()) {
         lines.push(match format_resets_in(w, now_ms, ResetStyle::Full) {
-            Some(r) => format!("Reset {at} · {r}"),
-            None => format!("Reset {at}"),
+            Some(r) => trf!("Reset {at} · {r}", "Resets {at} · {r}"),
+            None => trf!("Reset {at}", "Resets {at}"),
         });
     }
     lines
@@ -577,17 +595,17 @@ pub fn window_bar_tooltip(w: &UsageWindow, now_ms: i64, tz: &impl TimeZone) -> V
 
 /// Accessible summary of a window bar: "Woche: 87 % übrig, 40 % des Zeitfensters übrig, Reset in 4 T. 2 Std.".
 pub fn window_bar_summary(w: &UsageWindow, now_ms: i64) -> String {
-    let mut parts = vec![format!("{}: {} % übrig", w.label, remaining_percent(w))];
-    parts.extend(pace_remaining_percent(w, now_ms).map(|t| format!("{t} % des Zeitfensters übrig")));
+    let mut parts = vec![trf!("{}: {} % übrig", "{}: {}% left", w.label, remaining_percent(w))];
+    parts.extend(pace_remaining_percent(w, now_ms).map(|t| trf!("{t} % des Zeitfensters übrig", "{t}% of the time window left")));
     parts.extend(format_resets_in(w, now_ms, ResetStyle::Full));
     parts.join(", ")
 }
 
 /// Accessible label of a pool segment: "Claude Code: 87 % übrig, Reset in …, 40 % des Zeitfensters übrig".
 pub fn segment_label(provider_label: &str, w: &UsageWindow, now_ms: i64) -> String {
-    let mut parts = vec![format!("{provider_label}: {} % übrig", remaining_percent(w))];
+    let mut parts = vec![trf!("{provider_label}: {} % übrig", "{provider_label}: {}% left", remaining_percent(w))];
     parts.extend(format_resets_in(w, now_ms, ResetStyle::Full));
-    parts.extend(pace_remaining_percent(w, now_ms).map(|t| format!("{t} % des Zeitfensters übrig")));
+    parts.extend(pace_remaining_percent(w, now_ms).map(|t| trf!("{t} % des Zeitfensters übrig", "{t}% of the time window left")));
     parts.join(", ")
 }
 
@@ -598,8 +616,8 @@ pub fn segment_popover_rows(plan: Option<&str>, w: &UsageWindow, now_ms: i64, tz
     if let Some(p) = plan.filter(|p| !p.is_empty()) {
         rows.push(("Plan", p.to_string()));
     }
-    rows.push(("Angemeldet", "Dieser Computer".to_string()));
-    rows.push(("Übrig", format!("{} %", remaining_percent(w))));
+    rows.push((tr!("Angemeldet", "Signed in"), tr!("Dieser Computer", "This computer").to_string()));
+    rows.push((tr!("Übrig", "Left"), format!("{} %", remaining_percent(w))));
     if let Some(r) = w.resets_at.as_deref() {
         let mut v = format_upcoming_timestamp_in(r, now_ms, tz);
         if let Some(i) = format_resets_in(w, now_ms, ResetStyle::In) {
@@ -608,7 +626,7 @@ pub fn segment_popover_rows(plan: Option<&str>, w: &UsageWindow, now_ms: i64, tz
         rows.push(("Reset", v));
     }
     if let Some(t) = pace_remaining_percent(w, now_ms) {
-        rows.push(("Soll-Tempo", format!("{t} % übrig bis jetzt")));
+        rows.push((tr!("Soll-Tempo", "Target pace"), trf!("{t} % übrig bis jetzt", "{t}% should be left by now")));
     }
     rows
 }
@@ -616,9 +634,9 @@ pub fn segment_popover_rows(plan: Option<&str>, w: &UsageWindow, now_ms: i64, tz
 /// `usageUnavailableText`.
 pub fn usage_unavailable_text(u: &ProviderUsage) -> String {
     match u.reason {
-        Some(UsageReason::Unauthenticated) => u.message.clone().unwrap_or_else(|| "Nicht angemeldet. Unter „Provider“ anmelden.".into()),
-        Some(UsageReason::Unsupported) => "Für diese Anmeldung (z. B. API-Schlüssel) gibt es keine Limit-Anzeige.".into(),
-        _ => u.message.clone().unwrap_or_else(|| "Nutzung konnte nicht gelesen werden.".into()),
+        Some(UsageReason::Unauthenticated) => u.message.clone().unwrap_or_else(|| tr!("Nicht angemeldet. Unter „Provider“ anmelden.", "Not signed in. Sign in under “Providers”.").into()),
+        Some(UsageReason::Unsupported) => tr!("Für diese Anmeldung (z. B. API-Schlüssel) gibt es keine Limit-Anzeige.", "Limits are not available for this kind of sign-in (e.g. an API key).").into(),
+        _ => u.message.clone().unwrap_or_else(|| tr!("Nutzung konnte nicht gelesen werden.", "Usage could not be read.").into()),
     }
 }
 
@@ -642,7 +660,7 @@ pub fn limit_notices(usage: &[&ProviderUsage]) -> Vec<String> {
         .filter(|u| !u.available || u.windows.is_empty())
         .map(|u| {
             let label = usage_provider_label(&u.id);
-            if u.available { format!("{label}: Keine Limits gemeldet.") } else { format!("{label}: {}", usage_unavailable_text(u)) }
+            if u.available { trf!("{label}: Keine Limits gemeldet.", "{label}: no limits reported.") } else { format!("{label}: {}", usage_unavailable_text(u)) }
         })
         .collect()
 }
@@ -741,10 +759,10 @@ mod tests {
             Preflight::Done(u) => (u.reason, u.message, u.plan),
             Preflight::Fetch(_) => panic!("expected done"),
         };
-        assert_eq!(done(claude_preflight(None, 0, false)), (Some(UsageReason::Unauthenticated), Some(MSG_CLAUDE_NOT_LOGGED_IN.into()), None));
-        assert_eq!(done(claude_preflight(None, 0, true)), (Some(UsageReason::Unsupported), Some(MSG_CLAUDE_API_KEY.into()), None));
+        assert_eq!(done(claude_preflight(None, 0, false)), (Some(UsageReason::Unauthenticated), Some(msg_claude_not_logged_in().into()), None));
+        assert_eq!(done(claude_preflight(None, 0, true)), (Some(UsageReason::Unsupported), Some(msg_claude_api_key().into()), None));
         let c = ClaudeCredentials { access_token: Some("t".into()), refresh_token: None, expires_at: Some(10.0), subscription_type: Some("max".into()) };
-        assert_eq!(done(claude_preflight(Some(&c), 20, false)), (Some(UsageReason::Unauthenticated), Some(MSG_CLAUDE_TOKEN_EXPIRED.into()), Some("Claude Max".into())));
+        assert_eq!(done(claude_preflight(Some(&c), 20, false)), (Some(UsageReason::Unauthenticated), Some(msg_claude_token_expired().into()), Some("Claude Max".into())));
         assert!(matches!(claude_preflight(Some(&c), 5, false), Preflight::Fetch("t")));
     }
 
@@ -754,10 +772,10 @@ mod tests {
             Preflight::Done(u) => u.message.unwrap(),
             Preflight::Fetch(t) => t.to_string(),
         };
-        assert_eq!(reason(codex_preflight(None, false)), MSG_CODEX_NOT_LOGGED_IN);
-        assert_eq!(reason(codex_preflight(None, true)), MSG_CODEX_API_KEY);
+        assert_eq!(reason(codex_preflight(None, false)), msg_codex_not_logged_in());
+        assert_eq!(reason(codex_preflight(None, true)), msg_codex_api_key());
         let a = CodexAuth { api_key: Some("sk".into()), ..Default::default() };
-        assert_eq!(reason(codex_preflight(Some(&a), false)), MSG_CODEX_API_KEY);
+        assert_eq!(reason(codex_preflight(Some(&a), false)), msg_codex_api_key());
         let a = CodexAuth { access_token: Some("tok".into()), ..Default::default() };
         assert_eq!(reason(codex_preflight(Some(&a), false)), "tok");
     }
@@ -765,14 +783,14 @@ mod tests {
     #[test]
     fn response_handling() {
         let u = claude_usage_from_response(resp(401, ""), Some("Claude Pro".into()));
-        assert_eq!((u.reason, u.message.as_deref(), u.plan.as_deref()), (Some(UsageReason::Unauthenticated), Some(MSG_CLAUDE_TOKEN_EXPIRED), Some("Claude Pro")));
+        assert_eq!((u.reason, u.message.as_deref(), u.plan.as_deref()), (Some(UsageReason::Unauthenticated), Some(msg_claude_token_expired()), Some("Claude Pro")));
         assert_eq!(claude_usage_from_response(resp(403, ""), None).message.as_deref(), Some("Anmeldung abgelehnt (HTTP 403)."));
         assert_eq!(claude_usage_from_response(resp(429, ""), None).message.as_deref(), Some("Zu viele Anfragen – später erneut versuchen."));
         assert_eq!(claude_usage_from_response(resp(500, ""), None).message.as_deref(), Some("Abruf fehlgeschlagen (HTTP 500)."));
         assert_eq!(claude_usage_from_response(resp(200, "nope"), None).message.as_deref(), Some("Abruf fehlgeschlagen."));
         assert_eq!(claude_usage_from_response(Err(HttpError::Timeout), None).message.as_deref(), Some("Zeitüberschreitung beim Abruf."));
         assert_eq!(codex_usage_from_response(Err(HttpError::Transport("dns".into())), None).message.as_deref(), Some("Abruf fehlgeschlagen."));
-        assert_eq!(codex_usage_from_response(resp(401, ""), None).message.as_deref(), Some(MSG_CODEX_EXPIRED));
+        assert_eq!(codex_usage_from_response(resp(401, ""), None).message.as_deref(), Some(msg_codex_expired()));
         let ok = codex_usage_from_response(resp(200, r#"{"plan_type":"pro","rate_limit":{}}"#), Some("ChatGPT Plus".into()));
         assert!(ok.available && ok.windows.is_empty());
         assert_eq!(ok.plan.as_deref(), Some("ChatGPT Pro"));
@@ -829,7 +847,7 @@ mod tests {
         assert_eq!(segment_label("Claude Code", &w, now), "Claude Code: 20 % übrig, Reset in 2 Std. 0 Min., 40 % des Zeitfensters übrig");
         assert_eq!(
             window_bar_tooltip(&w, now, &tz),
-            ["20 % übrig · 40 % des Zeitfensters übrig", PACE_HINT, "Reset 15:00 · Reset in 2 Std. 0 Min."]
+            ["20 % übrig · 40 % des Zeitfensters übrig", pace_hint(), "Reset 15:00 · Reset in 2 Std. 0 Min."]
         );
         assert_eq!(
             segment_popover_rows(Some("Claude Max"), &w, now, &tz),
@@ -848,7 +866,7 @@ mod tests {
 
     #[test]
     fn notices_and_order() {
-        let claude = ProviderUsage::unavailable("claude", UsageReason::Unauthenticated, MSG_CLAUDE_NOT_LOGGED_IN, None);
+        let claude = ProviderUsage::unavailable("claude", UsageReason::Unauthenticated, msg_claude_not_logged_in(), None);
         let codex = ProviderUsage::ok("codex", vec![], None);
         let all = [claude.clone(), codex];
         let visible = visible_usage(&all, &[]);

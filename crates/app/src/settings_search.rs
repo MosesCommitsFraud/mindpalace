@@ -11,69 +11,83 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::cell::{Cell, RefCell};
 
+/// German and English text.
+type Text = (&'static str, &'static str);
+
 /// One searchable settings row.
 pub struct Hit {
     pub tab: SettingsTab,
     /// Section title as passed to `settings_view::section` (the jump target); "" = top of the page.
-    pub section: &'static str,
-    pub title: &'static str,
-    /// Extra words the row is found by.
+    section: Text,
+    title: Text,
+    /// Extra words the row is found by, of both languages.
     pub keys: &'static str,
     /// Providers page: which provider to select.
     pub provider: Option<&'static str>,
 }
 
-const fn hit(tab: SettingsTab, section: &'static str, title: &'static str, keys: &'static str) -> Hit {
+const fn hit(tab: SettingsTab, section: Text, title: Text, keys: &'static str) -> Hit {
     Hit { tab, section, title, keys, provider: None }
 }
 
-const fn prov(provider: &'static str, title: &'static str, keys: &'static str) -> Hit {
-    Hit { tab: SettingsTab::Providers, section: "", title, keys, provider: Some(provider) }
+const fn prov(provider: &'static str, title: Text, keys: &'static str) -> Hit {
+    Hit { tab: SettingsTab::Providers, section: ("", ""), title, keys, provider: Some(provider) }
+}
+
+impl Hit {
+    pub fn section(&self) -> &'static str {
+        tr!(self.section.0, self.section.1)
+    }
+
+    pub fn title(&self) -> &'static str {
+        tr!(self.title.0, self.title.1)
+    }
 }
 
 use SettingsTab::*;
 
 pub const INDEX: &[Hit] = &[
-    hit(General, "KI", "Anbieter", "ki provider claude codex lokal aktiv"),
-    hit(General, "KI", "Modell", "ki haiku sonnet opus gpt automatisch"),
-    hit(General, "KI", "Ausweichen auf", "fallback ersatz fehler"),
-    hit(General, "KI", "Ausweichmodell", "fallback modell"),
-    hit(General, "Speicherort", "Datenordner", "ordner pfad speicher daten sicherung backup"),
-    hit(General, "Speicherort", "Markdown-Kopie", "markdown md spiegel export datei"),
-    hit(Appearance, "Oberfläche", "Schrift und Abstände", "größe schriftgröße zoom kompakt skalierung"),
-    hit(Appearance, "Oberfläche", "Punktmatrix-Stil", "punkte punktmatrix dot matrix stil look led hex"),
-    hit(Appearance, "", "Farbschema", "theme hell dunkel modus farbe system"),
-    prov("claude", "Claude Code", "anthropic anmeldung status programm"),
-    prov("codex", "Codex", "openai anmeldung status programm"),
-    prov("codex", "CODEX_HOME-Pfad", "codex home verzeichnis"),
-    prov("claude", "Programmpfad", "pfad cli binary installieren update"),
-    prov("claude", "Denkaufwand", "thinking effort reasoning"),
-    prov("claude", "Modelle", "modelle ausblenden liste"),
-    prov("local", "Lokales Modell", "server openai kompatibel vllm ollama lm studio"),
-    prov("local", "Server-URL", "adresse url lokal"),
-    prov("local", "API-Schlüssel", "key token lokal"),
-    prov("local", "Anzeigename", "name lokal"),
-    prov("local", "Icon", "symbol bild lokal"),
-    hit(Usage, "", "Kosten", "nutzung dollar preis api schätzung"),
-    hit(Usage, "", "Tokens", "nutzung verbrauch verlauf"),
-    hit(Usage, "", "Limits", "nutzung abo kontingent rate limit"),
-    hit(Dictation, "Spracherkennung", "Spracherkennung", "diktieren sprache transkription whisper"),
-    hit(Dictation, "Spracherkennung", "Sprache", "deutsch englisch automatisch"),
-    hit(Dictation, "Server", "Adresse", "server url transkription"),
-    hit(Dictation, "Server", "Verbindung testen", "server test"),
-    hit(Dictation, "Modelle", "Sprachmodelle", "whisper modell herunterladen lokal"),
-    hit(Dictation, "Bedienung", "Taste zum Sprechen", "hotkey tastenkürzel push to talk"),
-    hit(Dictation, "Bedienung", "Nach dem Diktieren automatisch ausformulieren", "ausformulieren automatisch"),
-    hit(Dictation, "Bedienung", "Schnellerfassung", "quick capture hotkey"),
-    hit(Notifications, "Erinnerungen", "Benachrichtigungen", "windows toast erinnerung"),
-    hit(Notifications, "Erinnerungen", "Standard-Erinnerung", "fälligkeit uhrzeit erinnerung"),
-    hit(Notifications, "Erinnerungen", "Test-Benachrichtigung", "testen"),
-    hit(Notifications, "Später-Optionen", "Später-Optionen", "snooze schlummern"),
-    hit(Notifications, "Geplant", "Geplante Erinnerungen", "liste"),
-    hit(Updates, "", "Version", "mindpalace über"),
-    hit(Updates, "Aktualisierung", "Nach Updates suchen", "update aktualisieren herunterladen"),
-    hit(Updates, "Aktualisierung", "Update-Kanal", "beta stabil"),
-    hit(Updates, "Aktualisierung", "Automatisch prüfen", "update automatisch"),
+    hit(General, ("KI", "AI"), ("Anbieter", "Provider"), "ki provider claude codex lokal aktiv local active"),
+    hit(General, ("KI", "AI"), ("Modell", "Model"), "ki haiku sonnet opus gpt automatisch automatic"),
+    hit(General, ("KI", "AI"), ("Ausweichen auf", "Fall back to"), "fallback ersatz fehler backup error"),
+    hit(General, ("KI", "AI"), ("Ausweichmodell", "Fallback model"), "fallback modell"),
+    hit(General, ("Speicherort", "Storage"), ("Datenordner", "Data folder"), "ordner pfad speicher daten sicherung backup folder path storage location data"),
+    hit(General, ("Speicherort", "Storage"), ("Markdown-Kopie", "Markdown copy"), "markdown md spiegel export datei mirror file"),
+    hit(Appearance, ("Sprache", "Language"), ("Sprache", "Language"), "sprache language deutsch englisch german english"),
+    hit(Appearance, ("Oberfläche", "Interface"), ("Schrift und Abstände", "Text and spacing"), "größe schriftgröße zoom kompakt skalierung size font scale compact"),
+    hit(Appearance, ("Oberfläche", "Interface"), ("Punktmatrix-Stil", "Dot matrix style"), "punkte punktmatrix dot matrix stil look led hex dots style"),
+    hit(Appearance, ("", ""), ("Farbschema", "Color scheme"), "theme hell dunkel modus farbe system light dark mode colour appearance"),
+    prov("claude", ("Claude Code", "Claude Code"), "anthropic anmeldung status programm sign in account program"),
+    prov("codex", ("Codex", "Codex"), "openai anmeldung status programm sign in account program"),
+    prov("codex", ("CODEX_HOME-Pfad", "CODEX_HOME path"), "codex home verzeichnis directory"),
+    prov("claude", ("Programmpfad", "Program path"), "pfad cli binary installieren update install executable"),
+    prov("claude", ("Denkaufwand", "Reasoning effort"), "thinking effort reasoning"),
+    prov("claude", ("Modelle", "Models"), "modelle ausblenden liste hide list"),
+    prov("local", ("Lokales Modell", "Local model"), "server openai kompatibel vllm ollama lm studio"),
+    prov("local", ("Server-URL", "Server URL"), "adresse url lokal address local"),
+    prov("local", ("API-Schlüssel", "API key"), "key token lokal local"),
+    prov("local", ("Anzeigename", "Display name"), "name lokal local"),
+    prov("local", ("Icon", "Icon"), "symbol bild lokal image local"),
+    hit(Usage, ("", ""), ("Kosten", "Cost"), "nutzung dollar preis api schätzung price spend estimate"),
+    hit(Usage, ("", ""), ("Tokens", "Tokens"), "nutzung verbrauch verlauf consumption history"),
+    hit(Usage, ("", ""), ("Limits", "Limits"), "nutzung abo kontingent rate limit subscription allowance quota"),
+    hit(Dictation, ("Diktieren", "Dictation"), ("Spracherkennung", "Speech recognition"), "diktieren sprache transkription whisper dictate voice transcription"),
+    hit(Dictation, ("Diktieren", "Dictation"), ("Sprache", "Language"), "deutsch englisch automatisch german english automatic dictation"),
+    hit(Dictation, ("Server", "Server"), ("Adresse", "Address"), "server url transkription transcription"),
+    hit(Dictation, ("Server", "Server"), ("Verbindung testen", "Test connection"), "server test"),
+    hit(Dictation, ("Modelle", "Models"), ("Sprachmodelle", "Speech models"), "whisper modell herunterladen lokal download local voice"),
+    hit(Dictation, ("Bedienung", "Controls"), ("Taste zum Sprechen", "Push-to-talk key"), "hotkey tastenkürzel push to talk shortcut"),
+    hit(Dictation, ("Bedienung", "Controls"), ("Nach dem Diktieren automatisch ausformulieren", "Write up automatically after dictation"), "ausformulieren automatisch formulate automatic"),
+    hit(Dictation, ("Bedienung", "Controls"), ("Schnellerfassung", "Quick capture"), "quick capture hotkey"),
+    hit(Notifications, ("Erinnerungen", "Reminders"), ("Benachrichtigungen", "Notifications"), "windows toast erinnerung reminder"),
+    hit(Notifications, ("Erinnerungen", "Reminders"), ("Standard-Erinnerung", "Default reminder"), "fälligkeit uhrzeit erinnerung due time"),
+    hit(Notifications, ("Erinnerungen", "Reminders"), ("Test-Benachrichtigung", "Test notification"), "testen try"),
+    hit(Notifications, ("Später-Optionen", "Snooze options"), ("Später-Optionen", "Snooze options"), "snooze schlummern later"),
+    hit(Notifications, ("Geplant", "Scheduled"), ("Geplante Erinnerungen", "Scheduled reminders"), "liste list upcoming"),
+    hit(Updates, ("", ""), ("Version", "Version"), "mindpalace über about"),
+    hit(Updates, ("Aktualisierung", "Updates"), ("Nach Updates suchen", "Check for updates"), "update aktualisieren herunterladen upgrade download"),
+    hit(Updates, ("Aktualisierung", "Updates"), ("Update-Kanal", "Update channel"), "beta stabil stable"),
+    hit(Updates, ("Aktualisierung", "Updates"), ("Automatisch prüfen", "Check automatically"), "update automatisch automatic"),
 ];
 
 /// Rows matching every word of the query, titles that start with it first.
@@ -87,8 +101,8 @@ pub fn search(query: &str) -> Vec<&'static Hit> {
         .iter()
         .enumerate()
         .filter_map(|(i, h)| {
-            let title = h.title.to_lowercase();
-            let hay = format!("{} {} {} {}", title, h.section.to_lowercase(), h.keys, tab_label(h.tab).to_lowercase());
+            let title = h.title().to_lowercase();
+            let hay = format!("{} {} {} {} {}", title, h.title.0.to_lowercase(), h.section().to_lowercase(), h.keys, tab_label(h.tab).to_lowercase());
             if !words.iter().all(|w| hay.contains(w)) {
                 return None;
             }
@@ -102,13 +116,13 @@ pub fn search(query: &str) -> Vec<&'static Hit> {
 
 pub fn tab_label(tab: SettingsTab) -> &'static str {
     match tab {
-        General => "Allgemein",
-        Appearance => "Darstellung",
-        Providers => "Provider",
-        Usage => "Nutzung",
-        Dictation => "Diktieren",
-        Notifications => "Benachrichtigungen",
-        Updates => "Über & Updates",
+        General => tr!("Allgemein", "General"),
+        Appearance => tr!("Darstellung", "Appearance"),
+        Providers => tr!("Provider", "Providers"),
+        Usage => tr!("Nutzung", "Usage"),
+        Dictation => tr!("Diktieren", "Dictation"),
+        Notifications => tr!("Benachrichtigungen", "Notifications"),
+        Updates => tr!("Über & Updates", "About & updates"),
     }
 }
 
@@ -139,7 +153,7 @@ pub struct SettingsSearch {
 
 impl SettingsSearch {
     pub fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Suchen"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Suchen", "Search")));
         let sub = cx.subscribe_in(&input, window, |this, input, ev: &InputEvent, window, cx| match ev {
             InputEvent::Change => {
                 this.settings_search.query = input.read(cx).value().to_string();
@@ -156,6 +170,11 @@ impl SettingsSearch {
             _ => {}
         });
         Self { input, query: String::new(), scroll: ScrollHandle::new(), jump: Cell::new(None), flash: None, _subs: vec![sub] }
+    }
+
+    /// After a language change.
+    pub fn retranslate(&self, window: &mut Window, cx: &mut App) {
+        self.input.update(cx, |s, cx| s.set_placeholder(tr!("Suchen", "Search"), window, cx));
     }
 
     /// Before a settings page is built: forget the last page's sections, arm the glow.
@@ -181,15 +200,14 @@ impl Workspace {
         self.settings_tab = h.tab;
         let ss = &mut self.settings_search;
         let n = ss.flash.map_or(1, |(_, n)| n + 1);
-        ss.flash = (!h.section.is_empty()).then_some((h.section, n));
+        ss.flash = (!h.section().is_empty()).then_some((h.section(), n));
         ss.scroll.set_offset(point(px(0.), px(0.)));
-        ss.jump.set((!h.section.is_empty()).then_some(h.section));
+        ss.jump.set((!h.section().is_empty()).then_some(h.section()));
         if let Some(p) = h.provider {
             self.provider_selected = Some(p.to_string());
         }
         if h.tab == Usage {
-            let metric = h.title.to_lowercase();
-            let metric = if metric == "kosten" { "cost".to_string() } else { metric };
+            let metric = h.title.1.to_lowercase(); // cost, tokens, limits
             self.update_ui(|u| u.usage_metric = metric, cx);
         }
         cx.notify();
@@ -245,10 +263,10 @@ impl Workspace {
                 .flex_col()
                 .gap_0p5()
                 .pt_2()
-                .child(div().px(r(0.625)).pb_1().child(caps("Einstellungen", &t)))
-                .when(hits.is_empty(), |d| d.child(div().px(r(0.625)).t_xs().text_color(t.sidebar_muted_foreground).child("Keine Treffer.")))
+                .child(div().px(r(0.625)).pb_1().child(caps(tr!("Einstellungen", "Settings"), &t)))
+                .when(hits.is_empty(), |d| d.child(div().px(r(0.625)).t_xs().text_color(t.sidebar_muted_foreground).child(tr!("Keine Treffer.", "No matches."))))
                 .children(hits.into_iter().take(12).enumerate().map(|(i, h)| {
-                    let place = if h.section.is_empty() || h.section == h.title { tab_label(h.tab).to_string() } else { format!("{} › {}", tab_label(h.tab), h.section) };
+                    let place = if h.section().is_empty() || h.section() == h.title() { tab_label(h.tab).to_string() } else { format!("{} › {}", tab_label(h.tab), h.section()) };
                     div()
                         .id(("settings-hit", i))
                         .flex()
@@ -258,7 +276,7 @@ impl Workspace {
                         .rounded_control()
                         .cursor_pointer()
                         .hover(move |s| s.bg(hover))
-                        .child(div().truncate().t_sm().text_color(t.sidebar_foreground).child(h.title))
+                        .child(div().truncate().t_sm().text_color(t.sidebar_foreground).child(h.title()))
                         .child(div().truncate().mono().t_px(11.5, 15.).text_color(t.faint).child(place))
                         .on_click(cx.listener(move |this, _, window, cx| this.settings_jump(h, window, cx)))
                 })),
@@ -292,9 +310,9 @@ mod tests {
     fn finds_rows_across_tabs() {
         let hits = search("update");
         assert!(hits.iter().any(|h| h.tab == Updates));
-        assert_eq!(search("kanal")[0].title, "Update-Kanal");
+        assert_eq!(search("kanal")[0].title(), "Update-Kanal");
         // every word must match
-        assert!(search("hell dunkel").iter().all(|h| h.title == "Farbschema"));
+        assert!(search("hell dunkel").iter().all(|h| h.title() == "Farbschema"));
         assert!(search("   ").is_empty());
         assert!(search("xyzzy").is_empty());
     }
@@ -302,7 +320,7 @@ mod tests {
     #[::core::prelude::v1::test]
     fn title_prefix_ranks_first() {
         let hits = search("modell");
-        assert!(hits[0].title.to_lowercase().starts_with("modell"));
+        assert!(hits[0].title().to_lowercase().starts_with("modell"));
     }
 
     #[::core::prelude::v1::test]

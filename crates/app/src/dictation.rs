@@ -144,7 +144,7 @@ impl Workspace {
         }
         let engine = self.settings.dictation_engine().to_string();
         if engine == "off" {
-            self.show_toast("Diktieren ist in den Einstellungen ausgeschaltet.", ToastKind::Plain, cx);
+            self.show_toast(tr!("Diktieren ist in den Einstellungen ausgeschaltet.", "Dictation is turned off in Settings."), ToastKind::Plain, cx);
             return;
         }
         let d = &mut self.dictation;
@@ -266,7 +266,7 @@ impl Workspace {
             // the mic never opened: there is nothing to transcribe; say so instead of doing nothing
             self.cancel_dictation(cx);
             if long {
-                self.show_toast("Das Mikrofon war noch nicht bereit. Bitte gleich nochmal versuchen.", ToastKind::Plain, cx);
+                self.show_toast(tr!("Das Mikrofon war noch nicht bereit. Bitte gleich nochmal versuchen.", "The microphone wasn't ready yet. Please try again in a moment."), ToastKind::Plain, cx);
             }
             return;
         }
@@ -313,7 +313,7 @@ impl Workspace {
                 match result {
                     Ok(t) if t.is_empty() => {
                         ws.end_bubble(true, cx);
-                        ws.show_toast("Nichts verstanden – etwas lauter oder näher ans Mikrofon?", ToastKind::Plain, cx);
+                        ws.show_toast(tr!("Nichts verstanden – etwas lauter oder näher ans Mikrofon?", "Didn't catch that. Try speaking louder or closer to the microphone."), ToastKind::Plain, cx);
                     }
                     Ok(t) => {
                         ws.end_bubble(false, cx);
@@ -423,7 +423,7 @@ impl Workspace {
             .items_center()
             .gap_1p5()
             .when(active, |d| d.child(div().mono().t_px(12.5, 16.).text_color(t.foreground).child(format!("{}:{:02}", secs / 60, secs % 60))))
-            .when(transcribing, |d| d.child(div().mono().t_px(12., 16.).text_color(t.faint).child("Wird verschriftlicht …")))
+            .when(transcribing, |d| d.child(div().mono().t_px(12., 16.).text_color(t.faint).child(tr!("Wird verschriftlicht …", "Transcribing …"))))
             .child(
                 button(id, if active { BtnVariant::Secondary } else { BtnVariant::GhostMuted }, BtnSize::IconSm, cx)
                     .when(busy, |b| b.opacity(0.5))
@@ -566,7 +566,7 @@ impl Workspace {
                         let t = Instant::now();
                         let wav = mindpalace_dictation::wav::encode_wav(&silence, 16_000);
                         mindpalace_dictation::server::transcribe(&url, &server_model, &language, &key, &wav)
-                            .map(|_| format!("Verbunden – Testaufnahme in {} s verarbeitet.", secs(t.elapsed())))
+                            .map(|_| trf!("Verbunden – Testaufnahme in {} s verarbeitet.", "Connected. Test recording transcribed in {} s.", secs(t.elapsed())))
                     } else {
                         let mut e = engine.lock().unwrap();
                         let was = e.loaded_model() == Some(model.id.as_str());
@@ -575,10 +575,9 @@ impl Workspace {
                         let load = t0.elapsed();
                         let t1 = Instant::now();
                         e.transcribe(&model.id, &language, &silence)?;
-                        Ok(format!(
-                            "{} bereit{}, Testaufnahme in {} s verarbeitet ({}).",
+                        Ok(trf!("{} bereit{}, Testaufnahme in {} s verarbeitet ({}).", "{} ready{}. Test recording transcribed in {} s ({}).",
                             model.name,
-                            if was { String::new() } else { format!(" – geladen in {} s", secs(load)) },
+                            if was { String::new() } else { trf!(" – geladen in {} s", " (loaded in {} s)", secs(load)) },
                             secs(t1.elapsed()),
                             mindpalace_dictation::engine::device_label()
                         ))

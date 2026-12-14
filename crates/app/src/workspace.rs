@@ -149,6 +149,14 @@ pub struct Workspace {
     _subs: Vec<Subscription>,
 }
 
+fn composer_placeholder() -> &'static str {
+    tr!("Gedanke oder Aufgabe notieren … @ für Bearbeiter oder Thema", "Jot down a thought or task … @ for an assignee or topic")
+}
+
+fn chat_placeholder() -> &'static str {
+    tr!("Frag deinen Gedankenpalast … @ für Bearbeiter oder Thema", "Ask your mind palace … @ for an assignee or topic")
+}
+
 impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = Settings::load();
@@ -159,7 +167,7 @@ impl Workspace {
                 Err(e) => (MindpalaceData::default(), Some(format!("{e:#}"))),
             },
         };
-        let composer = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 8).placeholder("Gedanke oder Aufgabe notieren … @ für Bearbeiter oder Thema"));
+        let composer = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 8).placeholder(composer_placeholder()));
         let sub = cx.subscribe_in(&composer, window, |this, _, ev: &InputEvent, window, cx| {
             if let InputEvent::PressEnter { shift: false, .. } = ev {
                 // Enter with the @-drawer open picks the highlighted row instead of sending
@@ -169,7 +177,7 @@ impl Workspace {
             }
         });
         let chats = settings.data_dir().map(|d| storage::load_chats(&d)).unwrap_or_default();
-        let chat_composer = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).placeholder("Frag deinen Gedankenpalast … @ für Bearbeiter oder Thema"));
+        let chat_composer = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).placeholder(chat_placeholder()));
         let chat_ui = crate::chat::ChatUi::new(&chat_composer, window, cx);
         let search_input = cx.new(|cx| InputState::new(window, cx));
         let search_sub = cx.subscribe_in(&search_input, window, |this, input, ev: &InputEvent, _window, cx| {
@@ -458,6 +466,27 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Switches the interface to the chosen language ("system", "de", "en"). Texts follow with the next render; what
+    /// is kept as text (placeholders of the fields, fetched status and limits) is renewed here.
+    pub fn set_language(&mut self, choice: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_setting("/language", serde_json::json!(choice), cx);
+        let lang = self.settings.language();
+        if lang == mindpalace_core::i18n::lang() {
+            return;
+        }
+        mindpalace_core::i18n::set_lang(lang);
+        self.composer.update(cx, |s, cx| s.set_placeholder(composer_placeholder(), window, cx));
+        self.chat_composer.update(cx, |s, cx| s.set_placeholder(chat_placeholder(), window, cx));
+        self.chat_ui.retranslate(window, cx);
+        self.settings_search.retranslate(window, cx);
+        self.provider_fields.retranslate(window, cx);
+        self.refresh_provider_status(cx);
+        if !self.usage.is_empty() {
+            self.refresh_usage(cx);
+        }
+        cx.refresh_windows();
+    }
+
     /// Re-resolves the colour tokens after a theme setting changed (and the logo's colour with them).
     pub fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let tokens = crate::theme::Tokens::for_settings(&self.settings, window.appearance());
@@ -525,7 +554,7 @@ impl Workspace {
                             let drafts = mindpalace_core::capture::to_drafts(resolved, &note, &this.data, forced_kind, forced_topic.as_deref(), context_topic.as_deref());
                             Formulating::Done { drafts, forms: vec![], note: note.clone(), provider: ok.provider, model: ok.model, secs }
                         }
-                        Err(e) => Formulating::Failed(format!("Antwort unlesbar: {e}")),
+                        Err(e) => Formulating::Failed(trf!("Antwort unlesbar: {e}", "Couldn't read the AI's answer: {e}")),
                     },
                     Err(e) => Formulating::Failed(e),
                 };
@@ -552,7 +581,7 @@ impl Workspace {
             return;
         }
         let time = self.settings.default_reminder_time().to_string();
-        let label = if drafts.len() == 1 { format!("„{}“ angelegt", drafts[0].title) } else { format!("{} Einträge angelegt", drafts.len()) };
+        let label = if drafts.len() == 1 { trf!("„{}“ angelegt", "Added “{}”", drafts[0].title) } else { trf!("{} Einträge angelegt", "Added {} entries", drafts.len()) };
         let source = self.import_source.take();
         self.commit_toast(label, move |d| {
             let ids = mindpalace_core::capture::add_drafts(d, &drafts, &note, &time);
@@ -573,7 +602,7 @@ impl Workspace {
     /// Breadcrumbs of the current view: (label, target when clickable).
     fn crumbs(&self) -> Vec<(String, Option<Selection>)> {
         if !self.search.trim().is_empty() {
-            return vec![("Suche".into(), None)];
+            return vec![(tr!("Suche", "Search").into(), None)];
         }
         match &self.selection {
             Selection::Topic(id) => {
@@ -587,16 +616,16 @@ impl Workspace {
                 v
             }
             Selection::Archive(topic) => {
-                let mut v = vec![("Archiv".to_string(), Some(Selection::Archive(None)))];
+                let mut v = vec![(tr!("Archiv", "Archive").to_string(), Some(Selection::Archive(None)))];
                 if let Some(id) = topic {
                     v.push((self.data.topic_path(id), None));
                 }
                 v
             }
-            Selection::All => vec![("Alle Einträge".into(), None)],
-            Selection::Unsorted => vec![("Unsortiert".into(), None)],
-            Selection::Trash => vec![("Papierkorb".into(), None)],
-            Selection::People => vec![("Bearbeiter".into(), None)],
+            Selection::All => vec![(tr!("Alle Einträge", "All entries").into(), None)],
+            Selection::Unsorted => vec![(tr!("Unsortiert", "Unsorted").into(), None)],
+            Selection::Trash => vec![(tr!("Papierkorb", "Trash").into(), None)],
+            Selection::People => vec![(tr!("Bearbeiter", "Assignees").into(), None)],
         }
     }
 
@@ -611,9 +640,9 @@ impl Workspace {
             .flex_shrink_0()
             .items_center()
             .gap_0p5()
-            .child(nav_btn("nav-sidebar", "panel-left", true, cx).tip(if self.ui.sidebar_collapsed { "Seitenleiste einblenden (Strg+B)" } else { "Seitenleiste ausblenden (Strg+B)" }).on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))))
-            .child(nav_btn("nav-back", "arrow-left", !self.back.is_empty(), cx).tip("Zurück").on_click(cx.listener(|this, _, window, cx| this.go_back(window, cx))))
-            .child(nav_btn("nav-forward", "arrow-right", !self.forward.is_empty(), cx).tip("Vorwärts").on_click(cx.listener(|this, _, window, cx| this.go_forward(window, cx))))
+            .child(nav_btn("nav-sidebar", "panel-left", true, cx).tip(if self.ui.sidebar_collapsed { tr!("Seitenleiste einblenden (Strg+B)", "Show sidebar (Ctrl+B)") } else { tr!("Seitenleiste ausblenden (Strg+B)", "Hide sidebar (Ctrl+B)") }).on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))))
+            .child(nav_btn("nav-back", "arrow-left", !self.back.is_empty(), cx).tip(tr!("Zurück", "Back")).on_click(cx.listener(|this, _, window, cx| this.go_back(window, cx))))
+            .child(nav_btn("nav-forward", "arrow-right", !self.forward.is_empty(), cx).tip(tr!("Vorwärts", "Forward")).on_click(cx.listener(|this, _, window, cx| this.go_forward(window, cx))))
     }
 
     fn top_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {

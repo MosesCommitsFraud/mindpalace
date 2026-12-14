@@ -35,27 +35,31 @@ pub struct SettingsFrame {
     pub framed: bool,
 }
 
-const NAV: [(SettingsTab, &str, &str); 7] = [
-    (SettingsTab::General, "Allgemein", "settings-2"),
-    (SettingsTab::Appearance, "Darstellung", "palette"),
-    (SettingsTab::Providers, "Anbieter", "bot"),
-    (SettingsTab::Usage, "Nutzung", "chart-column"),
-    (SettingsTab::Dictation, "Diktieren", "mic"),
-    (SettingsTab::Notifications, "Benachrichtigungen", "bell"),
-    (SettingsTab::Updates, "Über & Updates", "info"),
-];
+fn nav() -> [(SettingsTab, &'static str, &'static str); 7] {
+    [
+    (SettingsTab::General, tr!("Allgemein", "General"), "settings-2"),
+    (SettingsTab::Appearance, tr!("Darstellung", "Appearance"), "palette"),
+    (SettingsTab::Providers, tr!("Anbieter", "Providers"), "bot"),
+    (SettingsTab::Usage, tr!("Nutzung", "Usage"), "chart-column"),
+    (SettingsTab::Dictation, tr!("Diktieren", "Dictation"), "mic"),
+    (SettingsTab::Notifications, tr!("Benachrichtigungen", "Notifications"), "bell"),
+    (SettingsTab::Updates, tr!("Über & Updates", "About & updates"), "info"),
+    ]
+}
 
 /// The nav in groups that fit this app (user, 2026-12-08: less generic): how you capture, the AI behind it, the app.
-const NAV_GROUPS: [(&str, &[SettingsTab]); 3] = [
-    ("Erfassen", &[SettingsTab::General, SettingsTab::Dictation, SettingsTab::Notifications]),
-    ("KI", &[SettingsTab::Providers, SettingsTab::Usage]),
+fn nav_groups() -> [(&'static str, &'static [SettingsTab]); 3] {
+    [
+    (tr!("Erfassen", "Capture"), &[SettingsTab::General, SettingsTab::Dictation, SettingsTab::Notifications]),
+    (tr!("KI", "AI"), &[SettingsTab::Providers, SettingsTab::Usage]),
     ("App", &[SettingsTab::Appearance, SettingsTab::Updates]),
-];
+    ]
+}
 
 /// Tabs whose name contains the query (Electron's nav filter).
 pub fn nav_matches(query: &str) -> Vec<SettingsTab> {
     let q = query.trim().to_lowercase();
-    NAV.iter().filter(|n| q.is_empty() || n.1.to_lowercase().contains(&q)).map(|n| n.0).collect()
+    nav().iter().filter(|n| q.is_empty() || n.1.to_lowercase().contains(&q)).map(|n| n.0).collect()
 }
 
 /// Settings section (Hex / OpenCode): a muted label above a raised card of hairline-divided rows.
@@ -188,7 +192,7 @@ impl Workspace {
             if m.is_empty() { self.local_caps.first().map(|c| c.id.clone()).unwrap_or_default() } else { m.to_string() }
         } else {
             let d = s.provider(id).model_default;
-            catalog::find(id, &d).map(|m| m.name.clone()).unwrap_or(if d.is_empty() { "CLI-Standard".into() } else { d })
+            catalog::find(id, &d).map(|m| m.name.clone()).unwrap_or(if d.is_empty() { tr!("CLI-Standard", "CLI default").into() } else { d })
         };
         let mut models: Vec<SelectOption> = if id == "local" {
             self.local_caps.iter().map(|c| SelectOption::new(c.id.clone(), c.id.clone())).collect()
@@ -198,13 +202,13 @@ impl Workspace {
         if !current.is_empty() && !models.iter().any(|m| m.value == current) {
             models.insert(0, SelectOption::new(current.clone(), current.clone()));
         }
-        let first = SelectOption::new("", if own.is_empty() { "Eingestelltes Modell".to_string() } else { format!("Eingestelltes Modell ({own})") });
+        let first = SelectOption::new("", if own.is_empty() { tr!("Eingestelltes Modell", "Same model as set").to_string() } else { trf!("Eingestelltes Modell ({own})", "Selected model ({own})") });
         std::iter::once(first).chain(models).collect()
     }
 
     /// "Ändern …": saves the data where it is, then switches to the picked folder and loads (or starts) the data there.
     fn change_data_dir(&mut self, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Ordner wählen".into()) });
+        let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(tr!("Ordner wählen", "Choose folder").into()) });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else { return };
             let Some(dir) = paths.into_iter().next() else { return };
@@ -215,14 +219,14 @@ impl Workspace {
                 if let Some(old) = this.settings.data_dir()
                     && let Err(e) = mindpalace_core::storage::save_all(&old, &this.data, this.settings.markdown_mirror())
                 {
-                    this.show_toast(format!("Speichern fehlgeschlagen: {e:#}"), crate::history::ToastKind::Plain, cx);
+                    this.show_toast(trf!("Speichern fehlgeschlagen: {e:#}", "Couldn't save: {e:#}"), crate::history::ToastKind::Plain, cx);
                     return;
                 }
                 this.onboarding_dir = Some(dir.clone());
                 this.finish_onboarding(cx);
                 this.onboarding_dir = None;
                 this.current_chat = None;
-                this.show_toast(format!("Datenordner: {}", dir.display()), crate::history::ToastKind::Plain, cx);
+                this.show_toast(trf!("Datenordner: {}", "Data folder: {}", dir.display()), crate::history::ToastKind::Plain, cx);
             })
             .ok();
         })
@@ -237,34 +241,34 @@ impl Workspace {
         let language = s.dictation_language();
         let active = s.dictation_local_model();
         let engine_label = match engine {
-            "off" => "Aus",
-            "server" => "Server (OpenAI-kompatibel)",
-            _ => "Lokal (eingebaut)",
+            "off" => tr!("Aus", "Off"),
+            "server" => tr!("Server (OpenAI-kompatibel)", "Server (OpenAI-compatible)"),
+            _ => tr!("Lokal (eingebaut)", "Local (built in)"),
         };
         let engine_desc = match engine {
-            "server" => "Ein Server mit OpenAI-kompatibler Schnittstelle, z. B. vLLM mit Cohere Transcribe auf der DGX Spark.",
-            "local" => "Eingebaut: transkribiert wie Hex komplett lokal auf diesem PC, ohne Server und ohne zusätzliche App.",
-            _ => "Aus: Das Mikrofon wird im Eingabefeld nicht angezeigt.",
+            "server" => tr!("Ein Server mit OpenAI-kompatibler Schnittstelle, z. B. vLLM mit Cohere Transcribe auf der DGX Spark.", "A server with an OpenAI-compatible API, e.g. vLLM with Cohere Transcribe on the DGX Spark."),
+            "local" => tr!("Eingebaut: transkribiert wie Hex komplett lokal auf diesem PC, ohne Server und ohne zusätzliche App.", "Built in: like Hex, transcribes entirely on this PC, without a server or another app."),
+            _ => tr!("Aus: Das Mikrofon wird im Eingabefeld nicht angezeigt.", "Off: the microphone is not shown in the input field."),
         };
         let lang_label = match language {
-            "en" => "Englisch",
-            "auto" => "Automatisch erkennen",
-            _ => "Deutsch",
+            "en" => tr!("Englisch", "English"),
+            "auto" => tr!("Automatisch erkennen", "Detect automatically"),
+            _ => tr!("Deutsch", "German"),
         };
         let mut out = vec![section_with(
-            "Diktieren",
+            tr!("Diktieren", "Dictation"),
             None,
             None,
             vec![
                 setting_row(
-                    "Spracherkennung",
+                    tr!("Spracherkennung", "Speech recognition"),
                     Some(engine_desc.into()),
                     None,
                     Some(
                         select(
                             "dict-engine",
                             select_trigger("dict-engine-t", None, engine_label.into(), rems(14.), cx), rems(14.),
-                            vec![SelectOption::new("off", "Aus"), SelectOption::new("server", "Server (OpenAI-kompatibel)"), SelectOption::new("local", "Lokal (eingebaut)")],
+                            vec![SelectOption::new("off", tr!("Aus", "Off")), SelectOption::new("server", tr!("Server (OpenAI-kompatibel)", "Server (OpenAI-compatible)")), SelectOption::new("local", tr!("Lokal (eingebaut)", "Local (built in)"))],
                             engine,
                             |ws, v, cx| ws.set_setting("/dictation/engine", json!(v), cx),
                             cx,
@@ -274,14 +278,14 @@ impl Workspace {
                     &t,
                 ),
                 setting_row(
-                    "Sprache",
+                    tr!("Sprache", "Language"),
                     None,
                     None,
                     Some(
                         select(
                             "dict-lang",
                             select_trigger("dict-lang-t", None, lang_label.into(), rems(14.), cx), rems(14.),
-                            vec![SelectOption::new("de", "Deutsch"), SelectOption::new("en", "Englisch"), SelectOption::new("auto", "Automatisch erkennen")],
+                            vec![SelectOption::new("de", tr!("Deutsch", "German")), SelectOption::new("en", tr!("Englisch", "English")), SelectOption::new("auto", tr!("Automatisch erkennen", "Detect automatically"))],
                             language,
                             |ws, v, cx| ws.set_setting("/dictation/language", json!(v), cx),
                             cx,
@@ -298,7 +302,7 @@ impl Workspace {
             let t = cx.tokens();
             let d = &self.dictation;
             if d.testing {
-                return Some(div().t_xs().text_color(t.muted_foreground).child("Teste …").into_any_element());
+                return Some(div().t_xs().text_color(t.muted_foreground).child(tr!("Teste …", "Testing …")).into_any_element());
             }
             d.test_result.as_ref().map(|r| match r {
                 Ok(m) => div().t_xs().text_color(t.success_foreground).child(m.clone()).into_any_element(),
@@ -326,18 +330,18 @@ impl Workspace {
                 section(
                     "Server",
                     vec![
-                        setting_row("Adresse", Some("Basis-URL, meist mit /v1.".into()), None, Some(field(&d.server_url, &t)), &t),
-                        setting_row("Modell", None, None, Some(field(&d.server_model, &t)), &t),
-                        setting_row("API-Schlüssel", None, None, Some(field(&d.server_key, &t)), &t),
+                        setting_row(tr!("Adresse", "Address"), Some(tr!("Basis-URL, meist mit /v1.", "Base URL, usually with /v1.").into()), None, Some(field(&d.server_url, &t)), &t),
+                        setting_row(tr!("Modell", "Model"), None, None, Some(field(&d.server_model, &t)), &t),
+                        setting_row(tr!("API-Schlüssel", "API key"), None, None, Some(field(&d.server_key, &t)), &t),
                         setting_row(
-                            "Verbindung testen",
+                            tr!("Verbindung testen", "Test connection"),
                             None,
                             status,
                             Some(
                                 button("test-server", BtnVariant::Outline, BtnSize::Default, cx)
                                     .h_7()
                                     .when(d.testing, |b| b.opacity(0.6))
-                                    .child("Verbindung testen")
+                                    .child(tr!("Verbindung testen", "Test connection"))
                                     .on_click(cx.listener(|ws, _, _, cx| ws.test_dictation(cx)))
                                     .into_any_element(),
                             ),
@@ -369,8 +373,8 @@ impl Workspace {
                         .items_center()
                         .gap_1p5()
                         .child(m.name.clone())
-                        .when(is_active, |d| d.child(div().flex().h_5().items_center().gap_1p5().px_1().child(crate::ui::caps("Aktiv", &t).text_color(t.foreground))));
-                    let mut desc = format!("{}{}", m.note.as_deref().map(|n| format!("{n} ")).unwrap_or_default(), m.facts());
+                        .when(is_active, |d| d.child(div().flex().h_5().items_center().gap_1p5().px_1().child(crate::ui::caps(tr!("Aktiv", "Active"), &t).text_color(t.foreground))));
+                    let mut desc = format!("{}{}", m.note().map(|n| format!("{n} ")).unwrap_or_default(), m.facts());
                     let status: Option<AnyElement> = progress.as_ref().and_then(|p| match p.state {
                         ProgressState::Error => Some(div().t_xs().text_color(t.destructive_foreground).child(p.message.clone().unwrap_or_default()).into_any_element()),
                         ProgressState::Downloading | ProgressState::Verifying => p.message.clone().map(|msg| div().t_xs().text_color(t.muted_foreground).child(msg).into_any_element()),
@@ -380,7 +384,7 @@ impl Workspace {
                     let control = if running {
                         let p = progress.clone().expect("running");
                         let frac = if p.total > 0 { p.received as f32 / p.total as f32 } else { 0. };
-                        let label = if p.state == ProgressState::Verifying { "Prüfe …".to_string() } else { format!("{} %", (frac * 100.).floor()) };
+                        let label = if p.state == ProgressState::Verifying { tr!("Prüfe …", "Checking …").to_string() } else { format!("{} %", (frac * 100.).floor()) };
                         div()
                             .flex()
                             .items_center()
@@ -402,7 +406,7 @@ impl Workspace {
                                 d.child(
                                     button(("use-model", i), BtnVariant::Outline, BtnSize::Default, cx)
                                         .h_7()
-                                        .child("Verwenden")
+                                        .child(tr!("Verwenden", "Use"))
                                         .on_click(cx.listener(move |ws, _, _, cx| ws.set_setting("/dictation/localModel", json!(use_id), cx))),
                                 )
                             })
@@ -415,12 +419,12 @@ impl Workspace {
                     } else {
                         let partial = dm::partial_bytes(m) > 0;
                         if partial {
-                            desc = format!("{desc}, teilweise geladen");
+                            desc = trf!("{desc}, teilweise geladen", "{desc}, partly downloaded");
                         }
                         button(("load-model", i), BtnVariant::Outline, BtnSize::Default, cx)
                             .h_7()
                             .child(lucide("download").size_4())
-                            .child(if partial { "Fortsetzen" } else { "Laden" })
+                            .child(if partial { tr!("Fortsetzen", "Resume") } else { tr!("Laden", "Download") })
                             .on_click(cx.listener(move |ws, _, _, cx| ws.download_model(&id, cx)))
                             .into_any_element()
                     };
@@ -429,13 +433,13 @@ impl Workspace {
                 .collect();
             if hidden > 0 {
                 rows.push(setting_row(
-                    if show_all { "Nur passende Modelle zeigen".to_string() } else { format!("{hidden} weitere Modelle für andere Sprachen") },
+                    if show_all { tr!("Nur passende Modelle zeigen", "Show matching models only").to_string() } else { trf!("{hidden} weitere Modelle für andere Sprachen", "{hidden} more models for other languages") },
                     None,
                     None,
                     Some(
                         button("show-all-models", BtnVariant::GhostMuted, BtnSize::Default, cx)
                             .h_7()
-                            .child(if show_all { "Weniger" } else { "Alle anzeigen" })
+                            .child(if show_all { tr!("Weniger", "Less") } else { tr!("Alle anzeigen", "Show all") })
                             .on_click(cx.listener(|ws, _, _, cx| {
                                 ws.dictation.show_all = !ws.dictation.show_all;
                                 cx.notify();
@@ -447,14 +451,14 @@ impl Workspace {
             }
             let status = test_status(cx);
             rows.push(setting_row(
-                "Testen",
+                tr!("Testen", "Test"),
                 None,
                 status,
                 Some(
                     button("test-dictation", BtnVariant::Outline, BtnSize::Default, cx)
                         .h_7()
                         .when(self.dictation.testing, |b| b.opacity(0.6))
-                        .child("Testen")
+                        .child(tr!("Testen", "Test"))
                         .on_click(cx.listener(|ws, _, _, cx| ws.test_dictation(cx)))
                         .into_any_element(),
                 ),
@@ -462,8 +466,8 @@ impl Workspace {
             ));
             out.push(
                 section_with(
-                    "Modelle",
-                    Some("Laufen offline auf diesem PC."),
+                    tr!("Modelle", "Models"),
+                    Some(tr!("Laufen offline auf diesem PC.", "Run offline on this PC.")),
                     Some(
                         button("models-folder", BtnVariant::GhostMuted, BtnSize::IconSm, cx)
                             .child(lucide("folder-open").size_4())
@@ -484,17 +488,17 @@ impl Workspace {
             let hold = s.dictation_hold_key();
             let mut rows = vec![
                 setting_row(
-                    "Taste zum Sprechen",
-                    Some("Halten zum Sprechen, loslassen zum Einfügen.".into()),
+                    tr!("Taste zum Sprechen", "Push-to-talk key"),
+                    Some(tr!("Halten zum Sprechen, loslassen zum Einfügen.", "Hold to speak, release to insert.").into()),
                     None,
                     Some(
                         select(
                             "hold-key-p",
-                            select_trigger("hold-key", None, if hold.is_empty() { "Keine (nur Mikrofon-Knopf)".into() } else { key_label(hold) }, rems(12.), cx),
+                            select_trigger("hold-key", None, if hold.is_empty() { tr!("Keine (nur Mikrofon-Knopf)", "None (microphone button only)").into() } else { key_label(hold) }, rems(12.), cx),
                             rems(12.),
                             crate::dictation::HOLD_KEYS
                                 .iter()
-                                .map(|k| SelectOption::new(*k, if k.is_empty() { "Keine (nur Mikrofon-Knopf)".to_string() } else { key_label(k) }))
+                                .map(|k| SelectOption::new(*k, if k.is_empty() { tr!("Keine (nur Mikrofon-Knopf)", "None (microphone button only)").to_string() } else { key_label(k) }))
                                 .collect(),
                             hold,
                             |ws, v, cx| ws.set_setting("/dictation/holdKey", json!(v), cx),
@@ -505,7 +509,7 @@ impl Workspace {
                     &t,
                 ),
                 setting_row(
-                    "Nach dem Diktieren automatisch ausformulieren",
+                    tr!("Nach dem Diktieren automatisch ausformulieren", "Write up automatically after dictation"),
                     None,
                     None,
                     Some({
@@ -516,9 +520,9 @@ impl Workspace {
                 ),
             ];
             if !s.global_hotkey().is_empty() {
-                let label = s.global_hotkey().replace("Shift", "Umschalt").replace("Control", "Strg").replace("Ctrl", "Strg");
+                let label = s.global_hotkey().replace("Shift", tr!("Umschalt", "Shift")).replace("Control", "Ctrl").replace("Ctrl", tr!("Strg", "Ctrl"));
                 rows.push(setting_row(
-                    "Schnellerfassung",
+                    tr!("Schnellerfassung", "Quick capture"),
                     None,
                     None,
                     Some(
@@ -540,7 +544,7 @@ impl Workspace {
                     &t,
                 ));
             }
-            out.push(section("Bedienung", rows, &t).into_any_element());
+            out.push(section(tr!("Bedienung", "Controls"), rows, &t).into_any_element());
         }
         out
     }
@@ -571,7 +575,7 @@ impl Workspace {
     pub fn render_settings(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
         let tab = self.settings_tab;
-        let label = NAV.iter().find(|n| n.0 == tab).map(|n| n.1).unwrap_or("");
+        let label = nav().iter().find(|n| n.0 == tab).map(|n| n.1).unwrap_or("");
         let hover = t.sidebar_row_hover;
         let f = self.settings_frame();
         let radius = if f.framed { px(17.) } else { px(0.) };
@@ -662,12 +666,12 @@ impl Workspace {
                                             }))
                                         };
                                         let mut col = div().flex().flex_col().gap_0p5();
-                                        for (gi, (group, tabs)) in NAV_GROUPS.iter().enumerate() {
+                                        for (gi, (group, tabs)) in nav_groups().iter().enumerate() {
                                             if grouped {
                                                 col = col.child(div().px(r(0.625)).when(gi > 0, |d| d.pt_3()).pb_1().child(caps(group, &t)));
                                             }
                                             for tab_id in tabs.iter() {
-                                                if let Some((id, label, icon)) = NAV.iter().find(|n| n.0 == *tab_id).filter(|n| self.narrow || matches.contains(&n.0)) {
+                                                if let Some((id, label, icon)) = nav().iter().find(|n| n.0 == *tab_id).filter(|n| self.narrow || matches.contains(&n.0)) {
                                                     col = col.child(item(id, label, icon, cx));
                                                 }
                                             }
@@ -749,25 +753,25 @@ impl Workspace {
                     "codex" => "Codex".to_string(),
                     "local" => {
                         let n = s.local_display_name();
-                        if n.is_empty() { "Lokales Modell".into() } else { n }
+                        if n.is_empty() { tr!("Lokales Modell", "Local model").into() } else { n }
                     }
                     _ => "Claude Code".into(),
                 };
                 let fallback = s.fallback_provider().filter(|f| *f != active);
                 let model_label = if active == "local" {
                     let m = s.local_model();
-                    if m.is_empty() { "Automatisch (erstes Modell)".to_string() } else { m.to_string() }
+                    if m.is_empty() { tr!("Automatisch (erstes Modell)", "Automatic (first model)").to_string() } else { m.to_string() }
                 } else {
                     let p = s.provider(&active);
                     match (active.as_str(), p.model_quick.as_str(), p.model_default.as_str()) {
-                        ("claude", "haiku", "sonnet") | ("codex", "", "") => "Automatisch (empfohlen)".into(),
+                        ("claude", "haiku", "sonnet") | ("codex", "", "") => tr!("Automatisch (empfohlen)", "Auto (recommended)").into(),
                         ("claude", q, d) if q == d && !q.is_empty() => format!("{}{}", &q[..1].to_uppercase(), &q[1..]),
-                        _ => format!("Eigenes Modell ({})", if p.model_default.is_empty() { p.model_quick } else { p.model_default }),
+                        _ => trf!("Eigenes Modell ({})", "Custom model ({})", if p.model_default.is_empty() { p.model_quick } else { p.model_default }),
                     }
                 };
                 let mut ki = vec![
                     setting_row(
-                        "Anbieter",
+                        tr!("Anbieter", "Provider"),
                         None,
                         None,
                         Some({
@@ -787,35 +791,35 @@ impl Workspace {
                         &t,
                     ),
                     setting_row(
-                        "Modell",
+                        tr!("Modell", "Model"),
                         Some(if active == "local" {
-                            format!("Die Modelle meldet der Server unter {}.", if s.local_base_url().is_empty() { "der Server-URL" } else { s.local_base_url() })
+                            trf!("Die Modelle meldet der Server unter {}.", "The models are reported by the server at {}.", if s.local_base_url().is_empty() { tr!("der Server-URL", "the server URL") } else { s.local_base_url() })
                         } else {
-                            "„Automatisch“ nimmt ein schnelles Modell fürs Ausformulieren und ein stärkeres fürs Zusammenfassen.".into()
+                            tr!("„Automatisch“ nimmt ein schnelles Modell fürs Ausformulieren und ein stärkeres fürs Zusammenfassen.", "“Automatic” uses a fast model for writing up notes and a stronger one for summaries.").into()
                         }),
                         None,
                         Some({
                             let (opts, current): (Vec<SelectOption>, String) = match active.as_str() {
                                 "local" => (
-                                    std::iter::once(SelectOption::new("", "Automatisch (erstes Modell)"))
+                                    std::iter::once(SelectOption::new("", tr!("Automatisch (erstes Modell)", "Automatic (first model)")))
                                         .chain(self.local_caps.iter().map(|c| SelectOption::new(c.id.clone(), c.id.clone())))
                                         .collect(),
                                     s.local_model().to_string(),
                                 ),
                                 "codex" => (
                                     vec![
-                                        SelectOption::new("auto", "Automatisch (empfohlen)"),
-                                        SelectOption::new("gpt-5.4-mini", "GPT-5.4 mini (schnell)"),
-                                        SelectOption::new("gpt-5.5", "GPT-5.5 (gründlich)"),
+                                        SelectOption::new("auto", tr!("Automatisch (empfohlen)", "Auto (recommended)")),
+                                        SelectOption::new("gpt-5.4-mini", tr!("GPT-5.4 mini (schnell)", "GPT-5.4 mini (fast)")),
+                                        SelectOption::new("gpt-5.5", tr!("GPT-5.5 (gründlich)", "GPT-5.5 (thorough)")),
                                     ],
                                     { let p = s.provider("codex"); if p.model_quick.is_empty() && p.model_default.is_empty() { "auto".into() } else { p.model_default } },
                                 ),
                                 _ => (
                                     vec![
-                                        SelectOption::new("auto", "Automatisch (empfohlen)"),
-                                        SelectOption::new("haiku", "Haiku (schnell)"),
-                                        SelectOption::new("sonnet", "Sonnet (ausgewogen)"),
-                                        SelectOption::new("opus", "Opus (gründlich)"),
+                                        SelectOption::new("auto", tr!("Automatisch (empfohlen)", "Auto (recommended)")),
+                                        SelectOption::new("haiku", tr!("Haiku (schnell)", "Haiku (fast)")),
+                                        SelectOption::new("sonnet", tr!("Sonnet (ausgewogen)", "Sonnet (balanced)")),
+                                        SelectOption::new("opus", tr!("Opus (gründlich)", "Opus (thorough)")),
                                     ],
                                     { let p = s.provider("claude"); if p.model_quick == "haiku" && p.model_default == "sonnet" { "auto".into() } else { p.model_default } },
                                 ),
@@ -839,14 +843,14 @@ impl Workspace {
                         &t,
                     ),
                     setting_row(
-                        "Ausweichen auf",
-                        Some(format!("Ist {} nicht erreichbar oder schlägt fehl, antwortet dieser Anbieter.", label_of(&active))),
+                        tr!("Ausweichen auf", "Fall back to"),
+                        Some(trf!("Ist {} nicht erreichbar oder schlägt fehl, antwortet dieser Anbieter.", "Steps in when {} is unreachable or returns an error.", label_of(&active))),
                         None,
                         Some({
-                            let mut opts = vec![SelectOption::new("none", "Nicht ausweichen")];
+                            let mut opts = vec![SelectOption::new("none", tr!("Nicht ausweichen", "Don't fall back"))];
                             for id in ["claude", "codex", "local"].into_iter().filter(|id| *id != active) {
                                 let st = s.clone();
-                                let disabled = if s.provider(id).enabled { "" } else { " (deaktiviert)" };
+                                let disabled = if s.provider(id).enabled { "" } else { tr!(" (deaktiviert)", " (turned off)") };
                                 opts.push(SelectOption::new(id, format!("{}{disabled}", label_of(id))).icon(move || provider_icon_for(id, &st)));
                             }
                             select(
@@ -854,7 +858,7 @@ impl Workspace {
                                 select_trigger(
                                     "set-fallback-t",
                                     fallback.as_deref().map(|f| provider_icon_for(f, s)),
-                                    fallback.as_deref().map(label_of).unwrap_or_else(|| "Nicht ausweichen".into()),
+                                    fallback.as_deref().map(label_of).unwrap_or_else(|| tr!("Nicht ausweichen", "Don't fall back").into()),
                                     rems(12.),
                                     cx,
                                 ),
@@ -877,7 +881,7 @@ impl Workspace {
                     let current = s.fallback_model().to_string();
                     let label = opts.iter().find(|o| o.value == current).map(|o| o.label.clone()).unwrap_or_else(|| current.clone());
                     ki.push(setting_row(
-                        "Ausweichmodell",
+                        tr!("Ausweichmodell", "Fallback model"),
                         None,
                         None,
                         Some(
@@ -892,30 +896,30 @@ impl Workspace {
                 let dir = s.data_dir().map(|d| d.display().to_string()).unwrap_or_default();
                 let mirror = s.markdown_mirror();
                 vec![
-                    section("KI", ki, &t).into_any_element(),
+                    section(tr!("KI", "AI"), ki, &t).into_any_element(),
                     section(
-                        "Speicherort",
+                        tr!("Speicherort", "Storage"),
                         vec![
                             setting_row(
-                                "Datenordner",
+                                tr!("Datenordner", "Data folder"),
                                 None,
                                 Some(div().mono().child(dir).into_any_element()),
                                 Some(
                                     div()
                                         .flex()
                                         .gap_2()
-                                        .child(button("open-dir", BtnVariant::Ghost, BtnSize::Default, cx).h_7().child("Öffnen").on_click(cx.listener(|ws, _, _, _| {
+                                        .child(button("open-dir", BtnVariant::Ghost, BtnSize::Default, cx).h_7().child(tr!("Öffnen", "Open")).on_click(cx.listener(|ws, _, _, _| {
                                             if let Some(d) = ws.settings.data_dir() {
                                                 let _ = std::process::Command::new("explorer").arg(d).spawn();
                                             }
                                         })))
-                                        .child(button("change-dir", BtnVariant::Outline, BtnSize::Default, cx).h_7().child("Ändern …").on_click(cx.listener(|ws, _, _, cx| ws.change_data_dir(cx))))
+                                        .child(button("change-dir", BtnVariant::Outline, BtnSize::Default, cx).h_7().child(tr!("Ändern …", "Change …")).on_click(cx.listener(|ws, _, _, cx| ws.change_data_dir(cx))))
                                         .into_any_element(),
                                 ),
                                 &t,
                             ),
                             setting_row(
-                                "Markdown-Kopie",
+                                tr!("Markdown-Kopie", "Markdown copy"),
                                 None,
                                 None,
                                 Some(switch("md-mirror", mirror, cx).on_click(cx.listener(move |ws, _, _, cx| ws.set_setting("/markdownMirror", json!(!mirror), cx))).into_any_element()),
@@ -933,7 +937,7 @@ impl Workspace {
             SettingsTab::Updates => {
                 let s = &self.settings;
                 vec![crate::updater_ui::about_plate(self.logo.clone(), cx), section(
-                    "Aktualisierung",
+                    tr!("Aktualisierung", "Updates"),
                     vec![
                         setting_row(
                             "Updates",
@@ -946,19 +950,19 @@ impl Workspace {
                             &t,
                         ),
                         if let Some(notes) = crate::updater_ui::notes(cx) {
-                            setting_row("Neu in dieser Version", Some(notes), None, None, &t)
+                            setting_row(tr!("Neu in dieser Version", "New in this version"), Some(notes), None, None, &t)
                         } else {
                             div().into_any_element()
                         },
                         setting_row(
-                            "Update-Kanal",
+                            tr!("Update-Kanal", "Update channel"),
                             None,
                             None,
                             Some(
                                 select(
                                     "update-channel",
-                                    select_trigger("update-channel-t", None, if s.update_channel() == "beta" { "Beta".into() } else { "Stabil".into() }, rems(10.), cx), rems(10.),
-                                    vec![SelectOption::new("latest", "Stabil"), SelectOption::new("beta", "Beta")],
+                                    select_trigger("update-channel-t", None, if s.update_channel() == "beta" { "Beta".into() } else { tr!("Stabil", "Stable").into() }, rems(10.), cx), rems(10.),
+                                    vec![SelectOption::new("latest", tr!("Stabil", "Stable")), SelectOption::new("beta", "Beta")],
                                     s.update_channel(),
                                     |ws, v, cx| ws.set_setting("/updateChannel", json!(v), cx),
                                     cx,
@@ -970,8 +974,8 @@ impl Workspace {
                         {
                             let on = s.auto_check_updates();
                             setting_row(
-                                "Automatisch prüfen",
-                                Some("Beim Start und alle 4 Stunden.".into()),
+                                tr!("Automatisch prüfen", "Check automatically"),
+                                Some(tr!("Beim Start und alle 4 Stunden.", "At startup and every 4 hours.").into()),
                                 None,
                                 Some(switch("auto-updates", on, cx).on_click(cx.listener(move |ws, _, _, cx| ws.set_setting("/autoCheckUpdates", json!(!on), cx))).into_any_element()),
                                 &t,
@@ -986,15 +990,15 @@ impl Workspace {
                 let s = &self.settings;
                 let now = mindpalace_core::time::now_ms();
                 let time = s.default_reminder_time();
-                let time_label = if time.is_empty() { "Aus".to_string() } else { format!("{} Uhr am Fälligkeitstag", time.trim_start_matches('0')) };
+                let time_label = if time.is_empty() { tr!("Aus", "Off").to_string() } else { trf!("{} Uhr am Fälligkeitstag", "At {} on the due date", time.trim_start_matches('0')) };
                 let menu: Vec<String> = mindpalace_core::reminders::snooze_options(now).into_iter().map(|(l, _)| l).collect();
                 let mut upcoming: Vec<&mindpalace_core::model::Entry> =
                     self.data.entries.iter().filter(|e| e.remind_at.is_some_and(|r| r > now) && !e.archived && !(e.is_task() && e.done)).collect();
                 upcoming.sort_by_key(|e| e.remind_at);
                 let planned_title = if upcoming.is_empty() {
-                    "Keine Erinnerungen geplant".to_string()
+                    tr!("Keine Erinnerungen geplant", "No reminders scheduled").to_string()
                 } else {
-                    format!("{} {}", upcoming.len(), if upcoming.len() == 1 { "Erinnerung" } else { "Erinnerungen" })
+                    format!("{} {}", upcoming.len(), if upcoming.len() == 1 { tr!("Erinnerung", "reminder") } else { tr!("Erinnerungen", "reminders") })
                 };
                 let planned_status = (!upcoming.is_empty()).then(|| {
                     div()
@@ -1013,10 +1017,10 @@ impl Workspace {
                 });
                 vec![
                     section(
-                        "Erinnerungen",
+                        tr!("Erinnerungen", "Reminders"),
                         vec![
                             setting_row(
-                                "Benachrichtigungen",
+                                tr!("Benachrichtigungen", "Notifications"),
                                 None,
                                 None,
                                 Some({
@@ -1026,7 +1030,7 @@ impl Workspace {
                                 &t,
                             ),
                             setting_row(
-                                "Standard-Erinnerung",
+                                tr!("Standard-Erinnerung", "Default reminder"),
                                 None,
                                 None,
                                 Some({
@@ -1035,9 +1039,9 @@ impl Workspace {
                                         times.push(time.to_string());
                                         times.sort();
                                     }
-                                    let opts = std::iter::once(SelectOption::new("", "Aus"))
+                                    let opts = std::iter::once(SelectOption::new("", tr!("Aus", "Off")))
                                         .chain(times.into_iter().map(|x| {
-                                            let l = format!("{} Uhr am Fälligkeitstag", x.trim_start_matches('0'));
+                                            let l = trf!("{} Uhr am Fälligkeitstag", "At {} on the due date", x.trim_start_matches('0'));
                                             SelectOption::new(x, l)
                                         }))
                                         .collect();
@@ -1049,10 +1053,10 @@ impl Workspace {
                                 &t,
                             ),
                             setting_row(
-                                "Test-Benachrichtigung",
+                                tr!("Test-Benachrichtigung", "Test notification"),
                                 None,
                                 None,
-                                Some(button("notif-test", BtnVariant::Outline, BtnSize::Default, cx).h_7().child("Testen").on_click(cx.listener(|ws, _, _, cx| ws.test_notification(cx))).into_any_element()),
+                                Some(button("notif-test", BtnVariant::Outline, BtnSize::Default, cx).h_7().child(tr!("Testen", "Test")).on_click(cx.listener(|ws, _, _, cx| ws.test_notification(cx))).into_any_element()),
                                 &t,
                             ),
                         ],
@@ -1060,19 +1064,19 @@ impl Workspace {
                     )
                     .into_any_element(),
                     section(
-                        "Später-Optionen",
+                        tr!("Später-Optionen", "Snooze options"),
                         vec![
                             setting_row(
-                                "Im Erinnerungsmenü",
+                                tr!("Im Erinnerungsmenü", "In the reminder menu"),
                                 None,
-                                Some(div().child(format!("Menü jetzt: {}, Benutzerdefiniert …", menu.join(", "))).into_any_element()),
+                                Some(div().child(trf!("Menü jetzt: {}, Benutzerdefiniert …", "Currently: {}, Custom …", menu.join(", "))).into_any_element()),
                                 None,
                                 &t,
                             ),
                             setting_row(
-                                "In der Benachrichtigung",
-                                Some("„Später“ in der Windows-Benachrichtigung bietet eine kürzere Auswahl.".into()),
-                                Some(div().child(mindpalace_core::reminders::NOTIFICATION_SNOOZE.join(", ")).into_any_element()),
+                                tr!("In der Benachrichtigung", "In the notification"),
+                                Some(tr!("„Später“ in der Windows-Benachrichtigung bietet eine kürzere Auswahl.", "“Later” in the Windows notification offers a shorter list.").into()),
+                                Some(div().child(mindpalace_core::reminders::notification_snooze().join(", ")).into_any_element()),
                                 None,
                                 &t,
                             ),
@@ -1081,10 +1085,10 @@ impl Workspace {
                     )
                     .into_any_element(),
                     section(
-                        "Geplant",
+                        tr!("Geplant", "Scheduled"),
                         vec![setting_row(
                             planned_title,
-                            upcoming.is_empty().then(|| "Setze eine Erinnerung über das Menü eines Eintrags oder gib einer Aufgabe ein Fälligkeitsdatum.".to_string()),
+                            upcoming.is_empty().then(|| tr!("Setze eine Erinnerung über das Menü eines Eintrags oder gib einer Aufgabe ein Fälligkeitsdatum.", "Set a reminder from an entry's menu or give a task a due date.").to_string()),
                             planned_status,
                             None,
                             &t,
@@ -1094,7 +1098,7 @@ impl Workspace {
                     .into_any_element(),
                 ]
             }
-            _ => vec![div().t_sm().text_color(t.muted_foreground).child("Diese Seite folgt.").into_any_element()],
+            _ => vec![div().t_sm().text_color(t.muted_foreground).child(tr!("Diese Seite folgt.", "Coming soon.")).into_any_element()],
         }
     }
 }

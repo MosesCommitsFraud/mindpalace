@@ -113,8 +113,8 @@ impl Workspace {
             let name = self.data.topic(&id).map(|t| t.name.clone()).unwrap_or_default();
             col = col.child(
                 hint_bar(&t, "archive", false)
-                    .child(div().min_w_0().flex_1().child(format!("„{name}“ enthält jetzt nur noch Archiviertes.")))
-                    .child(actions().child(button("hint-archive-folder", BtnVariant::Outline, BtnSize::Xs, cx).child("Ordner archivieren").on_click(cx.listener(move |ws, _, _, cx| ws.archive_topic(&id, cx))))),
+                    .child(div().min_w_0().flex_1().child(trf!("„{name}“ enthält jetzt nur noch Archiviertes.", "“{name}” now contains only archived entries.")))
+                    .child(actions().child(button("hint-archive-folder", BtnVariant::Outline, BtnSize::Xs, cx).child(tr!("Ordner archivieren", "Archive folder")).on_click(cx.listener(move |ws, _, _, cx| ws.archive_topic(&id, cx))))),
             );
         }
 
@@ -158,20 +158,20 @@ impl Workspace {
                             .flex_wrap()
                             .items_center()
                             .gap_1()
-                            .child(format!("{n} {} seit über", if n == 1 { "Gedanke" } else { "Gedanken" }))
+                            .child(trf!("{n} {} seit über", "{n} {} unchanged for over", if n == 1 { tr!("Gedanke", "thought") } else { tr!("Gedanken", "thoughts") }))
                             .child(pick)
-                            .child("Tagen unverändert"),
+                            .child(tr!("Tagen unverändert", "days")),
                     )
                     .child(
                         actions()
-                            .child(button("stale-archive", BtnVariant::Outline, BtnSize::Xs, cx).child("Archivieren").on_click(cx.listener(move |ws, _, _, cx| ws.archive_entries(ids.clone(), cx))))
-                            .child(button("stale-view", BtnVariant::Ghost, BtnSize::Xs, cx).child("Ansehen").on_click(cx.listener(|ws, _, _, cx| {
+                            .child(button("stale-archive", BtnVariant::Outline, BtnSize::Xs, cx).child(tr!("Archivieren", "Archive")).on_click(cx.listener(move |ws, _, _, cx| ws.archive_entries(ids.clone(), cx))))
+                            .child(button("stale-view", BtnVariant::Ghost, BtnSize::Xs, cx).child(tr!("Ansehen", "View")).on_click(cx.listener(|ws, _, _, cx| {
                                 ws.hints.stale_only = true;
                                 cx.notify();
                             })))
-                            .child(button("stale-snooze", BtnVariant::GhostMuted, BtnSize::Xs, cx).child("Nicht jetzt").on_click(cx.listener(move |ws, _, _, cx| {
+                            .child(button("stale-snooze", BtnVariant::GhostMuted, BtnSize::Xs, cx).child(tr!("Nicht jetzt", "Not now")).on_click(cx.listener(move |ws, _, _, cx| {
                                 let k = k.clone();
-                                ws.commit("Hinweis für 14 Tage ausgeblendet", move |d| hints::snooze_stale_hint(d, &k, 14, time::now_ms()), cx);
+                                ws.commit(tr!("Hinweis für 14 Tage ausgeblendet", "Hint hidden for 14 days"), move |d| hints::snooze_stale_hint(d, &k, 14, time::now_ms()), cx);
                             }))),
                     ),
             );
@@ -181,14 +181,14 @@ impl Workspace {
             let ids: Vec<String> = base.iter().map(|e| e.id.clone()).collect();
             col = col.child(
                 hint_bar(&t, "archive", true)
-                    .child(div().min_w_0().flex_1().child(format!("Nur Gedanken, die seit über {} Tagen unverändert sind.", self.ui.stale_days)))
+                    .child(div().min_w_0().flex_1().child(trf!("Nur Gedanken, die seit über {} Tagen unverändert sind.", "Only thoughts unchanged for over {} days.", self.ui.stale_days)))
                     .child(
                         actions()
-                            .child(button("stale-all", BtnVariant::Outline, BtnSize::Xs, cx).child("Alle archivieren").on_click(cx.listener(move |ws, _, _, cx| {
+                            .child(button("stale-all", BtnVariant::Outline, BtnSize::Xs, cx).child(tr!("Alle archivieren", "Archive all")).on_click(cx.listener(move |ws, _, _, cx| {
                                 ws.hints.stale_only = false;
                                 ws.archive_entries(ids.clone(), cx);
                             })))
-                            .child(button("stale-close", BtnVariant::Ghost, BtnSize::Xs, cx).child(lucide("x").size_3p5()).child("Schließen").on_click(cx.listener(|ws, _, _, cx| {
+                            .child(button("stale-close", BtnVariant::Ghost, BtnSize::Xs, cx).child(lucide("x").size_3p5()).child(tr!("Schließen", "Close")).on_click(cx.listener(|ws, _, _, cx| {
                                 ws.hints.stale_only = false;
                                 cx.notify();
                             }))),
@@ -200,8 +200,8 @@ impl Workspace {
             let n = longs.len();
             let bulk = self.hints.bulk;
             let text = match bulk {
-                Some((i, n)) => format!("Strukturiere {i} von {n} …"),
-                None => format!("{n} {} als Fließtext", if n == 1 { "langer Gedanke" } else { "lange Gedanken" }),
+                Some((i, n)) => trf!("Strukturiere {i} von {n} …", "Outlining {i} of {n} …"),
+                None => trf!("{n} {} als Fließtext", "{n} {} in one block of text", if n == 1 { tr!("langer Gedanke", "long thought") } else { tr!("lange Gedanken", "long thoughts") }),
             };
             col = col.child(
                 hint_bar(&t, "list-tree", true).child(div().min_w_0().flex_1().child(text)).child(
@@ -209,7 +209,7 @@ impl Workspace {
                         button("long-structure", BtnVariant::Outline, BtnSize::Xs, cx)
                             .when(bulk.is_some(), |b| b.opacity(0.6).child(spinner("long-spin", rems(0.75), &t)))
                             .when(bulk.is_none(), |b| b.child(lucide("list-checks").size_3p5()))
-                            .child("Strukturieren")
+                            .child(tr!("Strukturieren", "Outline"))
                             .on_click(cx.listener(move |ws, _, _, cx| ws.structure_all(longs.clone(), cx))),
                     ),
                 ),
@@ -224,16 +224,16 @@ impl Workspace {
             let n = adopt.len();
             col = col.child(
                 hint_bar(&t, "user-round", false)
-                    .child(div().min_w_0().flex_1().child(format!("{n} {} in Ordnern mit Bearbeiter-Kürzel.", if n == 1 { "Aufgabe liegt" } else { "Aufgaben liegen" })))
+                    .child(div().min_w_0().flex_1().child(trf!("{n} {} in Ordnern mit Bearbeiter-Kürzel.", "{n} {} in folders named after an assignee.", if n == 1 { tr!("Aufgabe liegt", "task is") } else { tr!("Aufgaben liegen", "tasks are") })))
                     .child(
                         actions()
-                            .child(button("adopt", BtnVariant::Outline, BtnSize::Xs, cx).child("Bearbeiter übernehmen").on_click(cx.listener(move |ws, _, _, cx| {
-                                ws.commit_toast(format!("Bearbeiter für {n} Aufgaben übernommen"), |d| {
+                            .child(button("adopt", BtnVariant::Outline, BtnSize::Xs, cx).child(tr!("Bearbeiter übernehmen", "Assign them")).on_click(cx.listener(move |ws, _, _, cx| {
+                                ws.commit_toast(trf!("Bearbeiter für {n} Aufgaben übernommen", "Assigned {n} tasks"), |d| {
                                     hints::adopt_assignees(d);
                                 }, cx);
                             })))
-                            .child(button("adopt-dismiss", BtnVariant::GhostMuted, BtnSize::Xs, cx).child("Nicht jetzt").on_click(cx.listener(|ws, _, _, cx| {
-                                ws.commit("Hinweis ausgeblendet", |d| d.assignee_adoption_dismissed = true, cx);
+                            .child(button("adopt-dismiss", BtnVariant::GhostMuted, BtnSize::Xs, cx).child(tr!("Nicht jetzt", "Not now")).on_click(cx.listener(|ws, _, _, cx| {
+                                ws.commit(tr!("Hinweis ausgeblendet", "Hint hidden"), |d| d.assignee_adoption_dismissed = true, cx);
                             }))),
                     ),
             );
@@ -255,21 +255,21 @@ impl Workspace {
             .px(rems(0.875))
             .py(rems(0.625))
             .child(lucide("git-merge").size_4().flex_shrink_0().text_color(t.muted_foreground))
-            .child(div().min_w_0().flex_1().child(format!("{n} {} in dieser Ansicht", if n == 1 { "mögliches Duplikat" } else { "mögliche Duplikate" })))
+            .child(div().min_w_0().flex_1().child(trf!("{n} {} in dieser Ansicht", "{n} {} in this view", if n == 1 { tr!("mögliches Duplikat", "possible duplicate") } else { tr!("mögliche Duplikate", "possible duplicates") })))
             .child(
                 actions()
                     .child(
                         button("dups-toggle", BtnVariant::Outline, BtnSize::Xs, cx)
                             .child(lucide("chevron-down").size_3p5().when(!open, |i| i.rotate(radians(-std::f32::consts::FRAC_PI_2))))
-                            .child(if open { "Ausblenden" } else { "Duplikate ansehen" })
+                            .child(if open { tr!("Ausblenden", "Hide") } else { tr!("Duplikate ansehen", "View duplicates") })
                             .on_click(cx.listener(|ws, _, _, cx| {
                                 ws.hints.dups_open = !ws.hints.dups_open;
                                 cx.notify();
                             })),
                     )
-                    .child(button("dups-ignore-all", BtnVariant::GhostMuted, BtnSize::Xs, cx).child("Alle ignorieren").on_click(cx.listener(move |ws, _, _, cx| {
+                    .child(button("dups-ignore-all", BtnVariant::GhostMuted, BtnSize::Xs, cx).child(tr!("Alle ignorieren", "Ignore all")).on_click(cx.listener(move |ws, _, _, cx| {
                         let keys = all_keys.clone();
-                        let label = if keys.len() == 1 { "Duplikat-Hinweis ignoriert".to_string() } else { format!("{} Duplikat-Hinweise ignoriert", keys.len()) };
+                        let label = if keys.len() == 1 { tr!("Duplikat-Hinweis ignoriert", "Duplicate ignored").to_string() } else { trf!("{} Duplikat-Hinweise ignoriert", "{} duplicates ignored", keys.len()) };
                         ws.commit_toast(label, move |d| hints::ignore_duplicates(d, &keys), cx);
                     }))),
             );
@@ -324,12 +324,12 @@ impl Workspace {
                             button(SharedString::from(format!("merge-{key}")), BtnVariant::Outline, BtnSize::Xs, cx)
                                 .when(busy.is_some(), |b| b.opacity(0.6))
                                 .child(if merging_this { spinner(SharedString::from(format!("merge-spin-{key}")), rems(0.75), t).into_any_element() } else { lucide("git-merge").size_3p5().into_any_element() })
-                                .child("Zusammenführen")
+                                .child(tr!("Zusammenführen", "Merge"))
                                 .on_click(cx.listener(move |ws, _, _, cx| ws.merge_pair(&a_id, &b_id, ai_on, cx))),
                         )
-                        .child(button(SharedString::from(format!("ignore-{key}")), BtnVariant::GhostMuted, BtnSize::Xs, cx).child("Ignorieren").on_click(cx.listener(move |ws, _, _, cx| {
+                        .child(button(SharedString::from(format!("ignore-{key}")), BtnVariant::GhostMuted, BtnSize::Xs, cx).child(tr!("Ignorieren", "Ignore")).on_click(cx.listener(move |ws, _, _, cx| {
                             let k = ikey.clone();
-                            ws.commit_toast("Duplikat-Hinweis ignoriert", move |d| hints::ignore_duplicates(d, &[k]), cx);
+                            ws.commit_toast(tr!("Duplikat-Hinweis ignoriert", "Duplicate ignored"), move |d| hints::ignore_duplicates(d, &[k]), cx);
                         }))),
                 );
             }
@@ -357,7 +357,7 @@ impl Workspace {
                 let ai_res: Option<MergeAiResult> = match res {
                     Some(Ok(ok)) => serde_json::from_value(ok.data).ok(),
                     Some(Err(e)) => {
-                        ws.show_toast(format!("KI-Zusammenführen fehlgeschlagen, Texte wurden aneinandergehängt: {e}"), crate::history::ToastKind::Plain, cx);
+                        ws.show_toast(trf!("KI-Zusammenführen fehlgeschlagen, Texte wurden aneinandergehängt: {e}", "The AI couldn't merge them, so the texts were simply joined: {e}"), crate::history::ToastKind::Plain, cx);
                         None
                     }
                     None => None,
@@ -367,7 +367,7 @@ impl Workspace {
                     return;
                 };
                 let merged = hints::merge_patch(t, s, ai_res.as_ref(), time::now_ms());
-                let label = format!("In „{}“ zusammengeführt", merged.title);
+                let label = trf!("In „{}“ zusammengeführt", "Merged into “{}”", merged.title);
                 let sid = sid.clone();
                 ws.commit_toast(label, move |d| hints::apply_merge(d, merged, &sid, time::now_ms()), cx);
             })
@@ -397,7 +397,7 @@ impl Workspace {
     }
 
     fn path_of(&self, e: &Entry) -> String {
-        e.topic_id.as_deref().map(|t| self.data.topic_path(t)).unwrap_or_else(|| "Unsortiert".into())
+        e.topic_id.as_deref().map(|t| self.data.topic_path(t)).unwrap_or_else(|| tr!("Unsortiert", "Unsorted").into())
     }
 
     fn run_entry_job(&mut self, id: &str, job: EntryJob, task: Task, prompt: String, schema: serde_json::Value, cx: &mut Context<Self>) {
@@ -409,11 +409,11 @@ impl Workspace {
             let res = cx.background_spawn(async move { run_ai::run_ai(&settings, task, &prompt, &schema) }).await;
             this.update(cx, |ws, cx| {
                 ws.hints.busy.remove(&id);
-                let what = if job == EntryJob::Steps { "Schritte vorschlagen" } else { "Strukturieren" };
+                let what = if job == EntryJob::Steps { tr!("Schritte vorschlagen", "Suggesting steps") } else { tr!("Strukturieren", "Outlining") };
                 let ok = match res {
                     Ok(ok) => ok,
                     Err(e) => {
-                        ws.show_toast(format!("{what} fehlgeschlagen: {e}"), crate::history::ToastKind::Plain, cx);
+                        ws.show_toast(trf!("{what} fehlgeschlagen: {e}", "{what} failed: {e}"), crate::history::ToastKind::Plain, cx);
                         return;
                     }
                 };
@@ -422,10 +422,10 @@ impl Workspace {
                     EntryJob::Steps => {
                         let steps = hints::new_steps(&ok.data, e);
                         if steps.is_empty() {
-                            ws.show_toast("Keine neuen Schritte gefunden.", crate::history::ToastKind::Plain, cx);
+                            ws.show_toast(tr!("Keine neuen Schritte gefunden.", "No new steps found."), crate::history::ToastKind::Plain, cx);
                             return;
                         }
-                        let label = format!("{} {} zu „{}“", steps.len(), if steps.len() == 1 { "Unteraufgabe" } else { "Unteraufgaben" }, e.title);
+                        let label = trf!("{} {} zu „{}“", "{} {} for “{}”", steps.len(), if steps.len() == 1 { tr!("Unteraufgabe", "subtask") } else { tr!("Unteraufgaben", "subtasks") }, e.title);
                         let eid = id.clone();
                         ws.commit_toast(label, move |d| {
                             for s in &steps {
@@ -435,10 +435,10 @@ impl Workspace {
                     }
                     EntryJob::Structure => {
                         let Ok(r) = serde_json::from_value::<Structured>(ok.data) else {
-                            ws.show_toast("Strukturieren fehlgeschlagen: unerwartete Antwort.", crate::history::ToastKind::Plain, cx);
+                            ws.show_toast(tr!("Strukturieren fehlgeschlagen: unerwartete Antwort.", "Outlining failed: unexpected answer."), crate::history::ToastKind::Plain, cx);
                             return;
                         };
-                        let label = format!("„{}“ strukturiert", e.title);
+                        let label = trf!("„{}“ strukturiert", "Outlined “{}”", e.title);
                         let eid = id.clone();
                         ws.commit_toast(label, move |d| {
                             if let Some(x) = d.entries.iter_mut().find(|x| x.id == eid) {
@@ -483,11 +483,11 @@ impl Workspace {
                 match res.map(|ok| serde_json::from_value::<Structured>(ok.data)) {
                     Ok(Ok(r)) => results.push((id, r)),
                     Ok(Err(e)) => {
-                        let _ = this.update(cx, |ws, cx| ws.show_toast(format!("Strukturieren abgebrochen: {e}"), crate::history::ToastKind::Plain, cx));
+                        let _ = this.update(cx, |ws, cx| ws.show_toast(trf!("Strukturieren abgebrochen: {e}", "Outlining stopped: {e}"), crate::history::ToastKind::Plain, cx));
                         break;
                     }
                     Err(e) => {
-                        let _ = this.update(cx, |ws, cx| ws.show_toast(format!("Strukturieren abgebrochen: {e}"), crate::history::ToastKind::Plain, cx));
+                        let _ = this.update(cx, |ws, cx| ws.show_toast(trf!("Strukturieren abgebrochen: {e}", "Outlining stopped: {e}"), crate::history::ToastKind::Plain, cx));
                         break;
                     }
                 }
@@ -495,7 +495,7 @@ impl Workspace {
             let _ = this.update(cx, |ws, cx| {
                 ws.hints.bulk = None;
                 if !results.is_empty() {
-                    let label = format!("{} Gedanken strukturiert", results.len());
+                    let label = trf!("{} Gedanken strukturiert", "Outlined {} thoughts", results.len());
                     ws.commit_toast(label, move |d| {
                         for (id, r) in &results {
                             if let Some(x) = d.entries.iter_mut().find(|x| &x.id == id) {
@@ -514,8 +514,8 @@ impl Workspace {
     pub fn link_chip(&self, owner: &str, e: &Entry, unlink: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = cx.tokens().clone();
         let group = SharedString::from(format!("link-{owner}-{}", e.id));
-        let path = e.topic_id.as_deref().map(|x| self.data.topic_path(x)).unwrap_or_else(|| "Unsortiert".into());
-        let tip = format!("{} in {path}", if e.is_task() { "Aufgabe" } else { "Gedanke" });
+        let path = e.topic_id.as_deref().map(|x| self.data.topic_path(x)).unwrap_or_else(|| tr!("Unsortiert", "Unsorted").into());
+        let tip = trf!("{} in {path}", "{} in {path}", if e.is_task() { tr!("Aufgabe", "Task") } else { tr!("Gedanke", "Thought") });
         let id = e.id.clone();
         let fg = t.foreground;
         let icon = if e.is_task() { if e.done { "circle-check" } else { "circle" } } else { "lightbulb" };
@@ -570,7 +570,7 @@ impl Workspace {
                         .group_hover(group.clone(), |s| s.opacity(1.))
                         .hover(move |s| s.bg(hover))
                         .child(lucide("x").size_3())
-                        .tip("Verknüpfung entfernen")
+                        .tip(tr!("Verknüpfung entfernen", "Remove link"))
                         .on_click(cx.listener(move |ws, _, _, cx| {
                             cx.stop_propagation();
                             ws.unlink_entries(&a_id, &b_id, cx);

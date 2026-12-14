@@ -31,9 +31,9 @@ impl Workspace {
         self.inline = Some(what.clone());
         self.inline_error = None;
         let placeholder = match &what {
-            Inline::NewTask { .. } => "Neue Aufgabe",
-            Inline::NewTopic { parent: Some(_) } => "Name des Unterthemas",
-            _ => "Name des Themas",
+            Inline::NewTask { .. } => tr!("Neue Aufgabe", "New task"),
+            Inline::NewTopic { parent: Some(_) } => tr!("Name des Unterthemas", "Name of the subtopic"),
+            _ => tr!("Name des Themas", "Name of the topic"),
         };
         self.inline_input.update(cx, |s, cx| {
             s.set_placeholder(placeholder, window, cx);
@@ -55,7 +55,7 @@ impl Workspace {
         let v = self.inline_input.read(cx).value().trim().to_string();
         let Some(what) = self.inline.clone() else { return };
         if v.is_empty() {
-            self.inline_error = Some("Bitte einen Titel eingeben.".into());
+            self.inline_error = Some(tr!("Bitte einen Titel eingeben.", "Please enter a title.").into());
             cx.notify();
             return;
         }
@@ -64,7 +64,7 @@ impl Workspace {
                 let mut new_id = String::new();
                 let name = v.clone();
                 let p = parent.clone();
-                self.commit(format!("Thema „{v}“ angelegt"), |d| new_id = ops::create_topic(d, &name, p.as_deref()), cx);
+                self.commit(trf!("Thema „{v}“ angelegt", "Added topic “{v}”"), |d| new_id = ops::create_topic(d, &name, p.as_deref()), cx);
                 self.inline = None;
                 self.select(Selection::Topic(new_id), cx);
             }
@@ -72,13 +72,13 @@ impl Workspace {
                 let path = self.data.topic_path(&topic);
                 let time = self.settings.default_reminder_time().to_string();
                 let draft = Draft { kind: EntryKind::Aufgabe, title: v.clone(), topic_path: path, ..Default::default() };
-                self.commit_toast(format!("„{v}“ angelegt"), move |d| { add_drafts(d, &[draft], "", &time); }, cx);
+                self.commit_toast(trf!("„{v}“ angelegt", "Added “{v}”"), move |d| { add_drafts(d, &[draft], "", &time); }, cx);
                 // stays open for the next task (Sidebar.tsx keeps adding)
                 self.inline_input.update(cx, |s, cx| s.set_value("", window, cx));
             }
             Inline::Rename { topic } => {
                 let name = v.clone();
-                self.commit(format!("Thema in „{v}“ umbenannt"), |d| ops::rename_topic(d, &topic, &name), cx);
+                self.commit(trf!("Thema in „{v}“ umbenannt", "Topic renamed to “{v}”"), |d| ops::rename_topic(d, &topic, &name), cx);
                 self.inline = None;
             }
         }
@@ -118,18 +118,18 @@ impl Workspace {
         let has_open = ops::folder_has_open_tasks(&self.data, id);
         let mut v = vec![];
         let i = id.to_string();
-        v.push(MenuEntry::item_win("pencil", "Umbenennen", move |ws, window, cx| ws.start_inline(Inline::Rename { topic: i.clone() }, window, cx)));
+        v.push(MenuEntry::item_win("pencil", tr!("Umbenennen", "Rename"), move |ws, window, cx| ws.start_inline(Inline::Rename { topic: i.clone() }, window, cx)));
         let i = id.to_string();
-        v.push(MenuEntry::item_win("shapes", "Symbol …", move |ws, window, cx| ws.open_palette(crate::palette::Palette::IconPick(i.clone()), window, cx)));
+        v.push(MenuEntry::item_win("shapes", tr!("Symbol …", "Icon …"), move |ws, window, cx| ws.open_palette(crate::palette::Palette::IconPick(i.clone()), window, cx)));
         let i = id.to_string();
-        v.push(MenuEntry::item_win("folder-plus", "Unterthema anlegen", move |ws, window, cx| ws.start_inline(Inline::NewTopic { parent: Some(i.clone()) }, window, cx)));
+        v.push(MenuEntry::item_win("folder-plus", tr!("Unterthema anlegen", "Add subtopic"), move |ws, window, cx| ws.start_inline(Inline::NewTopic { parent: Some(i.clone()) }, window, cx)));
         let i = id.to_string();
-        v.push(MenuEntry::item_win("square-check", "Aufgabe anlegen", move |ws, window, cx| ws.start_inline(Inline::NewTask { topic: i.clone() }, window, cx)));
+        v.push(MenuEntry::item_win("square-check", tr!("Aufgabe anlegen", "Add task"), move |ws, window, cx| ws.start_inline(Inline::NewTask { topic: i.clone() }, window, cx)));
         v.push(MenuEntry::Separator);
-        v.push(MenuEntry::Label("Liegt in".into()));
+        v.push(MenuEntry::Label(tr!("Liegt in", "Parent topic").into()));
         let parent = self.data.topic(id).and_then(|t| t.parent_id.clone());
         let i = id.to_string();
-        v.push(MenuEntry::item("arrow-up-to-line", "Oberste Ebene", move |ws, cx| ws.move_topic(&i, None, cx)).checked(parent.is_none()));
+        v.push(MenuEntry::item("arrow-up-to-line", tr!("Oberste Ebene", "Top level"), move |ws, cx| ws.move_topic(&i, None, cx)).checked(parent.is_none()));
         let mut targets: Vec<(String, String)> = self
             .data
             .topics
@@ -144,19 +144,19 @@ impl Workspace {
             v.push(MenuEntry::item("folder", path, move |ws, cx| ws.move_topic(&i, Some(&tid), cx)).checked(checked));
         }
         v.push(MenuEntry::Separator);
-        v.push(MenuEntry::Label("Standard-Bearbeiter".into()));
+        v.push(MenuEntry::Label(tr!("Standard-Bearbeiter", "Default assignee").into()));
         for code in &self.data.assignees {
             let i = id.to_string();
             let c = code.clone();
             v.push(MenuEntry::item("user-round", code.clone(), move |ws, cx| ws.set_default_assignee(&i, Some(&c), cx)).checked(current.as_deref() == Some(code.as_str())));
         }
         let i = id.to_string();
-        v.push(MenuEntry::item("user-round-x", "Keinen", move |ws, cx| ws.set_default_assignee(&i, None, cx)).checked(current.is_none()));
+        v.push(MenuEntry::item("user-round-x", tr!("Keinen", "None"), move |ws, cx| ws.set_default_assignee(&i, None, cx)).checked(current.is_none()));
         v.push(MenuEntry::Separator);
         let i = id.to_string();
-        v.push(MenuEntry::item("archive", if has_open { "Gedanken & Erledigtes archivieren" } else { "Ordner archivieren" }, move |ws, cx| ws.archive_topic(&i, cx)));
+        v.push(MenuEntry::item("archive", if has_open { tr!("Gedanken & Erledigtes archivieren", "Archive thoughts & completed tasks") } else { tr!("Ordner archivieren", "Archive folder") }, move |ws, cx| ws.archive_topic(&i, cx)));
         let i = id.to_string();
-        v.push(MenuEntry::item("trash", "In den Papierkorb", move |ws, cx| ws.trash_topic(&i, cx)).destructive());
+        v.push(MenuEntry::item("trash", tr!("In den Papierkorb", "Move to trash"), move |ws, cx| ws.trash_topic(&i, cx)).destructive());
         v
     }
 
@@ -171,15 +171,15 @@ impl Workspace {
             Err(e) => self.show_toast(e, crate::history::ToastKind::Plain, cx),
             Ok(()) => {
                 let name = self.data.topic(id).map(|t| t.name.clone()).unwrap_or_default();
-                let target = parent.map(|p| self.data.topic_path(p)).unwrap_or_else(|| "oberste Ebene".into());
+                let target = parent.map(|p| self.data.topic_path(p)).unwrap_or_else(|| tr!("oberste Ebene", "top level").into());
                 let (id, parent) = (id.to_string(), parent.map(str::to_string));
-                self.commit_toast(format!("„{name}“ nach {target} verschoben"), move |d| { ops::move_topic(d, &id, parent.as_deref()).ok(); }, cx);
+                self.commit_toast(trf!("„{name}“ nach {target} verschoben", "Moved “{name}” to {target}"), move |d| { ops::move_topic(d, &id, parent.as_deref()).ok(); }, cx);
             }
         }
     }
 
     pub fn set_default_assignee(&mut self, id: &str, code: Option<&str>, cx: &mut Context<Self>) {
-        let label = code.map(|c| format!("Standard-Bearbeiter {c}")).unwrap_or_else(|| "Standard-Bearbeiter entfernt".into());
+        let label = code.map(|c| trf!("Standard-Bearbeiter {c}", "Default assignee {c}")).unwrap_or_else(|| tr!("Standard-Bearbeiter entfernt", "Default assignee removed").into());
         let (id, code) = (id.to_string(), code.map(str::to_string));
         self.commit(label, move |d| ops::set_topic_default_assignee(d, &id, code.as_deref()), cx);
     }
@@ -189,10 +189,10 @@ impl Workspace {
         match ops::archive_plan(&self.data, id) {
             ops::ArchivePlan::Folder => {
                 let id = id.to_string();
-                self.commit_toast(format!("Ordner „{name}“ archiviert"), move |d| ops::archive_topic(d, &id), cx);
+                self.commit_toast(trf!("Ordner „{name}“ archiviert", "Archived folder “{name}”"), move |d| ops::archive_topic(d, &id), cx);
             }
             ops::ArchivePlan::Entries(ids) => {
-                let label = format!("Gedanken & Erledigtes in „{name}“ archiviert ({})", ids.len());
+                let label = trf!("Gedanken & Erledigtes in „{name}“ archiviert ({})", "Archived thoughts & completed tasks in “{name}” ({})", ids.len());
                 self.archive_entries_labeled(ids, label, cx);
             }
         }
@@ -201,14 +201,14 @@ impl Workspace {
     pub fn unarchive_topic(&mut self, id: &str, cx: &mut Context<Self>) {
         let name = self.data.topic(id).map(|t| t.name.clone()).unwrap_or_default();
         let id = id.to_string();
-        self.commit_toast(format!("Ordner „{name}“ zurückgeholt"), move |d| ops::unarchive_topic(d, &id), cx);
+        self.commit_toast(trf!("Ordner „{name}“ zurückgeholt", "Restored folder “{name}”"), move |d| ops::unarchive_topic(d, &id), cx);
     }
 
     pub fn trash_topic(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(t) = self.data.topic(id) else { return };
         let name = t.name.clone();
         let extra = self.data.topics.iter().filter(|x| x.parent_id.as_deref() == Some(id)).count() + self.data.entries.iter().filter(|e| e.topic_id.as_deref() == Some(id)).count();
-        let label = if extra > 0 { format!("„{name}“ in den Papierkorb (+{extra})") } else { format!("„{name}“ in den Papierkorb") };
+        let label = if extra > 0 { trf!("„{name}“ in den Papierkorb (+{extra})", "Moved “{name}” to the trash (+{extra})") } else { trf!("„{name}“ in den Papierkorb", "Moved “{name}” to the trash") };
         if self.selection == Selection::Topic(id.to_string()) {
             self.select(Selection::All, cx);
         }
@@ -218,16 +218,16 @@ impl Workspace {
 
     pub fn restore_trash(&mut self, trash_id: &str, cx: &mut Context<Self>) {
         let id = trash_id.to_string();
-        self.commit_toast("Aus dem Papierkorb wiederhergestellt", move |d| ops::restore_trash(d, &id), cx);
+        self.commit_toast(tr!("Aus dem Papierkorb wiederhergestellt", "Restored from the trash"), move |d| ops::restore_trash(d, &id), cx);
     }
 
     pub fn purge_trash(&mut self, trash_id: &str, cx: &mut Context<Self>) {
         let id = trash_id.to_string();
-        self.commit_toast("Endgültig gelöscht", move |d| ops::purge_trash(d, &id), cx);
+        self.commit_toast(tr!("Endgültig gelöscht", "Deleted permanently"), move |d| ops::purge_trash(d, &id), cx);
     }
 
     pub fn empty_trash(&mut self, cx: &mut Context<Self>) {
         let n = self.data.trash.len();
-        self.commit_toast(format!("Papierkorb geleert ({n})"), |d| d.trash.clear(), cx);
+        self.commit_toast(trf!("Papierkorb geleert ({n})", "Trash emptied ({n})"), |d| d.trash.clear(), cx);
     }
 }

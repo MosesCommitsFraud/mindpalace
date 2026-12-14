@@ -40,7 +40,7 @@ pub fn build_chat_prompt(question: &str, context: &str, history: &[(String, Stri
         "Du bist der Assistent der Notiz-App „Mindpalace“. Beantworte die Frage des Nutzers ausschließlich auf Grundlage seiner Einträge unten (Gedanken und Aufgaben, sortiert nach Themen).
 
 Regeln:
-- Deutsch, sachlich, knapp. Antwort als Markdown (Absätze, Aufzählungen mit „- “, **fett** sparsam, bei Bedarf kurze Überschriften mit „###“).
+- {language} Antwort als Markdown (Absätze, Aufzählungen mit „- “, **fett** sparsam, bei Bedarf kurze Überschriften mit „###“).
 - Belege jede Aussage zu einem Eintrag direkt dahinter mit seiner Kennung in doppelten eckigen Klammern, genau wie im Material, z. B. „Angebot an Müller schicken [[a1b2c3]]“. Keine anderen Link-Formate.
 - citations: die Kennungen (ohne Klammern) aller Einträge, auf die sich die Antwort stützt.
 - Kennungen erscheinen in der Antwort NUR in [[…]]; nie als Text („x15“) und nie zum Zählen oder Erwähnen.
@@ -49,6 +49,7 @@ Regeln:
 - Bearbeiter sind Kürzel wie „MF“; nenne sie so (bei bekanntem Namen gern „Lena Krüger (LK)“). Fragt der Nutzer nach einem Namen („Was muss Lena noch machen?“), ist das Kürzel dieser Person gemeint.
 ",
     );
+    s = s.replace("{language}", crate::ai::output_language());
     if !legend.is_empty() {
         s += &format!("Personen:\n{legend}\n");
     }
@@ -127,7 +128,7 @@ pub fn answer(s: &Settings, data: &MindpalaceData, input: &AskInput) -> ChatMess
             ChatMessage {
                 id: uid(),
                 role: "assistant".into(),
-                text: if text.is_empty() { "(keine Antwort)".into() } else { text },
+                text: if text.is_empty() { tr!("(keine Antwort)", "(no answer)").into() } else { text },
                 citations: Some(cites),
                 provider: Some(run.provider),
                 model: run.model,

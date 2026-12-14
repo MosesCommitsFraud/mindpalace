@@ -85,13 +85,27 @@ function Find-Plugins {
   }
   return $plugins
 }
+# The VC++ runtime DLLs the setup window needs on a Windows without the runtime (from Visual Studio's redist folder).
+function Find-Crt {
+  $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+  if (-not (Test-Path $vswhere)) { return $null }
+  foreach ($vs in @(& $vswhere -products * -prerelease -property installationPath)) {
+    $d = Get-ChildItem (Join-Path $vs "VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT") -Directory -ErrorAction SilentlyContinue |
+      Where-Object { Test-Path (Join-Path $_.FullName "vcruntime140_1.dll") } | Sort-Object FullName | Select-Object -Last 1
+    if ($d) { return $d.FullName }
+  }
+  return $null
+}
+$crt = Find-Crt
+$crtArg = @()
+if ($crt) { $crtArg = @("/DCRT_DIR=$crt") } else { Write-Warning "VC++-Runtime-DLLs nicht gefunden: ohne installierte Runtime zeigt das Setup nur die schlichte NSIS-Seite." }
 $makensis = Find-Makensis
 $plugins = Find-Plugins
 $icon = Join-Path $root "build\icon.ico"
 $setupName = "Mindpalace-Setup-$Version.exe"
 $setup = Join-Path $out $setupName
 Write-Host "makensis: $makensis"
-Invoke-Native { & $makensis /V2 "/DVERSION=$Version" "/DVERSION_QUAD=$quad" "/DSTAGE_DIR=$stage" "/DOUT_FILE=$setup" "/DPLUGIN_DIR=$plugins" "/DICON=$icon" (Join-Path $PSScriptRoot "mindpalace.nsi") }
+Invoke-Native { & $makensis /V2 "/DVERSION=$Version" "/DVERSION_QUAD=$quad" "/DSTAGE_DIR=$stage" "/DOUT_FILE=$setup" "/DPLUGIN_DIR=$plugins" "/DICON=$icon" @crtArg (Join-Path $PSScriptRoot "mindpalace.nsi") }
 if ($LASTEXITCODE -ne 0) { throw "makensis fehlgeschlagen" }
 
 # ---- latest.yml ----------------------------------------------------------------------------------------------

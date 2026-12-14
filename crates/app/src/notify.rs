@@ -137,14 +137,16 @@ mod imp {
     }
 
     pub fn show_reminder(entry_id: &str, topic_id: Option<&str>, title: &str, body: &str) -> Result<(), String> {
-        let choices: String = mindpalace_core::reminders::NOTIFICATION_SNOOZE
+        let choices: String = mindpalace_core::reminders::notification_snooze()
             .iter()
             .enumerate()
             .map(|(i, l)| format!(r#"<selection id="{i}" content="{}"/>"#, xml_escape(l)))
             .collect();
         let xml = format!(
-            r#"<toast launch="open"><visual><binding template="ToastGeneric">{}</binding></visual><actions><input id="snooze" type="selection" defaultInput="0">{choices}</input><action content="Erledigt" arguments="done"/><action content="Später" arguments="snooze" hint-inputId="snooze"/></actions></toast>"#,
-            texts(title, body)
+            r#"<toast launch="open"><visual><binding template="ToastGeneric">{}</binding></visual><actions><input id="snooze" type="selection" defaultInput="0">{choices}</input><action content="{}" arguments="done"/><action content="{}" arguments="snooze" hint-inputId="snooze"/></actions></toast>"#,
+            texts(title, body),
+            tr!("Erledigt", "Done"),
+            tr!("Später", "Later")
         );
         let (eid, tid) = (entry_id.to_string(), topic_id.map(str::to_string));
         show_xml(&xml, move |args, choice| {
@@ -171,10 +173,10 @@ mod imp {
 mod imp {
     pub fn init() {}
     pub fn show_reminder(_: &str, _: Option<&str>, _: &str, _: &str) -> Result<(), String> {
-        Err("Benachrichtigungen gibt es nur unter Windows.".into())
+        Err(tr!("Benachrichtigungen gibt es nur unter Windows.", "Notifications are only available on Windows.").into())
     }
     pub fn show_plain(_: &str, _: &str, _: Option<(String, Option<String>)>) -> Result<(), String> {
-        Err("Benachrichtigungen gibt es nur unter Windows.".into())
+        Err(tr!("Benachrichtigungen gibt es nur unter Windows.", "Notifications are only available on Windows.").into())
     }
 }
 
@@ -182,5 +184,5 @@ pub use imp::{init, show_plain, show_reminder};
 
 /// Settings › Benachrichtigungen › Testen.
 pub fn test() -> Result<(), String> {
-    show_plain("Mindpalace", "So sehen Erinnerungen aus. Klick öffnet den Eintrag.", None)
+    show_plain("Mindpalace", tr!("So sehen Erinnerungen aus. Klick öffnet den Eintrag.", "This is what reminders look like. A click opens the entry."), None)
 }

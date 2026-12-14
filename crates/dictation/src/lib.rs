@@ -2,6 +2,9 @@
 //! dictationText.ts): Hex's pinned GGUF speech models (download, resume, SHA-256 check), microphone capture with
 //! cpal (16 kHz mono), transcription in-process with transcribe.cpp, or an OpenAI-compatible server.
 
+#[macro_use(tr, trf)]
+extern crate mindpalace_core;
+
 pub mod capture;
 pub mod engine;
 pub mod models;

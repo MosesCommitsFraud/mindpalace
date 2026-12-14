@@ -75,7 +75,7 @@ impl Workspace {
                     .min_h_9()
                     .items_center()
                     .gap_2p5()
-                    .child(page_title(crate::dotscope::icon_matrix("users-round", "people", &t), "Bearbeiter", None, &t))
+                    .child(page_title(crate::dotscope::icon_matrix("users-round", "people", &t), tr!("Bearbeiter", "Assignees"), None, &t))
                     .child(
                         div()
                             .ml_auto()
@@ -91,13 +91,13 @@ impl Workspace {
                                     .collect();
                                 button("copy-all", BtnVariant::Outline, BtnSize::Sm, cx)
                                     .child(lucide("copy").size_4())
-                                    .child("Alle kopieren")
+                                    .child(tr!("Alle kopieren", "Copy all"))
                                     .on_click(cx.listener(move |ws, _, _, cx| ws.copy_tasks(blocks.clone(), cx)))
                             })
                             .child(
                                 button("add-person", BtnVariant::GhostMuted, BtnSize::Sm, cx)
                                     .child(lucide("plus").size_4())
-                                    .child("Bearbeiter")
+                                    .child(tr!("Bearbeiter", "Assignee"))
                                     .on_click(cx.listener(|ws, _, w, cx| ws.open_person_editor(None, w, cx))),
                             ),
                     ),
@@ -109,12 +109,12 @@ impl Workspace {
                         .gap_1()
                         .px_6()
                         .py_12()
-                        .child(div().t_sm().medium().child("Noch keine Bearbeiter"))
+                        .child(div().t_sm().medium().child(tr!("Noch keine Bearbeiter", "No assignees yet")))
                         .child(
                             div()
                                 .t_xs()
                                 .text_color(t.muted_foreground)
-                                .child("Lege Kürzel mit Namen an, um Aufgaben zuzuteilen – dann reicht in Notizen auch der Name statt des Kürzels."),
+                                .child(tr!("Lege Kürzel mit Namen an, um Aufgaben zuzuteilen – dann reicht in Notizen auch der Name statt des Kürzels.", "Add people with their initials to assign tasks. In notes you can then use either the name or the initials.")),
                         ),
                 )
             })
@@ -161,7 +161,7 @@ impl Workspace {
                             .child(lucide("chevron-down").size_3p5().flex_shrink_0().text_color(t.muted_foreground).when(!open, |i| i.rotate(radians(-std::f32::consts::FRAC_PI_2))))
                             .map(|d| match code {
                                 Some(c) => d.child(assignee_pill(c, &self.data, &t)),
-                                None => d.child(div().truncate().child("Ohne Bearbeiter")),
+                                None => d.child(div().truncate().child(tr!("Ohne Bearbeiter", "Unassigned"))),
                             })
                             .when_some(name, |d, n| d.child(div().truncate().font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(n)))
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -187,8 +187,8 @@ impl Workspace {
                             .text_color(t.faint)
                             .child(format!(
                                 "{}{}",
-                                if tasks.is_empty() { "keine offenen Aufgaben".to_string() } else { format!("{} offen", tasks.len()) },
-                                if urgent > 0 { format!(", {urgent} dringend") } else { String::new() }
+                                if tasks.is_empty() { tr!("keine offenen Aufgaben", "no open tasks").to_string() } else { trf!("{} offen", "{} open", tasks.len()) },
+                                if urgent > 0 { trf!(", {urgent} dringend", ", {urgent} urgent") } else { String::new() }
                             )),
                     )
                     .child(
@@ -203,7 +203,7 @@ impl Workspace {
                                     button(SharedString::from(format!("copy-{key}")), BtnVariant::Outline, BtnSize::Xs, cx)
                                         .when(tasks.is_empty(), |b| b.opacity(0.64))
                                         .child(lucide("copy").size_3p5())
-                                        .child("Kopieren")
+                                        .child(tr!("Kopieren", "Copy"))
                                         .on_click(cx.listener(move |ws, _, _, cx| ws.copy_tasks(block.clone(), cx)))
                                 },
                             )
@@ -214,17 +214,17 @@ impl Workspace {
                                     SharedString::from(format!("pmenu-{key}")),
                                     button(SharedString::from(format!("pmore-{key}")), BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("ellipsis").size_3p5()),
                                     vec![
-                                        crate::select::MenuEntry::item_win("pencil", "Bearbeiten …", move |ws, w, cx| ws.open_person_editor(Some(&c1), w, cx)),
+                                        crate::select::MenuEntry::item_win("pencil", tr!("Bearbeiten …", "Edit …"), move |ws, w, cx| ws.open_person_editor(Some(&c1), w, cx)),
                                         crate::select::MenuEntry::Separator,
-                                        crate::select::MenuEntry::item("user-minus", "Aus der Liste entfernen", move |ws, cx| ws.remove_person(&c2, false, cx)).detail("Aufgaben behalten das Kürzel"),
-                                        crate::select::MenuEntry::item("trash", "Löschen", move |ws, cx| ws.remove_person(&c3, true, cx)).destructive(),
+                                        crate::select::MenuEntry::item("user-minus", tr!("Aus der Liste entfernen", "Remove from the list"), move |ws, cx| ws.remove_person(&c2, false, cx)).detail(tr!("Aufgaben behalten das Kürzel", "Their tasks keep the initials")),
+                                        crate::select::MenuEntry::item("trash", tr!("Löschen", "Delete"), move |ws, cx| ws.remove_person(&c3, true, cx)).destructive(),
                                     ],
                                     rems(15.),
                                     cx,
                                 ))
                                 .child(
                                     button(SharedString::from(format!("pedit-{key}")), BtnVariant::GhostMuted, BtnSize::IconXs, cx)
-                                        .tip(format!("{c4} bearbeiten: Name, Farbe, löschen"))
+                                        .tip(trf!("{c4} bearbeiten: Name, Farbe, löschen", "Edit {c4}: name, color, delete"))
                                         .child(lucide("pencil").size_3p5())
                                         .on_click(cx.listener(move |ws, _, w, cx| ws.open_person_editor(Some(&c4), w, cx))),
                                 )
@@ -245,7 +245,7 @@ impl Workspace {
                 .px_6()
                 .py_12()
                 .child(crate::dotscope::glyph(crate::dotscope::EmptyGlyph::Trash, &t))
-                .child(div().t_sm().medium().child("Der Papierkorb ist leer"))
+                .child(div().t_sm().medium().child(tr!("Der Papierkorb ist leer", "The trash is empty")))
                 .into_any_element();
         }
         let now = time::now_ms();
@@ -257,14 +257,14 @@ impl Workspace {
             let (title, what, where_) = if is_topic {
                 let tp = it.get("topic");
                 let parent = s(tp, "parentId");
-                (s(tp, "name"), "Thema", if parent.is_empty() { "oberste Ebene".to_string() } else { self.data.topic_path(&parent) })
+                (s(tp, "name"), tr!("Thema", "Topic"), if parent.is_empty() { tr!("oberste Ebene", "top level").to_string() } else { self.data.topic_path(&parent) })
             } else {
                 let en = it.get("entry");
                 let tid = s(en, "topicId");
                 (
                     s(en, "title"),
-                    if s(en, "kind") == "aufgabe" { "Aufgabe" } else { "Gedanke" },
-                    if tid.is_empty() { "Unsortiert".to_string() } else { self.data.topic_path(&tid) },
+                    if s(en, "kind") == "aufgabe" { tr!("Aufgabe", "Task") } else { tr!("Gedanke", "Thought") },
+                    if tid.is_empty() { tr!("Unsortiert", "Unsorted").to_string() } else { self.data.topic_path(&tid) },
                 )
             };
             div()
@@ -286,20 +286,20 @@ impl Workspace {
                                 .mono()
                                 .t_px(12., 16.)
                                 .text_color(t.faint)
-                                .child(format!("{what} aus {where_}, gelöscht {}, noch {left} T.", time::format_date(deleted))),
+                                .child(trf!("{what} aus {where_}, gelöscht {}, noch {left} T.", "{what} from {where_}, deleted {}, {left} d left", time::format_date(deleted))),
                         ),
                 )
                 .child({
                     let tid = it.get("id").and_then(Value::as_str).unwrap_or("").to_string();
                     button(("restore", i), BtnVariant::Outline, BtnSize::Xs, cx)
                         .child(lucide("archive-restore").size_3p5())
-                        .child("Wiederherstellen")
+                        .child(tr!("Wiederherstellen", "Restore"))
                         .on_click(cx.listener(move |this, _, _, cx| this.restore_trash(&tid, cx)))
                 })
                 .child(
                     button(("purge", i), BtnVariant::GhostDanger, BtnSize::Xs, cx)
                         .child(lucide("trash").size_3p5())
-                        .child("Endgültig löschen")
+                        .child(tr!("Endgültig löschen", "Delete permanently"))
                         .on_click({
                             let tid = it.get("id").and_then(Value::as_str).unwrap_or("").to_string();
                             cx.listener(move |this, _, _, cx| this.purge_trash(&tid, cx))

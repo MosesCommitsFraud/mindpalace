@@ -17,11 +17,11 @@ pub fn load(dir: &Path) -> Result<Option<MindpalaceData>> {
     let text = match std::fs::read_to_string(&file) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e).with_context(|| format!("{} konnte nicht gelesen werden", file.display())),
+        Err(e) => return Err(e).with_context(|| trf!("{} konnte nicht gelesen werden", "{} could not be read", file.display())),
     };
     MindpalaceData::from_json(&text)
         .map(Some)
-        .with_context(|| format!("{DATA_FILE} ist beschädigt und konnte nicht gelesen werden. Eine Sicherung liegt im Ordner {BACKUP_DIR}."))
+        .with_context(|| trf!("{DATA_FILE} ist beschädigt und konnte nicht gelesen werden. Eine Sicherung liegt im Ordner {BACKUP_DIR}.", "{DATA_FILE} is corrupted and could not be read. You'll find a backup in the {BACKUP_DIR} folder."))
 }
 
 /// Writes via a temp file + rename, retrying briefly when a scanner or sync client holds the file.

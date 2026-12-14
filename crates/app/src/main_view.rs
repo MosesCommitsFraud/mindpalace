@@ -159,7 +159,7 @@ impl Workspace {
         let t = cx.tokens().clone();
         let searching = !self.search.trim().is_empty();
         let (icon, icon_color, title): (String, Hsla, String) = if searching {
-            ("search".into(), t.muted_foreground, format!("Suche: „{}“", self.search.trim()))
+            ("search".into(), t.muted_foreground, trf!("Suche: „{}“", "Search: “{}”", self.search.trim()))
         } else {
             match &self.selection {
             Selection::Topic(id) => {
@@ -167,21 +167,21 @@ impl Workspace {
                 let hue = topic_hue(Derived::root_of(&self.data, id));
                 (topic_icon_name(topic.and_then(|t| t.icon.as_deref()), false), icon_tint(hue, &t), topic.map(|t| t.name.clone()).unwrap_or_default())
             }
-            Selection::Archive(None) => ("archive".into(), t.muted_foreground, "Archiv".into()),
+            Selection::Archive(None) => ("archive".into(), t.muted_foreground, tr!("Archiv", "Archive").into()),
             Selection::Archive(Some(id)) => ("archive".into(), t.muted_foreground, self.data.topic(id).map(|t| t.name.clone()).unwrap_or_default()),
-            Selection::Trash => ("trash".into(), t.muted_foreground, "Papierkorb".into()),
-            Selection::Unsorted => ("inbox".into(), t.muted_foreground, "Unsortiert".into()),
-            Selection::People => ("users".into(), t.muted_foreground, "Bearbeiter".into()),
-            Selection::All => ("layers".into(), t.muted_foreground, "Alle Einträge".into()),
+            Selection::Trash => ("trash".into(), t.muted_foreground, tr!("Papierkorb", "Trash").into()),
+            Selection::Unsorted => ("inbox".into(), t.muted_foreground, tr!("Unsortiert", "Unsorted").into()),
+            Selection::People => ("users".into(), t.muted_foreground, tr!("Bearbeiter", "Assignees").into()),
+            Selection::All => ("layers".into(), t.muted_foreground, tr!("Alle Einträge", "All entries").into()),
             }
         };
         let summarize = !searching && matches!(self.selection, Selection::All | Selection::Topic(_) | Selection::Unsorted);
         let is_topic = matches!(self.selection, Selection::Topic(_));
-        let label = format!("{} zusammenfassen", self.with_ai());
+        let label = trf!("{} zusammenfassen", "Summarize {}", self.with_ai());
         // a meta line under the title only where it says something: the parent of a subtopic, the hits of a search
         let meta = if searching {
             let n = self.base_entries(d).len();
-            Some(format!("{n} Treffer"))
+            Some(trf!("{n} Treffer", "{n} matches"))
         } else {
             match &self.selection {
                 Selection::Topic(id) => self.data.topic(id).and_then(|t| t.parent_id.clone()).map(|p| self.data.topic_path(&p)),
@@ -216,22 +216,22 @@ impl Workspace {
                         let full = self.page_width.get() >= 42. * crate::REM;
                         d.child(
                             button("summarize", BtnVariant::Outline, if full { BtnSize::Sm } else { BtnSize::IconSm }, cx)
-                                .tip(if is_topic { "Fasst das Thema mit allen Unterthemen zusammen" } else { "Fasst die Einträge dieser Ansicht zusammen" })
+                                .tip(if is_topic { tr!("Fasst das Thema mit allen Unterthemen zusammen", "Summarizes the topic with all its subtopics") } else { tr!("Fasst die Einträge dieser Ansicht zusammen", "Summarizes the entries in this view") })
                                 .map(|b| if self.summarizing.is_some() { b.child(crate::dotscope::working("summarizing", &t)) } else { b.child(provider_icon(&self.settings).size_4()) })
-                                .when(full, |b| b.child(if self.summarizing.is_some() { "Fasse zusammen …".to_string() } else { label }))
+                                .when(full, |b| b.child(if self.summarizing.is_some() { tr!("Fasse zusammen …", "Summarizing …").to_string() } else { label }))
                                 .on_click(cx.listener(|this, _, _, cx| this.summarize(cx))),
                         )
                     })
                     .when(matches!(self.selection, Selection::Trash) && !self.data.trash.is_empty(), |d| {
                         let red = t.destructive_foreground;
-                        d.child(button("empty-trash", BtnVariant::Outline, BtnSize::Sm, cx).text_color(red).child("Papierkorb leeren").on_click(cx.listener(|this, _, _, cx| this.empty_trash(cx))))
+                        d.child(button("empty-trash", BtnVariant::Outline, BtnSize::Sm, cx).text_color(red).child(tr!("Papierkorb leeren", "Empty trash")).on_click(cx.listener(|this, _, _, cx| this.empty_trash(cx))))
                     })
                     .when(is_topic, |d| {
                         let id = match &self.selection {
                             Selection::Topic(id) => id.clone(),
                             _ => String::new(),
                         };
-                        d.child(self.topic_menu("topic-menu", &id, button("topic-menu-b", BtnVariant::GhostMuted, BtnSize::IconSm, cx).tip("Einstellungen des Themas").child(lucide("ellipsis").size_4()), cx))
+                        d.child(self.topic_menu("topic-menu", &id, button("topic-menu-b", BtnVariant::GhostMuted, BtnSize::IconSm, cx).tip(tr!("Einstellungen des Themas", "Topic settings")).child(lucide("ellipsis").size_4()), cx))
                     }),
             )
     }
@@ -243,7 +243,7 @@ impl Workspace {
             "local" => {
                 let model = self.settings.local_model().to_string();
                 let model = if model.is_empty() { self.local_caps.first().map(|c| c.id.clone()).unwrap_or_default() } else { model };
-                mindpalace_core::model_icons::family_name(&model).map(str::to_string).unwrap_or_else(|| "Lokales Modell".into())
+                mindpalace_core::model_icons::family_name(&model).map(str::to_string).unwrap_or_else(|| tr!("Lokales Modell", "Local model").into())
             }
             _ => "Claude".into(),
         }
@@ -252,8 +252,8 @@ impl Workspace {
     /// "Mit … " in correct German: a name as is ("Mit Qwen"), the generic local model in the dative.
     pub fn with_ai(&self) -> String {
         match self.ai_label().as_str() {
-            "Lokales Modell" => "Mit lokalem Modell".into(),
-            name => format!("Mit {name}"),
+            name if name == tr!("Lokales Modell", "Local model") => tr!("Mit lokalem Modell", "with the local model").into(),
+            name => trf!("Mit {name}", "with {name}"),
         }
     }
 
@@ -343,7 +343,7 @@ impl Workspace {
                                 .justify_end()
                                 .gap_2()
                                 .when(!empty && !busy && show_labels, |d| {
-                                    d.child(div().flex().items_center().gap_1p5().pl_2().t_xs().text_color(t.muted_foreground).child(kbd("Enter", &t)).child("ausformulieren"))
+                                    d.child(div().flex().items_center().gap_1p5().pl_2().t_xs().text_color(t.muted_foreground).child(kbd("Enter", &t)).child(tr!("ausformulieren", "to write it up")))
                                 })
                                 .child(
                                     div()
@@ -356,8 +356,8 @@ impl Workspace {
                                         .child({
                                             let mut topics: Vec<(String, String)> = self.data.topics.iter().filter(|t| !t.archived).map(|t| (t.id.clone(), self.data.topic_path(&t.id))).collect();
                                             topics.sort_by_key(|(_, p)| mindpalace_core::markdown::de_key(p));
-                                            let label = self.topic_choice.as_deref().map(|id| self.data.topic_path(id)).unwrap_or_else(|| "Thema automatisch".into());
-                                            let mut opts = vec![crate::select::SelectOption::new("auto", "Thema automatisch").icon(|| lucide("folder-search"))];
+                                            let label = self.topic_choice.as_deref().map(|id| self.data.topic_path(id)).unwrap_or_else(|| tr!("Thema automatisch", "Automatic topic").into());
+                                            let mut opts = vec![crate::select::SelectOption::new("auto", tr!("Thema automatisch", "Automatic topic")).icon(|| lucide("folder-search"))];
                                             opts.extend(topics.into_iter().map(|(id, p)| crate::select::SelectOption::new(id, p).icon(|| lucide("folder"))));
                                             crate::select::select(
                                                 "topic-choice-p",
@@ -372,9 +372,9 @@ impl Workspace {
                                         .child({
                                             use mindpalace_core::model::EntryKind;
                                             let (icon, label) = match self.kind_choice {
-                                                Some(EntryKind::Aufgabe) => ("square-check", "Aufgabe"),
-                                                Some(EntryKind::Gedanke) => ("lightbulb", "Gedanke"),
-                                                None => ("shapes", "Art automatisch"),
+                                                Some(EntryKind::Aufgabe) => ("square-check", tr!("Aufgabe", "Task")),
+                                                Some(EntryKind::Gedanke) => ("lightbulb", tr!("Gedanke", "Thought")),
+                                                None => ("shapes", tr!("Art automatisch", "Automatic type")),
                                             };
                                             let cur = match self.kind_choice {
                                                 Some(EntryKind::Aufgabe) => "aufgabe",
@@ -386,9 +386,9 @@ impl Workspace {
                                                 select("kind-choice", icon, label, cx),
                                                 rems(12.),
                                                 vec![
-                                                    crate::select::SelectOption::new("auto", "Art automatisch").icon(|| lucide("shapes")),
-                                                    crate::select::SelectOption::new("aufgabe", "Aufgabe").icon(|| lucide("square-check")),
-                                                    crate::select::SelectOption::new("gedanke", "Gedanke").icon(|| lucide("lightbulb")),
+                                                    crate::select::SelectOption::new("auto", tr!("Art automatisch", "Automatic type")).icon(|| lucide("shapes")),
+                                                    crate::select::SelectOption::new("aufgabe", tr!("Aufgabe", "Task")).icon(|| lucide("square-check")),
+                                                    crate::select::SelectOption::new("gedanke", tr!("Gedanke", "Thought")).icon(|| lucide("lightbulb")),
                                                 ],
                                                 cur,
                                                 |ws, v, _| {
@@ -463,7 +463,7 @@ impl Workspace {
                     .t_sm()
                     .child(lucide("triangle-alert").size_4().mt_0p5().flex_shrink_0().text_color(t.destructive))
                     .child(div().min_w_0().flex_1().child(e.clone()))
-                    .child(button("err-close", BtnVariant::GhostMuted, BtnSize::IconXs, cx).tip("Schließen").child(lucide("x").size_3p5()).on_click(cx.listener(|this, _, _, cx| this.discard_drafts(cx))))
+                    .child(button("err-close", BtnVariant::GhostMuted, BtnSize::IconXs, cx).tip(tr!("Schließen", "Close")).child(lucide("x").size_3p5()).on_click(cx.listener(|this, _, _, cx| this.discard_drafts(cx))))
                     .into_any_element(),
             ),
             Formulating::Done { .. } => self.render_draft_forms(cx),
@@ -475,14 +475,14 @@ impl Workspace {
     /// "Überfällig" is only there when something is.
     fn stat_rows(st: Stats) -> Vec<(&'static str, usize, &'static str, bool, Filter)> {
         let mut rows = vec![
-            ("circle-dot", st.open, "Offene Aufgaben", false, Filter::Open),
-            ("!urgent", st.urgent, "Dringend", st.urgent > 0, Filter::Urgent),
-            ("calendar-clock", st.due_soon, "Fällig in 7 Tagen", false, Filter::DueSoon),
-            ("lightbulb", st.thoughts, "Gedanken", false, Filter::Thoughts),
-            ("circle-check", st.done, "Erledigt", false, Filter::Done),
+            ("circle-dot", st.open, tr!("Offene Aufgaben", "Open tasks"), false, Filter::Open),
+            ("!urgent", st.urgent, tr!("Dringend", "Urgent"), st.urgent > 0, Filter::Urgent),
+            ("calendar-clock", st.due_soon, tr!("Fällig in 7 Tagen", "Due within 7 days"), false, Filter::DueSoon),
+            ("lightbulb", st.thoughts, tr!("Gedanken", "Thoughts"), false, Filter::Thoughts),
+            ("circle-check", st.done, tr!("Erledigt", "Done"), false, Filter::Done),
         ];
         if st.overdue > 0 {
-            rows.insert(2, ("calendar-clock", st.overdue, "Überfällig", true, Filter::Overdue));
+            rows.insert(2, ("calendar-clock", st.overdue, tr!("Überfällig", "Overdue"), true, Filter::Overdue));
         }
         rows
     }
@@ -517,7 +517,7 @@ impl Workspace {
                     .w_full()
                     .items_center()
                     .gap_2()
-                    .when(complete, |d| d.child(caps("Alles erledigt", t)))
+                    .when(complete, |d| d.child(caps(tr!("Alles erledigt", "All done"), t)))
                     .child(
                         div()
                             .ml_auto()
@@ -527,7 +527,7 @@ impl Workspace {
                             .mono()
                             .t_px(11.5, 16.)
                             .text_color(t.faint)
-                            .child(format!("{}/{} Aufgaben", st.done, tasks))
+                            .child(trf!("{}/{} Aufgaben", "{}/{} tasks", st.done, tasks))
                             .when(!complete, |d| d.child(div().t_px(13., 16.).text_color(t.foreground).child(format!("{pct}%")))),
                     ),
             )
@@ -560,7 +560,7 @@ impl Workspace {
                     let due = match mindpalace_core::time::days_until(&when) {
                         None => String::new(),
                         Some(d) if d < 0 => mindpalace_core::time::format_due(&when),
-                        Some(_) => format!("bis {}", mindpalace_core::time::format_due(&when)),
+                        Some(_) => trf!("bis {}", "by {}", mindpalace_core::time::format_due(&when)),
                     };
                     let anon = who.is_empty();
                     div()
@@ -624,7 +624,7 @@ impl Workspace {
                             .cursor_pointer()
                             .hover(move |s| s.bg(row_hover))
                             .child(lucide("file-text").size_4().flex_shrink_0().text_color(t.faint))
-                            .child(div().min_w_0().flex_1().truncate().child("Zusammenfassung"))
+                            .child(div().min_w_0().flex_1().truncate().child(tr!("Zusammenfassung", "Summary")))
                             .child(div().mono().t_px(12., 16.).text_color(t.faint).child(time::format_date_time(s.at)))
                             .child(turning_chevron(lucide("chevron-down").size_4().flex_shrink_0().text_color(t.muted_foreground), &open_key, open)),
                     )
@@ -635,10 +635,10 @@ impl Workspace {
                             "summary-menu-p",
                             button("summary-menu", BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("ellipsis").size(btn_icon_size(BtnSize::IconXs))),
                             vec![
-                                MenuEntry::item("refresh-cw", "Neu zusammenfassen", |ws, cx| ws.summarize(cx)),
-                                MenuEntry::item("copy", "Kopieren", move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))),
+                                MenuEntry::item("refresh-cw", tr!("Neu zusammenfassen", "Summarize again"), |ws, cx| ws.summarize(cx)),
+                                MenuEntry::item("copy", tr!("Kopieren", "Copy"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))),
                                 MenuEntry::Separator,
-                                MenuEntry::item("trash", "Entfernen", |ws, cx| ws.remove_summary(cx)).destructive(),
+                                MenuEntry::item("trash", tr!("Entfernen", "Remove"), |ws, cx| ws.remove_summary(cx)).destructive(),
                             ],
                             rems(13.),
                             cx,

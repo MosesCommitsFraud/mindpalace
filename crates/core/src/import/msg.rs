@@ -43,12 +43,12 @@ fn rd32(b: &[u8], o: usize) -> u32 {
 impl<'a> CfbReader<'a> {
     pub fn new(bytes: &'a [u8]) -> Result<Self, String> {
         if bytes.len() < 512 || bytes[..8] != CFB_SIG {
-            return Err("Keine Outlook-Nachricht (.msg)".into());
+            return Err(tr!("Keine Outlook-Nachricht (.msg)", "Not an Outlook message (.msg)").into());
         }
         let shift = rd16(bytes, 0x1e);
         let mini_shift = rd16(bytes, 0x20);
         if shift != 9 && shift != 12 {
-            return Err("Unbekanntes .msg-Format".into());
+            return Err(tr!("Unbekanntes .msg-Format", "Unknown .msg format").into());
         }
         let mut r = Self {
             bytes,
@@ -65,7 +65,7 @@ impl<'a> CfbReader<'a> {
         };
         r.read_fat()?;
         r.read_dir()?;
-        let root = r.dir.first().cloned().filter(|d| d.kind == 5).ok_or("Beschädigte .msg-Datei (kein Stammverzeichnis)")?;
+        let root = r.dir.first().cloned().filter(|d| d.kind == 5).ok_or(tr!("Beschädigte .msg-Datei (kein Stammverzeichnis)", "Corrupted .msg file (no root directory)"))?;
         r.mini_stream = r.read_chain_fat(root.start, Some(root.size as usize))?;
         let mf = r.read_chain_fat(rd32(bytes, 0x3c), None)?;
         r.mini_fat = mf.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
@@ -75,7 +75,7 @@ impl<'a> CfbReader<'a> {
     fn sector(&self, n: u32) -> Result<&'a [u8], String> {
         let off = (n as usize + 1) * self.sector_size;
         if off >= self.bytes.len() {
-            return Err("Beschädigte .msg-Datei (Sektor außerhalb)".into());
+            return Err(tr!("Beschädigte .msg-Datei (Sektor außerhalb)", "Corrupted .msg file (sector out of range)").into());
         }
         Ok(&self.bytes[off..(off + self.sector_size).min(self.bytes.len())])
     }
@@ -276,7 +276,7 @@ pub fn parse_msg(bytes: &[u8]) -> Result<ImportedMessage, String> {
         date = headers.lines().find_map(|l| l.strip_prefix("Date:").or_else(|| l.strip_prefix("date:"))).and_then(|v| iso_date(Some(v.trim())));
     }
     if subject.is_empty() && body.trim().is_empty() {
-        return Err("Keine Nachricht in der .msg-Datei gefunden".into());
+        return Err(tr!("Keine Nachricht in der .msg-Datei gefunden", "No message found in the .msg file").into());
     }
     let from = if !from_name.is_empty() && !from_mail.is_empty() && from_name != from_mail && from_mail.contains('@') {
         format!("{from_name} <{from_mail}>")

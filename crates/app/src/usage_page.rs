@@ -9,8 +9,13 @@ use gpui_kit::*;
 use mindpalace_core::usage_limits::{self as ul, LimitPace, ProviderUsage, UsageWindow};
 
 /// Period choices (UsagePage WINDOW_OPTIONS) and metrics (METRIC_OPTIONS): value, label.
-const PERIODS: [(&str, &str); 4] = [("1", "24 Std."), ("7", "7 Tage"), ("30", "30 Tage"), ("90", "90 Tage")];
-const METRICS: [(&str, &str); 3] = [("cost", "Kosten"), ("tokens", "Tokens"), ("limits", "Limits")];
+fn periods() -> [(&'static str, &'static str); 4] {
+    [("1", tr!("24 Std.", "24 h")), ("7", tr!("7 Tage", "7 days")), ("30", tr!("30 Tage", "30 days")), ("90", tr!("90 Tage", "90 days"))]
+}
+
+fn metrics() -> [(&'static str, &'static str); 3] {
+    [("cost", tr!("Kosten", "Cost")), ("tokens", "Tokens"), ("limits", "Limits")]
+}
 
 impl Workspace {
     /// Loads the subscription limits of Claude Code and Codex in the background.
@@ -45,12 +50,12 @@ impl Workspace {
         let hidden: Vec<&str> = self.ui.usage_hidden.iter().map(String::as_str).collect();
         let shown: Vec<&str> = ul::PROVIDER_ORDER.iter().copied().filter(|p| !hidden.contains(p)).collect();
         let filter_label = match shown.as_slice() {
-            s if s.len() == ul::PROVIDER_ORDER.len() => "Alle Anbieter".to_string(),
-            [] => "Keine Anbieter".to_string(),
+            s if s.len() == ul::PROVIDER_ORDER.len() => tr!("Alle Anbieter", "All providers").to_string(),
+            [] => tr!("Keine Anbieter", "No providers").to_string(),
             [one] => if *one == "claude" { "Claude Code".to_string() } else { "Codex".to_string() },
-            s => format!("{} Anbieter", s.len()),
+            s => trf!("{} Anbieter", "{} providers", s.len()),
         };
-        let mut filter = vec![crate::select::MenuEntry::item("layers", "Alle Anbieter", |ws, cx| {
+        let mut filter = vec![crate::select::MenuEntry::item("layers", tr!("Alle Anbieter", "All providers"), |ws, cx| {
             let all = ws.ui.usage_hidden.is_empty();
             ws.update_ui(|u| u.usage_hidden = if all { ul::PROVIDER_ORDER.iter().map(|s| s.to_string()).collect() } else { vec![] }, cx);
             ws.refresh_usage_history(cx);
@@ -114,7 +119,7 @@ impl Workspace {
                             .t_sm()
                             // WorkspaceBreadcrumb: "Nutzung / <filter>"
                             // the page's title line, with the provider filter beside it
-                            .child(div().t_lg().semibold().text_color(t.foreground).child(tracked("Nutzung", px(-0.3))))
+                            .child(div().t_lg().semibold().text_color(t.foreground).child(tracked(tr!("Nutzung", "Usage"), px(-0.3))))
                             .child(crate::select::menu(
                                 "usage-filter",
                                 div()
@@ -158,8 +163,8 @@ impl Workspace {
                         };
                         let opts = |list: &[(&str, &str)]| list.iter().map(|(v, l)| crate::select::SelectOption::new(*v, *l)).collect::<Vec<_>>();
                         let metric_key = if limits { "limits" } else { metric.as_str() };
-                        let metric_label = METRICS.iter().find(|m| m.0 == metric_key).map_or("Limits", |m| m.1);
-                        let days_label = PERIODS.iter().find(|p| p.0 == days).map_or("30 Tage", |p| p.1);
+                        let metric_label = metrics().iter().find(|m| m.0 == metric_key).map_or("Limits", |m| m.1);
+                        let days_label = periods().iter().find(|p| p.0 == days).map_or(tr!("30 Tage", "30 days"), |p| p.1);
                         d.child(
                             div()
                                 .ml_auto()
@@ -168,7 +173,7 @@ impl Workspace {
                                 .items_center()
                                 .gap_1()
                                 .when(!limits, |d| {
-                                    d.child(crate::select::select("usage-days-c", ghost("usage-days-ct", days_label), rems(8.), opts(&PERIODS), &days, |ws, v, cx| {
+                                    d.child(crate::select::select("usage-days-c", ghost("usage-days-ct", days_label), rems(8.), opts(&periods()), &days, |ws, v, cx| {
                                         let n: u32 = v.parse().unwrap_or(30);
                                         if n != ws.ui.usage_days {
                                             ws.update_ui(|u| u.usage_days = n, cx);
@@ -176,7 +181,7 @@ impl Workspace {
                                         }
                                     }, cx))
                                 })
-                                .child(crate::select::select("usage-metric-c", ghost("usage-metric-ct", metric_label), rems(8.), opts(&METRICS), metric_key, |ws, v, cx| {
+                                .child(crate::select::select("usage-metric-c", ghost("usage-metric-ct", metric_label), rems(8.), opts(&metrics()), metric_key, |ws, v, cx| {
                                     ws.update_ui(|u| u.usage_metric = v.to_string(), cx);
                                     if v == "limits" {
                                         ws.refresh_usage(cx);
@@ -195,7 +200,7 @@ impl Workspace {
                             .when(!limits, |d| {
                                 d.child(crate::select::segmented(
                                     "usage-days",
-                                    &PERIODS,
+                                    &periods(),
                                     &days,
                                     |ws, v, _, cx| {
                                         let n: u32 = v.parse().unwrap_or(30);
@@ -209,7 +214,7 @@ impl Workspace {
                             })
                             .child(crate::select::segmented(
                                 "usage-metric",
-                                &METRICS,
+                                &metrics(),
                                 if limits { "limits" } else { metric.as_str() },
                                 |ws, v, _, cx| {
                                     ws.update_ui(|u| u.usage_metric = v.to_string(), cx);
@@ -235,7 +240,7 @@ impl Workspace {
         let notices = ul::limit_notices(&visible);
         let mut content = div().mx_auto().flex().flex_col().w_full().max_w(rems(64.)).gap_8().px_6().pt_6().pb_12();
         if self.usage.is_empty() {
-            content = content.child(div().t_sm().text_color(t.muted_foreground).child(if self.usage_loading { "Lade Limits …" } else { ul::EMPTY_TEXT }));
+            content = content.child(div().t_sm().text_color(t.muted_foreground).child(if self.usage_loading { tr!("Lade Limits …", "Loading limits …") } else { ul::empty_text() }));
         }
         for u in pools {
             content = content.child(self.usage_pool(u, now, cx));
@@ -316,7 +321,7 @@ fn window_card(w: &UsageWindow, key: &str, now: i64, t: &crate::theme::Tokens) -
                                 .pb_1()
                                 .t_sm()
                                 .text_color(t.muted_foreground)
-                                .child("übrig")
+                                .child(tr!("übrig", "left"))
                                 .when_some(pace_icon, |d, i| d.child(lucide(i).size_3p5())),
                         ),
                 ),

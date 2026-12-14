@@ -13,7 +13,7 @@ const MAX: usize = 160;
 impl Workspace {
     pub fn set_topic_icon(&mut self, topic: &str, icon: Option<&str>, cx: &mut Context<Self>) {
         let (t, i) = (topic.to_string(), icon.map(str::to_string));
-        self.commit(if icon.is_some() { "Symbol geändert" } else { "Symbol entfernt" }, move |d| ops::set_topic_icon(d, &t, i.as_deref()), cx);
+        self.commit(if icon.is_some() { tr!("Symbol geändert", "Icon changed") } else { tr!("Symbol entfernt", "Icon removed") }, move |d| ops::set_topic_icon(d, &t, i.as_deref()), cx);
     }
 
     /// The grid below the palette field.
@@ -58,8 +58,8 @@ impl Workspace {
             .max_h(rems(22.))
             .overflow_y_scroll()
             .child(grid)
-            .when(total > MAX, |d| d.child(div().px_4().pb_3().t_xs().text_color(t.muted_foreground).child(format!("{} weitere – genauer suchen", total - MAX))))
-            .when(total == 0, |d| d.child(div().px_4().py_6().t_sm().text_color(t.muted_foreground).child("Kein Symbol gefunden.")))
+            .when(total > MAX, |d| d.child(div().px_4().pb_3().t_xs().text_color(t.muted_foreground).child(trf!("{} weitere – genauer suchen", "{} more, refine your search", total - MAX))))
+            .when(total == 0, |d| d.child(div().px_4().py_6().t_sm().text_color(t.muted_foreground).child(tr!("Kein Symbol gefunden.", "No icon found."))))
             .into_any_element()
     }
 }

@@ -41,7 +41,7 @@ pub enum HttpError {
 impl std::fmt::Display for HttpError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            HttpError::Timeout => f.write_str("Zeitüberschreitung"),
+            HttpError::Timeout => f.write_str(tr!("Zeitüberschreitung", "Timed out")),
             HttpError::Transport(m) => f.write_str(m),
         }
     }

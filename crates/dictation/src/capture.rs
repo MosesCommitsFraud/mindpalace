@@ -69,11 +69,11 @@ fn mic_error(e: &cpal::Error) -> String {
     let s = e.to_string();
     let l = s.to_lowercase();
     if l.contains("denied") || l.contains("access") {
-        "Kein Zugriff aufs Mikrofon. Windows-Einstellungen › Datenschutz › Mikrofon: Desktop-Apps den Zugriff erlauben.".into()
+        tr!("Kein Zugriff aufs Mikrofon. Windows-Einstellungen › Datenschutz › Mikrofon: Desktop-Apps den Zugriff erlauben.", "No access to the microphone. Windows Settings › Privacy › Microphone: let desktop apps access it.").into()
     } else if l.contains("busy") || l.contains("in use") {
-        "Das Mikrofon wird gerade von einer anderen App blockiert.".into()
+        tr!("Das Mikrofon wird gerade von einer anderen App blockiert.", "Another app is using the microphone right now.").into()
     } else {
-        format!("Aufnahme fehlgeschlagen: {s}")
+        trf!("Aufnahme fehlgeschlagen: {s}", "Recording failed: {s}")
     }
 }
 
@@ -98,7 +98,7 @@ impl Recorder {
                     None => host.default_input_device(),
                 };
                 let Some(dev) = dev else {
-                    let _ = tx.send(Err("Kein Mikrofon gefunden.".into()));
+                    let _ = tx.send(Err(tr!("Kein Mikrofon gefunden.", "No microphone found.").into()));
                     return;
                 };
                 let config = match dev.default_input_config() {
@@ -148,7 +148,7 @@ impl Recorder {
                     cpal::SampleFormat::I8 => build!(i8, |x: i8| x as f32 / 128.),
                     cpal::SampleFormat::F64 => build!(f64, |x: f64| x as f32),
                     other => {
-                        let _ = tx.send(Err(format!("Mikrofon-Format {other:?} wird nicht unterstützt.")));
+                        let _ = tx.send(Err(trf!("Mikrofon-Format {other:?} wird nicht unterstützt.", "Microphone format {other:?} is not supported.")));
                         return;
                     }
                 };
@@ -170,7 +170,7 @@ impl Recorder {
                 drop(stream);
             })
             .map_err(|e| e.to_string())?;
-        let rate = rx.recv_timeout(Duration::from_secs(40)).map_err(|_| "Das Mikrofon war noch nicht bereit. Bitte gleich nochmal versuchen.".to_string())??;
+        let rate = rx.recv_timeout(Duration::from_secs(40)).map_err(|_| tr!("Das Mikrofon war noch nicht bereit. Bitte gleich nochmal versuchen.", "The microphone was not ready yet. Please try again in a moment.").to_string())??;
         Ok(Recorder { shared, rate, started: Instant::now(), thread: Some(thread) })
     }
 

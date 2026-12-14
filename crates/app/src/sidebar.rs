@@ -163,7 +163,7 @@ impl Workspace {
 
         let roots: Vec<Topic> = self.data.child_topics(None).into_iter().cloned().collect();
         // dropping a topic on "Alle Einträge" moves it to the top level
-        let all_row = self.nav_row("nav-all", "layers", "Alle Einträge", Selection::All, total, cx);
+        let all_row = self.nav_row("nav-all", "layers", tr!("Alle Einträge", "All entries"), Selection::All, total, cx);
         let all_row = all_row
             .drag_over::<crate::dnd::DraggedTopic>({
                 let (bg, ring) = crate::dnd::sidebar_drop_colors(&t);
@@ -185,7 +185,7 @@ impl Workspace {
                     .py_2()
                     .t_xs()
                     .text_color(t.sidebar_muted_foreground)
-                    .child("Noch keine Themen. Lege eins mit + an oder lass beim Ausformulieren eins vorschlagen.")
+                    .child(tr!("Noch keine Themen. Lege eins mit + an oder lass beim Ausformulieren eins vorschlagen.", "No topics yet. Add one with +, or let the AI suggest one when it writes up a note."))
                     .into_any_element(),
             );
         }
@@ -248,9 +248,9 @@ impl Workspace {
                                     .flex_1()
                                     .min_w_0()
                                     .child(gpui_kit::component::input::Input::new(&self.search_input).appearance(false).px_0().t_sm())
-                                    .when(self.search.is_empty(), |d| d.child(div().absolute().left_0().top_0().bottom_0().flex().items_center().t_sm().child("Suchen"))),
+                                    .when(self.search.is_empty(), |d| d.child(div().absolute().left_0().top_0().bottom_0().flex().items_center().t_sm().child(tr!("Suchen", "Search")))),
                             )
-                            .when(self.search.is_empty(), |d| d.child(div().flex().gap_0p5().child(kbd("Strg", &t)).child(kbd("F", &t))))
+                            .when(self.search.is_empty(), |d| d.child(div().flex().gap_0p5().child(kbd(tr!("Strg", "Ctrl"), &t)).child(kbd("F", &t))))
                             .when(!self.search.is_empty(), |d| {
                                 d.child(
                                     button("search-clear", BtnVariant::GhostMuted, BtnSize::IconMicro, cx).child(lucide("x").size_3()).on_click(cx.listener(|this, _, window, cx| {
@@ -278,14 +278,14 @@ impl Workspace {
                                     cx.notify();
                                 }))
                                 .child(checkbox(on, false, 0.875, cx))
-                                .child("Auch im Archiv suchen"),
+                                .child(tr!("Auch im Archiv suchen", "Search the archive too")),
                         )
                     })
                     .child(
                         row("new-note", false, cx)
                             .on_click(cx.listener(|this, _, window, cx| this.open_new_note(window, cx)))
                             .child(row_icon("square-pen", cx))
-                            .child(div().flex_1().truncate().child("Neue Notiz")),
+                            .child(div().flex_1().truncate().child(tr!("Neue Notiz", "New note"))),
                     )
                     .child(
                         div()
@@ -295,10 +295,10 @@ impl Workspace {
                                 row("undo", false, cx)
                                     .flex_1()
                                     .when(self.undo_stack.is_empty(), |d| d.opacity(0.64))
-                                    .tip(self.undo_stack.last().map(|(l, _)| format!("Rückgängig: {l} (Strg+Z)")).unwrap_or_else(|| "Nichts rückgängig zu machen".into()))
+                                    .tip(self.undo_stack.last().map(|(l, _)| trf!("Rückgängig: {l} (Strg+Z)", "Undo: {l} (Ctrl+Z)")).unwrap_or_else(|| tr!("Nichts rückgängig zu machen", "Nothing to undo").into()))
                                     .on_click(cx.listener(|this, _, _, cx| this.undo(cx)))
                                     .child(row_icon("undo-2", cx))
-                                    .child(div().flex_1().truncate().child("Rückgängig")),
+                                    .child(div().flex_1().truncate().child(tr!("Rückgängig", "Undo"))),
                             )
                             .child(
                                 row("redo", false, cx)
@@ -306,7 +306,7 @@ impl Workspace {
                                     .justify_center()
                                     .px_0()
                                     .when(self.redo_stack.is_empty(), |d| d.opacity(0.64))
-                                    .tip(self.redo_stack.last().map(|(l, _)| format!("Wiederholen: {l} (Strg+Y)")).unwrap_or_else(|| "Nichts zu wiederholen".into()))
+                                    .tip(self.redo_stack.last().map(|(l, _)| trf!("Wiederholen: {l} (Strg+Y)", "Redo: {l} (Ctrl+Y)")).unwrap_or_else(|| tr!("Nichts zu wiederholen", "Nothing to redo").into()))
                                     .on_click(cx.listener(|this, _, _, cx| this.redo(cx)))
                                     .child(row_icon("redo-2", cx)),
                             ),
@@ -333,10 +333,10 @@ impl Workspace {
                             .mt_1()
                             .pl(rems(0.625))
                             .pr_1()
-                            .child(div().flex_1().child(caps("Themen", &t)))
+                            .child(div().flex_1().child(caps(tr!("Themen", "Topics"), &t)))
                             .child(
                                 button("new-topic", BtnVariant::GhostMuted, BtnSize::IconXs, cx)
-                                    .tip("Neues Thema")
+                                    .tip(tr!("Neues Thema", "New topic"))
                                     .child(lucide("plus").size(btn_icon_size(BtnSize::IconXs)))
                                     .on_click(cx.listener(|this, _, window, cx| this.start_inline(crate::topics::Inline::NewTopic { parent: None }, window, cx))),
                             ),
@@ -351,13 +351,13 @@ impl Workspace {
                             .border_t_1()
                             .border_color(a(t.sidebar_border, 0.7))
                             .pt_3()
-                            .child(self.nav_row("nav-people", "circle-user-round", "Bearbeiter", Selection::People, 0, cx))
+                            .child(self.nav_row("nav-people", "circle-user-round", tr!("Bearbeiter", "Assignees"), Selection::People, 0, cx))
                             .child({
-                                let r = self.nav_row("nav-unsorted", "inbox", "Unsortiert", Selection::Unsorted, unsorted, cx);
+                                let r = self.nav_row("nav-unsorted", "inbox", tr!("Unsortiert", "Unsorted"), Selection::Unsorted, unsorted, cx);
                                 self.drop_target(r, None, false, cx)
                             })
-                            .child(self.nav_row("nav-archive", "archive", "Archiv", Selection::Archive(None), archived, cx))
-                            .child(self.nav_row("nav-trash", "trash", "Papierkorb", Selection::Trash, trash, cx)),
+                            .child(self.nav_row("nav-archive", "archive", tr!("Archiv", "Archive"), Selection::Archive(None), archived, cx))
+                            .child(self.nav_row("nav-trash", "trash", tr!("Papierkorb", "Trash"), Selection::Trash, trash, cx)),
                     ),
             )
             .child(self.sidebar_footer(cx))
@@ -430,8 +430,8 @@ impl Workspace {
                         {
                             let (a1, a2) = (topic.id.clone(), topic.id.clone());
                             vec![
-                                crate::select::MenuEntry::item_win("square-check", "Aufgabe", move |ws, w, cx| ws.start_inline(crate::topics::Inline::NewTask { topic: a1.clone() }, w, cx)),
-                                crate::select::MenuEntry::item_win("folder-plus", "Unterthema", move |ws, w, cx| ws.start_inline(crate::topics::Inline::NewTopic { parent: Some(a2.clone()) }, w, cx)),
+                                crate::select::MenuEntry::item_win("square-check", tr!("Aufgabe", "Task"), move |ws, w, cx| ws.start_inline(crate::topics::Inline::NewTask { topic: a1.clone() }, w, cx)),
+                                crate::select::MenuEntry::item_win("folder-plus", tr!("Unterthema", "Subtopic"), move |ws, w, cx| ws.start_inline(crate::topics::Inline::NewTopic { parent: Some(a2.clone()) }, w, cx)),
                             ]
                         },
                         rems(11.),
@@ -578,19 +578,19 @@ impl Workspace {
                             cx.notify();
                         }))
                         .child(lucide("messages-square").size_4().flex_shrink_0())
-                        .child(div().truncate().child("Fragen")),
+                        .child(div().truncate().child(tr!("Fragen", "Ask"))),
                 )
                 .child(icon_btn("save-state", if self.save_error.is_some() { "folder-x" } else { "folder-check" }, cx).on_click(cx.listener(|this, _, _, cx| this.open_data_folder(cx))))
                 .child(crate::select::menu(
                     "backup-menu",
                     icon_btn("backup", "archive", cx),
                     vec![
-                        crate::select::MenuEntry::item("download", "Sicherung exportieren …", |ws, cx| ws.export_backup(cx)),
-                        crate::select::MenuEntry::item("upload", "Sicherung oder Gedankenbuch importieren …", |ws, cx| ws.import_backup(cx)),
-                        crate::select::MenuEntry::item("mail", "Nachricht importieren (.msg, .eml) …", |ws, cx| ws.pick_import_file(cx)),
-                        crate::select::MenuEntry::item("clipboard-paste", "Aus der Zwischenablage importieren", |ws, cx| ws.import_from_clipboard(cx)).detail("Strg+Umschalt+V"),
+                        crate::select::MenuEntry::item("download", tr!("Sicherung exportieren …", "Export backup …"), |ws, cx| ws.export_backup(cx)),
+                        crate::select::MenuEntry::item("upload", tr!("Sicherung oder Gedankenbuch importieren …", "Import backup or Gedankenbuch …"), |ws, cx| ws.import_backup(cx)),
+                        crate::select::MenuEntry::item("mail", tr!("Nachricht importieren (.msg, .eml) …", "Import message (.msg, .eml) …"), |ws, cx| ws.pick_import_file(cx)),
+                        crate::select::MenuEntry::item("clipboard-paste", tr!("Aus der Zwischenablage importieren", "Import from the clipboard"), |ws, cx| ws.import_from_clipboard(cx)).detail(tr!("Strg+Umschalt+V", "Ctrl+Shift+V")),
                         crate::select::MenuEntry::Separator,
-                        crate::select::MenuEntry::item("folder-open", "Datenordner öffnen", |ws, cx| ws.open_data_folder(cx)),
+                        crate::select::MenuEntry::item("folder-open", tr!("Datenordner öffnen", "Open data folder"), |ws, cx| ws.open_data_folder(cx)),
                     ],
                     rems(21.),
                     cx,

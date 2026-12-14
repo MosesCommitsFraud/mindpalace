@@ -6,7 +6,9 @@ const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
 
 /// "Später" choices on the native notification.
-pub const NOTIFICATION_SNOOZE: [&str; 3] = ["In 10 Min.", "In 1 Std.", "Morgen 9:00"];
+pub fn notification_snooze() -> [&'static str; 3] {
+    tr!([tr!("In 10 Min.", "In 10 min"), tr!("In 1 Std.", "In 1 h"), tr!("Morgen 9:00", "Tomorrow 9:00")], ["In 10 min", "In 1 h", "Tomorrow 9:00"])
+}
 
 fn at(date: chrono::NaiveDate, h: u32, m: u32) -> i64 {
     Local.from_local_datetime(&date.and_time(NaiveTime::from_hms_opt(h, m, 0).unwrap())).single().map(|t| t.timestamp_millis()).unwrap_or(0)
@@ -21,12 +23,12 @@ pub fn snooze_options(now: i64) -> Vec<(String, i64)> {
         monday += Duration::days(1);
     }
     let mut raw = vec![
-        ("In 10 Min.".to_string(), now + 10 * MINUTE),
-        ("In 1 Std.".to_string(), now + HOUR),
-        ("In 3 Std.".to_string(), now + 3 * HOUR),
-        ("Heute 18:00".to_string(), at(today, 18, 0)),
-        ("Morgen 9:00".to_string(), at(tomorrow, 9, 0)),
-        ("Montag 9:00".to_string(), at(monday, 9, 0)),
+        (tr!("In 10 Min.", "In 10 min").to_string(), now + 10 * MINUTE),
+        (tr!("In 1 Std.", "In 1 h").to_string(), now + HOUR),
+        (tr!("In 3 Std.", "In 3 h").to_string(), now + 3 * HOUR),
+        (tr!("Heute 18:00", "Today 18:00").to_string(), at(today, 18, 0)),
+        (tr!("Morgen 9:00", "Tomorrow 9:00").to_string(), at(tomorrow, 9, 0)),
+        (tr!("Montag 9:00", "Monday 9:00").to_string(), at(monday, 9, 0)),
     ];
     raw.retain(|(_, until)| *until > now + MINUTE);
     let mut seen = std::collections::BTreeSet::new();
@@ -40,15 +42,14 @@ pub fn format_reminder(ts: i64, now: i64) -> String {
     let (Some(t), Some(n)) = (Local.timestamp_millis_opt(ts).single(), Local.timestamp_millis_opt(now).single()) else { return String::new() };
     let clock = format!("{}:{:02}", t.hour(), t.minute());
     if t.date_naive() == n.date_naive() {
-        return format!("heute {clock}");
+        return trf!("heute {clock}", "today {clock}");
     }
     if t.date_naive() == n.date_naive() + Duration::days(1) {
-        return format!("morgen {clock}");
+        return trf!("morgen {clock}", "tomorrow {clock}");
     }
-    const WD: [&str; 7] = ["Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa.", "So."];
     let date = crate::time::format_day_month(t.date_naive());
     let year = if t.year() != n.year() { format!(" {}", t.year()) } else { String::new() };
-    format!("{}, {date}{year}, {clock}", WD[t.weekday().num_days_from_monday() as usize])
+    format!("{}, {date}{year}, {clock}", crate::time::weekday_short(t.date_naive()))
 }
 
 #[cfg(test)]
@@ -260,7 +261,7 @@ pub fn prune_fired(fired: &mut std::collections::HashMap<String, i64>, now: i64)
     fired.retain(|_, at| now - *at < 60 * DAY_MS);
 }
 
-/// "Später" choice on the notification → time (index into NOTIFICATION_SNOOZE).
+/// "Später" choice on the notification → time (index into `notification_snooze`).
 pub fn notification_snooze_until(index: usize, now: i64) -> i64 {
     match index {
         1 => now + HOUR,

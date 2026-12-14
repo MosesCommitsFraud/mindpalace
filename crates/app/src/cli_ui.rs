@@ -112,7 +112,7 @@ impl Workspace {
                     .when(!busy, |d| {
                         d.child(
                             button(SharedString::from(format!("cli-retry-{id}")), BtnVariant::Outline, BtnSize::Xs, cx)
-                                .child("Erneut versuchen")
+                                .child(tr!("Erneut versuchen", "Try again"))
                                 .on_click(cx.listener(move |ws, _, _, cx| ws.install_cli(&id_s, cx))),
                         )
                     })
@@ -123,9 +123,9 @@ impl Workspace {
         // a pinned custom binary is the user's business; a managed install takes precedence over a PATH one
         let managed = !matches!(st.source, Some(mindpalace_core::provider_status::BinarySource::Custom));
         let (icon, label) = if !st.installed {
-            ("download", "Installieren".to_string())
+            ("download", tr!("Installieren", "Install").to_string())
         } else if st.update_available && managed {
-            ("circle-arrow-up", st.latest_version.as_deref().map(|v| format!("Auf {v} aktualisieren")).unwrap_or_else(|| "Aktualisieren".into()))
+            ("circle-arrow-up", st.latest_version.as_deref().map(|v| trf!("Auf {v} aktualisieren", "Update to {v}")).unwrap_or_else(|| tr!("Aktualisieren", "Update").into()))
         } else {
             return None;
         };

@@ -1,4 +1,6 @@
 //! Mindpalace core: data model, storage, settings and AI providers, without any UI.
+#[macro_use]
+pub mod i18n;
 pub mod ai;
 pub mod backup;
 pub mod capture;

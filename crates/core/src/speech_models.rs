@@ -23,7 +23,9 @@ pub struct SpeechModel {
     pub wer: Option<f64>,
     pub realtime: String,
     #[serde(default)]
-    pub note: Option<String>,
+    note: Option<String>,
+    #[serde(default)]
+    note_en: Option<String>,
 }
 
 pub fn catalog() -> &'static [SpeechModel] {
@@ -36,6 +38,9 @@ pub fn models_dir() -> PathBuf {
 }
 
 impl SpeechModel {
+    pub fn note(&self) -> Option<&str> {
+        tr!(&self.note, &self.note_en).as_deref()
+    }
     pub fn path(&self) -> PathBuf {
         models_dir().join(self.stored_as.as_deref().unwrap_or(&self.filename))
     }
@@ -52,28 +57,28 @@ impl SpeechModel {
     pub fn facts(&self) -> String {
         let mut v = vec![language_summary(&self.languages), format_size(self.bytes)];
         if let Some(w) = self.wer {
-            v.push(format!("{} % Fehlerrate", w.to_string().replace('.', ",")));
+            v.push(trf!("{} % Fehlerrate", "{}% error rate", crate::i18n::decimal(w)));
         }
-        v.push(format!("{} Echtzeit", self.realtime));
+        v.push(trf!("{} Echtzeit", "{} real time", self.realtime));
         v.join(", ")
     }
 }
 
 /// DictationSettings.tsx formatSize: "740 MB", "2,4 GB".
 pub fn format_size(bytes: u64) -> String {
-    if bytes as f64 >= 1e9 { format!("{:.1} GB", bytes as f64 / 1e9).replace('.', ",") } else { format!("{} MB", (bytes as f64 / 1e6).round()) }
+    if bytes as f64 >= 1e9 { crate::i18n::decimal(format!("{:.1} GB", bytes as f64 / 1e9)) } else { format!("{} MB", (bytes as f64 / 1e6).round()) }
 }
 
 /// German language names (Intl.DisplayNames "de") for the codes in the catalog.
 pub fn language_name(code: &str) -> String {
     match code {
-        "de" => "Deutsch", "en" => "Englisch", "fr" => "Französisch", "es" => "Spanisch", "it" => "Italienisch", "pt" => "Portugiesisch",
-        "nl" => "Niederländisch", "pl" => "Polnisch", "cs" => "Tschechisch", "da" => "Dänisch", "sv" => "Schwedisch", "fi" => "Finnisch",
-        "el" => "Griechisch", "hu" => "Ungarisch", "ro" => "Rumänisch", "ru" => "Russisch", "uk" => "Ukrainisch", "bg" => "Bulgarisch",
-        "hr" => "Kroatisch", "sk" => "Slowakisch", "sl" => "Slowenisch", "et" => "Estnisch", "lv" => "Lettisch", "lt" => "Litauisch",
-        "mt" => "Maltesisch", "zh" => "Chinesisch", "ja" => "Japanisch", "ko" => "Koreanisch", "ar" => "Arabisch", "tr" => "Türkisch",
-        "hi" => "Hindi", "vi" => "Vietnamesisch", "th" => "Thailändisch", "id" => "Indonesisch", "ms" => "Malaiisch", "fa" => "Persisch",
-        "fil" => "Filipino", "mk" => "Mazedonisch", "yue" => "Kantonesisch",
+        "de" => tr!("Deutsch", "German"), "en" => tr!("Englisch", "English"), "fr" => tr!("Französisch", "French"), "es" => tr!("Spanisch", "Spanish"), "it" => tr!("Italienisch", "Italian"), "pt" => tr!("Portugiesisch", "Portuguese"),
+        "nl" => tr!("Niederländisch", "Dutch"), "pl" => tr!("Polnisch", "Polish"), "cs" => tr!("Tschechisch", "Czech"), "da" => tr!("Dänisch", "Danish"), "sv" => tr!("Schwedisch", "Swedish"), "fi" => tr!("Finnisch", "Finnish"),
+        "el" => tr!("Griechisch", "Greek"), "hu" => tr!("Ungarisch", "Hungarian"), "ro" => tr!("Rumänisch", "Romanian"), "ru" => tr!("Russisch", "Russian"), "uk" => tr!("Ukrainisch", "Ukrainian"), "bg" => tr!("Bulgarisch", "Bulgarian"),
+        "hr" => tr!("Kroatisch", "Croatian"), "sk" => tr!("Slowakisch", "Slovak"), "sl" => tr!("Slowenisch", "Slovenian"), "et" => tr!("Estnisch", "Estonian"), "lv" => tr!("Lettisch", "Latvian"), "lt" => tr!("Litauisch", "Lithuanian"),
+        "mt" => tr!("Maltesisch", "Maltese"), "zh" => tr!("Chinesisch", "Chinese"), "ja" => tr!("Japanisch", "Japanese"), "ko" => tr!("Koreanisch", "Korean"), "ar" => tr!("Arabisch", "Arabic"), "tr" => tr!("Türkisch", "Turkish"),
+        "hi" => "Hindi", "vi" => tr!("Vietnamesisch", "Vietnamese"), "th" => tr!("Thailändisch", "Thai"), "id" => tr!("Indonesisch", "Indonesian"), "ms" => tr!("Malaiisch", "Malay"), "fa" => tr!("Persisch", "Persian"),
+        "fil" => "Filipino", "mk" => tr!("Mazedonisch", "Macedonian"), "yue" => tr!("Kantonesisch", "Cantonese"),
         other => return other.to_string(),
     }
     .to_string()
@@ -82,7 +87,7 @@ pub fn language_name(code: &str) -> String {
 /// "Fast alle Sprachen" | "Englisch" | "Deutsch, Englisch +23".
 pub fn language_summary(langs: &[String]) -> String {
     if langs.iter().any(|l| l == "*") {
-        return "Fast alle Sprachen".into();
+        return tr!("Fast alle Sprachen", "Almost all languages").into();
     }
     let mut first: Vec<&str> = ["de", "en"].into_iter().filter(|c| langs.iter().any(|l| l == c)).collect();
     first.extend(langs.iter().map(String::as_str).filter(|c| *c != "de" && *c != "en"));
@@ -97,10 +102,10 @@ pub fn language_summary(langs: &[String]) -> String {
 pub fn key_label(spec: &str) -> String {
     spec.split('+')
         .map(|p| match p {
-            "Ctrl" | "Control" => "Strg".to_string(),
-            "Shift" => "Umschalt".to_string(),
+            "Ctrl" | "Control" => tr!("Strg", "Ctrl").to_string(),
+            "Shift" => tr!("Umschalt", "Shift").to_string(),
             "Meta" | "Super" | "Win" => "Win".to_string(),
-            "Space" => "Leertaste".to_string(),
+            "Space" => tr!("Leertaste", "Space").to_string(),
             k => k.trim_start_matches("Key").trim_start_matches("Digit").to_string(),
         })
         .collect::<Vec<_>>()

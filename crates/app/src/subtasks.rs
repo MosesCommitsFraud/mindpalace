@@ -14,7 +14,9 @@ use mindpalace_core::ops;
 /// Width of the grip column left of a subtask's checkbox.
 const GRIP: Pixels = px(17.);
 
-const TOGGLE_LABEL: &str = "Unteraufgabe abgehakt";
+fn toggle_label() -> &'static str {
+    tr!("Unteraufgabe abgehakt", "Subtask checked off")
+}
 
 /// The subtask being renamed right in its row.
 pub struct SubtaskEdit {
@@ -45,7 +47,7 @@ fn grip(id: String, group: SharedString, t: &crate::theme::Tokens) -> Stateful<D
         .cursor_grab()
         .opacity(0.)
         .group_hover(group, |s| s.opacity(1.))
-        .tip("Ziehen, um die Reihenfolge zu ändern")
+        .tip(tr!("Ziehen, um die Reihenfolge zu ändern", "Drag to change the order"))
         .child(lucide("grip-vertical").size_3p5().text_color(t.muted_foreground))
 }
 
@@ -62,14 +64,14 @@ impl Workspace {
 
     pub fn toggle_subtask(&mut self, entry_id: &str, sub_id: &str, cx: &mut Context<Self>) {
         note_toggle(&format!("sub:{sub_id}"));
-        self.commit(TOGGLE_LABEL, |d| ops::toggle_subtask(d, entry_id, sub_id), cx);
+        self.commit(toggle_label(), |d| ops::toggle_subtask(d, entry_id, sub_id), cx);
     }
 
     pub fn start_subtask_edit(&mut self, entry_id: &str, sub_id: &str, place: SubtaskPlace, window: &mut Window, cx: &mut Context<Self>) {
         // another one still being renamed keeps its text
         self.save_subtask_edit(cx);
         let Some(text) = self.data.entries.iter().find(|e| e.id == entry_id).and_then(|e| e.subtasks.iter().find(|s| s.id == sub_id)).map(|s| s.text.clone()) else { return };
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Unteraufgabe"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Unteraufgabe", "Subtask")));
         input.update(cx, |s, cx| {
             s.set_value(text, window, cx);
             s.focus(window, cx);
@@ -92,7 +94,7 @@ impl Workspace {
         let text = ed.input.read(cx).value().trim().to_string();
         let changed = self.data.entries.iter().any(|e| e.id == ed.entry && e.subtasks.iter().any(|s| s.id == ed.sub && s.text != text));
         if changed && !text.is_empty() {
-            self.commit(format!("Unteraufgabe „{text}“ bearbeitet"), |d| ops::update_subtask(d, &ed.entry, &ed.sub, &text), cx);
+            self.commit(trf!("Unteraufgabe „{text}“ bearbeitet", "Edited subtask “{text}”"), |d| ops::update_subtask(d, &ed.entry, &ed.sub, &text), cx);
         }
         cx.notify();
     }
@@ -168,7 +170,7 @@ impl Workspace {
                                     ws.focus_after_subtask(place, window, cx);
                                 } else if ev.click_count() == 2 {
                                     // the first click of the double-click ticked it: take that back without a trace
-                                    if ws.undo_stack.last().is_some_and(|u| u.0 == TOGGLE_LABEL)
+                                    if ws.undo_stack.last().is_some_and(|u| u.0 == toggle_label())
                                         && let Some((_, before)) = ws.undo_stack.pop()
                                     {
                                         ws.data = before;
@@ -187,13 +189,13 @@ impl Workspace {
                             .gap_0p5()
                             .opacity(0.)
                             .group_hover(group, |s| s.opacity(1.))
-                            .child(act("subedit", "pencil", cx).tip("Unteraufgabe bearbeiten").on_click(cx.listener(move |ws, _, window, cx| {
+                            .child(act("subedit", "pencil", cx).tip(tr!("Unteraufgabe bearbeiten", "Edit subtask")).on_click(cx.listener(move |ws, _, window, cx| {
                                 cx.stop_propagation();
                                 ws.start_subtask_edit(&e2, &s2, place, window, cx);
                             })))
-                            .child(act("subdel", "x", cx).tip("Unteraufgabe löschen").on_click(cx.listener(move |ws, _, window, cx| {
+                            .child(act("subdel", "x", cx).tip(tr!("Unteraufgabe löschen", "Delete subtask")).on_click(cx.listener(move |ws, _, window, cx| {
                                 cx.stop_propagation();
-                                ws.commit_toast("Unteraufgabe gelöscht", |d| ops::delete_subtask(d, &e3, &s3), cx);
+                                ws.commit_toast(tr!("Unteraufgabe gelöscht", "Subtask deleted"), |d| ops::delete_subtask(d, &e3, &s3), cx);
                                 ws.focus_after_subtask(place, window, cx);
                             }))),
                     );
@@ -210,7 +212,7 @@ impl Workspace {
     /// A subtask was dropped before / after `anchor`: a change at once, in the editor it waits for "Speichern".
     pub fn drop_subtask(&mut self, d: &DraggedSubtask, anchor: &str, before: bool, window: &mut Window, cx: &mut Context<Self>) {
         if d.place != SubtaskPlace::Editor {
-            self.commit("Reihenfolge der Unteraufgaben geändert", |data| ops::place_subtask(data, &d.entry, &d.id, anchor, before), cx);
+            self.commit(tr!("Reihenfolge der Unteraufgaben geändert", "Subtask order changed"), |data| ops::place_subtask(data, &d.entry, &d.id, anchor, before), cx);
             self.focus_after_subtask(d.place, window, cx);
         } else if let Some(ed) = self.edit.as_mut() {
             ops::place_by(&mut ed.subtasks, |s| s.id == d.id, |s| s.id == anchor, before);
@@ -219,7 +221,7 @@ impl Workspace {
     }
 
     pub fn subtask_draft(&self, s: Subtask, window: &mut Window, cx: &mut Context<Self>) -> SubtaskDraft {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Unteraufgabe"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Unteraufgabe", "Subtask")));
         input.update(cx, |i, cx| i.set_value(s.text, window, cx));
         let id = s.id.clone();
         let events = cx.subscribe_in(&input, window, move |ws, input, ev: &InputEvent, window, cx| {
@@ -276,7 +278,7 @@ impl Workspace {
                             .opacity(0.)
                             .group_hover(group, |s| s.opacity(1.))
                             .child(lucide("x").size(btn_icon_size(BtnSize::IconXs)))
-                            .tip("Unteraufgabe löschen")
+                            .tip(tr!("Unteraufgabe löschen", "Delete subtask"))
                             .on_click(cx.listener(move |ws, _, _, cx| {
                                 if let Some(ed) = ws.edit.as_mut() {
                                     ed.subtasks.retain(|s| s.id != del);
@@ -291,13 +293,13 @@ impl Workspace {
             div()
                 .flex()
                 .flex_col()
-                .child(div().pb_1().child(caps("Unteraufgaben", &t)))
+                .child(div().pb_1().child(caps(tr!("Unteraufgaben", "Subtasks"), &t)))
                 .children(rows)
                 .child(
                     div().flex().child(
                         button("ed-sub-add", BtnVariant::GhostMuted, BtnSize::Xs, cx)
                             .child(lucide("plus").size_3p5())
-                            .child("Unteraufgabe hinzufügen")
+                            .child(tr!("Unteraufgabe hinzufügen", "Add subtask"))
                             .on_click(cx.listener(|ws, _, window, cx| ws.add_subtask_draft(None, window, cx))),
                     ),
                 ),

@@ -102,7 +102,9 @@ fn default_stale_days() -> u32 {
 }
 
 /// store.ts UI_SIZES: root font size in px and its name.
-pub const UI_SIZES: [(u32, &str); 5] = [(15, "Kompakt"), (16, "Klein"), (17, "Standard"), (18, "Groß"), (19, "Sehr groß")];
+pub fn ui_sizes() -> [(u32, &'static str); 5] {
+    [(15, tr!("Kompakt", "Compact")), (16, tr!("Klein", "Small")), (17, tr!("Standard", "Default")), (18, tr!("Groß", "Large")), (19, tr!("Sehr groß", "Extra large"))]
+}
 
 pub fn default_ui_size() -> u32 {
     17
@@ -115,13 +117,21 @@ fn default_thought_sort() -> String {
     "newest".into()
 }
 
-pub const THOUGHT_SORTS: [(&str, &str); 5] = [("newest", "Neueste zuerst"), ("oldest", "Älteste zuerst"), ("edited", "Zuletzt bearbeitet"), ("alpha", "A–Z"), ("custom", "Eigene Reihenfolge")];
+pub fn thought_sorts() -> [(&'static str, &'static str); 5] {
+    [
+        ("newest", tr!("Neueste zuerst", "Newest first")),
+        ("oldest", tr!("Älteste zuerst", "Oldest first")),
+        ("edited", tr!("Zuletzt bearbeitet", "Recently edited")),
+        ("alpha", "A–Z"),
+        ("custom", tr!("Eigene Reihenfolge", "Custom order")),
+    ]
+}
 
 pub fn sort_label(key: &str) -> &'static str {
     if key == "due" {
-        return "Fälligkeit";
+        return tr!("Fälligkeit", "Due date");
     }
-    THOUGHT_SORTS.iter().find(|(k, _)| *k == key).map(|(_, l)| *l).unwrap_or("Fälligkeit")
+    thought_sorts().into_iter().find(|(k, _)| *k == key).map(|(_, l)| l).unwrap_or(tr!("Fälligkeit", "Due date"))
 }
 
 /// model.ts baseCompare.

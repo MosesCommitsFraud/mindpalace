@@ -46,12 +46,12 @@ impl Progress {
     /// Short German status text for the UI.
     pub fn label(&self) -> String {
         match self.phase {
-            Phase::Resolving => "Suche Version …".into(),
-            Phase::Downloading => format!("Lade herunter … {} %", self.percent),
-            Phase::Verifying => "Prüfe …".into(),
-            Phase::Extracting => "Entpacke …".into(),
-            Phase::Done => self.message.clone().unwrap_or_else(|| "Installiert.".into()),
-            Phase::Error => self.message.clone().unwrap_or_else(|| "Fehlgeschlagen.".into()),
+            Phase::Resolving => tr!("Suche Version …", "Finding version …").into(),
+            Phase::Downloading => trf!("Lade herunter … {} %", "Downloading … {}%", self.percent),
+            Phase::Verifying => tr!("Prüfe …", "Checking …").into(),
+            Phase::Extracting => tr!("Entpacke …", "Unpacking …").into(),
+            Phase::Done => self.message.clone().unwrap_or_else(|| tr!("Installiert.", "Installed.").into()),
+            Phase::Error => self.message.clone().unwrap_or_else(|| tr!("Fehlgeschlagen.", "Failed.").into()),
         }
     }
 }
@@ -80,7 +80,7 @@ pub fn claude_artifact_from_manifest(version: &str, manifest: &Value, key: &str)
     let entry = manifest.get("platforms").and_then(|p| p.get(key));
     let checksum = entry.and_then(|e| e.get("checksum")).and_then(Value::as_str).unwrap_or("");
     if !is_sha256(checksum) {
-        return Err(format!("Keine Prüfsumme für {key} im Manifest"));
+        return Err(trf!("Keine Prüfsumme für {key} im Manifest", "No checksum for {key} in the manifest"));
     }
     let binary = entry.and_then(|e| e.get("binary")).and_then(Value::as_str).filter(|b| !b.is_empty()).unwrap_or("claude.exe");
     Ok(Artifact {
@@ -95,13 +95,13 @@ pub fn claude_artifact_from_manifest(version: &str, manifest: &Value, key: &str)
 /// The Codex release → the package for this architecture.
 pub fn codex_artifact_from_release(rel: &CodexRelease, triple: &str) -> Result<Artifact, String> {
     let name = format!("codex-package-{triple}.tar.gz");
-    let asset = rel.assets.iter().find(|a| a.name == name).ok_or_else(|| format!("Paket {name} nicht im Release {}", rel.version))?;
+    let asset = rel.assets.iter().find(|a| a.name == name).ok_or_else(|| trf!("Paket {name} nicht im Release {}", "Package {name} is not in release {}", rel.version))?;
     let digest = asset.digest.as_deref().unwrap_or("");
     let sha = digest
         .strip_prefix("sha256:")
         .or_else(|| digest.strip_prefix("SHA256:"))
         .filter(|s| is_sha256(s))
-        .ok_or_else(|| format!("Keine Prüfsumme für {name}"))?;
+        .ok_or_else(|| trf!("Keine Prüfsumme für {name}", "No checksum for {name}"))?;
     Ok(Artifact { version: rel.version.clone(), url: asset.browser_download_url.clone(), sha256: sha.to_lowercase(), size: None, kind: Kind::TarGz })
 }
 
@@ -109,7 +109,7 @@ pub fn resolve_claude_artifact() -> Result<Artifact, String> {
     let version = fetch_claude_latest()?;
     let res = crate::http::get(&format!("{CLAUDE_RELEASES}/{version}/manifest.json"), &[], Duration::from_secs(15)).map_err(|e| e.to_string())?;
     if !res.ok() {
-        return Err(format!("Manifest nicht abrufbar (HTTP {})", res.status));
+        return Err(trf!("Manifest nicht abrufbar (HTTP {})", "Could not fetch the manifest (HTTP {})", res.status));
     }
     claude_artifact_from_manifest(&version, &res.json().unwrap_or(Value::Null), claude_platform_key())
 }
@@ -128,8 +128,8 @@ fn download(a: &Artifact, dest: &Path, on: &mut dyn FnMut(u32)) -> Result<String
         .build();
     let resp = match agent.get(&a.url).call() {
         Ok(r) => r,
-        Err(ureq::Error::Status(code, _)) => return Err(format!("Download fehlgeschlagen (HTTP {code})")),
-        Err(e) => return Err(format!("Download fehlgeschlagen: {e}")),
+        Err(ureq::Error::Status(code, _)) => return Err(trf!("Download fehlgeschlagen (HTTP {code})", "Download failed (HTTP {code})")),
+        Err(e) => return Err(trf!("Download fehlgeschlagen: {e}", "Download failed: {e}")),
     };
     let total = a.size.or_else(|| resp.header("content-length").and_then(|v| v.parse().ok())).unwrap_or(0);
     let mut reader = resp.into_reader();
@@ -138,7 +138,7 @@ fn download(a: &Artifact, dest: &Path, on: &mut dyn FnMut(u32)) -> Result<String
     let mut buf = vec![0u8; 256 * 1024];
     let (mut received, mut last_pct, mut last_emit) = (0u64, u32::MAX, Instant::now() - Duration::from_secs(1));
     loop {
-        let n = reader.read(&mut buf).map_err(|e| format!("Download abgebrochen: {e}"))?;
+        let n = reader.read(&mut buf).map_err(|e| trf!("Download abgebrochen: {e}", "Download interrupted: {e}"))?;
         if n == 0 {
             break;
         }
@@ -156,7 +156,7 @@ fn download(a: &Artifact, dest: &Path, on: &mut dyn FnMut(u32)) -> Result<String
     if let Some(size) = a.size
         && received != size
     {
-        return Err(format!("Unvollständiger Download ({received} von {size} Bytes)"));
+        return Err(trf!("Unvollständiger Download ({received} von {size} Bytes)", "Incomplete download ({received} of {size} bytes)"));
     }
     Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
@@ -214,18 +214,18 @@ fn unpack_and_check(a: &Artifact, id: &str, dir: &Path, part: &Path, target: &Pa
             let r = proc::run(&tar_exe(), &args, RunOptions { cwd: Some(dir), timeout: Duration::from_secs(600), ..Default::default() });
             rmrf(part);
             if r.code != Some(0) {
-                return Err(format!("Entpacken fehlgeschlagen: {}", tail(&r)));
+                return Err(trf!("Entpacken fehlgeschlagen: {}", "Unpacking failed: {}", tail(&r)));
             }
         }
     }
     if !exe.exists() {
-        return Err(format!("{} fehlt im Paket", managed_exe_relative(id).display()));
+        return Err(trf!("{} fehlt im Paket", "{} is missing from the package", managed_exe_relative(id).display()));
     }
     on(Phase::Verifying, 50);
     let tmp = std::env::temp_dir();
     let r = proc::run(&exe, &["--version".to_string()], RunOptions { cwd: Some(&tmp), timeout: Duration::from_secs(60), ..Default::default() });
     if r.code != Some(0) && r.stdout.trim().is_empty() {
-        return Err(format!("Neue Version startet nicht: {}", tail(&r)));
+        return Err(trf!("Neue Version startet nicht: {}", "The new version won't start: {}", tail(&r)));
     }
     Ok(())
 }
@@ -240,7 +240,7 @@ pub fn install_artifact(tools: &Path, id: &str, a: &Artifact, on: &mut dyn FnMut
     let exe = target.join(managed_exe_relative(id));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     if previous.as_deref() == Some(a.version.as_str()) && exe.exists() {
-        on(mk(Phase::Done, 100, Some(format!("{label} {} ist bereits aktuell.", a.version))));
+        on(mk(Phase::Done, 100, Some(trf!("{label} {} ist bereits aktuell.", "{label} {} is already up to date.", a.version))));
         return Ok(a.version.clone());
     }
     let part = dir.join(format!(".download-{}-{}.part", a.version, std::process::id()));
@@ -255,7 +255,7 @@ pub fn install_artifact(tools: &Path, id: &str, a: &Artifact, on: &mut dyn FnMut
     on(mk(Phase::Verifying, 0, None));
     if digest != a.sha256 {
         rmrf(&part);
-        return Err("Prüfsumme stimmt nicht – Download verworfen.".into());
+        return Err(tr!("Prüfsumme stimmt nicht – Download verworfen.", "The checksum does not match, download discarded.").into());
     }
     // unpack straight into the version folder (not active yet: active.json is the switch)
     if target.exists() {
@@ -275,7 +275,7 @@ pub fn install_artifact(tools: &Path, id: &str, a: &Artifact, on: &mut dyn FnMut
         keep.push(prev);
     }
     cleanup(&dir, &keep);
-    on(mk(Phase::Done, 100, Some(format!("{label} {} installiert.", a.version))));
+    on(mk(Phase::Done, 100, Some(trf!("{label} {} installiert.", "{label} {} installed.", a.version))));
     Ok(a.version.clone())
 }
 
@@ -291,7 +291,7 @@ pub fn is_installing(id: &str) -> bool {
 /// Downloads, verifies and activates the latest CLI. A second call while one runs for the same CLI is refused.
 pub fn install_cli(tools: &Path, id: &str, on: &mut dyn FnMut(Progress)) -> Result<String, String> {
     if !running().lock().unwrap().insert(id.to_string()) {
-        return Err(format!("{} wird bereits installiert.", provider_label(id)));
+        return Err(trf!("{} wird bereits installiert.", "{} is already being installed.", provider_label(id)));
     }
     on(Progress { id: id.to_string(), phase: Phase::Resolving, percent: 0, version: None, message: None });
     let resolved = if id == "claude" { resolve_claude_artifact() } else { resolve_codex_artifact() };

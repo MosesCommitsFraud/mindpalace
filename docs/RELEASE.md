@@ -95,6 +95,15 @@ Download). Ergebnis in `installer/out/`.
 
 ## Der Installer (`installer/mindpalace.nsi`)
 
+- Von Hand gestartet zeigt er das Setup-Fenster der App (`crates/app/src/setup`): Er entpackt sie in den
+  temporären Plugin-Ordner und startet `Mindpalace.exe --setup`. Schritte: Sprache (entfällt, wenn sie schon gewählt
+  ist), Ordner und Desktop-Verknüpfung, Fortschritt, fertig. Das Fenster startet denselben Installer noch einmal
+  still (`/S`) und liest den Fortschritt aus der Datei in `MINDPALACE_SETUP_PROGRESS`.
+- Kann das Fenster nicht öffnen (keine Datei `ui-opened`), installiert die schlichte NSIS-Seite. Damit es auch ohne
+  Visual-C++-Runtime startet, legt `build.ps1` deren drei DLLs aus Visual Studio bei.
+- Die gewählte Sprache kommt als `/language` in die `settings.json`; alles andere darin bleibt. Updates aus der App
+  (`--updated /S`) zeigen kein Fenster.
+- Setup-Fenster ohne Installer ansehen: `cargo run -p mindpalace -- --setup` (nur Debug, schreibt nichts).
 - Pro Benutzer nach `%LOCALAPPDATA%\Programs\mindpalace`, `Mindpalace.exe`, Verknüpfungen „Mindpalace“ mit
   AppUserModelID `app.mindpalace.desktop`.
 - Dieselben Registry-Schlüssel wie electron-builder (GUID `e051c1ac-87a4-5396-b298-866c4f44232a` = UUID v5 der appId):
@@ -117,3 +126,10 @@ Download). Ergebnis in `installer/out/`.
   Vorabversion, „Beta“ mit Vorabversionen. Einstellungen › Über & Updates: Herunterladen (SHA-512-Prüfung, nach
   `%LOCALAPPDATA%\mindpalace-updater\pending`), dann „Neu starten und installieren“ startet den Installer mit
   `--updated /S --force-run` und beendet die App. In Debug-Builds aus, außer mit `MINDPALACE_UPDATER_TEST=1`.
+
+## Sprachen
+
+Deutsch und Englisch stehen im Code nebeneinander: `tr!("Öffnen", "Open")`, mit Platzhaltern
+`trf!("{n} offen", "{n} open")` (`crates/core/src/i18n.rs`). Sinngemäß übersetzen, nicht Wort für Wort. Dasselbe
+deutsche Wort kann je nach Stelle ein anderes englisches brauchen („Fragen“ = „Ask“ als Bereich, „questions“ beim
+Zählen). Screenshots in einer Sprache: `MINDPALACE_DEBUG_LANG=en`.

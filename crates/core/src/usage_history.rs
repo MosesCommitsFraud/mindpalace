@@ -811,10 +811,10 @@ pub const WINDOW_DAYS: [u32; 4] = [1, 7, 30, 90];
 
 pub fn window_label(days: u32) -> &'static str {
     match days {
-        1 => "24 Std.",
-        7 => "7 Tage",
-        30 => "30 Tage",
-        _ => "90 Tage",
+        1 => tr!("24 Std.", "24 h"),
+        7 => tr!("7 Tage", "7 days"),
+        30 => tr!("30 Tage", "30 days"),
+        _ => tr!("90 Tage", "90 days"),
     }
 }
 
@@ -882,19 +882,17 @@ impl Window {
     pub fn label(&self) -> String {
         match self.hourly {
             Some((s, u)) => {
-                let f = |ms: i64| Local.timestamp_millis_opt(ms).single().map(|t| format!("{}.{}. {:02}:{:02}", t.day(), t.month(), t.hour(), t.minute())).unwrap_or_default();
-                format!("{} bis {}", f(s), f(u))
+                let f = |ms: i64| Local.timestamp_millis_opt(ms).single().map(|t| trf!("{}.{}. {:02}:{:02}", "{}/{} {:02}:{:02}", t.day(), t.month(), t.hour(), t.minute())).unwrap_or_default();
+                trf!("{} bis {}", "{} to {}", f(s), f(u))
             }
-            None => format!("{} bis {}", day_short(self.since_day), day_short(self.until_day)),
+            None => trf!("{} bis {}", "{} to {}", day_short(self.since_day), day_short(self.until_day)),
         }
     }
 }
 
-const MONTHS_SHORT: [&str; 12] = ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."];
-
 /// de-DE `{ month: "short", day: "numeric" }`: "8. Dez.".
 pub fn day_short(d: NaiveDate) -> String {
-    format!("{}. {}", d.day(), MONTHS_SHORT[d.month0() as usize])
+    crate::time::format_day_month(d)
 }
 
 /* ------------------------------------------------------------------ */
@@ -1345,7 +1343,8 @@ pub fn format_eur(usd: f64) -> String {
     let v = usd * USD_EUR;
     let neg = v < 0.;
     let cents = (v.abs() * 100.).round() as u64;
-    format!("≈ {}{},{:02} €", if neg { "-" } else { "" }, group_thousands(&(cents / 100).to_string()), cents % 100)
+    let (sign, whole, cents) = (if neg { "-" } else { "" }, group_thousands(&(cents / 100).to_string()), cents % 100);
+    trf!("≈ {sign}{whole},{cents:02} €", "≈ {sign}€{whole}.{cents:02}")
 }
 
 /// "1.234".
@@ -1357,7 +1356,7 @@ fn trim_scaled(v: f64) -> String {
     let digits = if v.abs() >= 100. { 0 } else if v.abs() >= 10. { 1 } else { 2 };
     let s = format!("{v:.digits$}");
     let s = if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s };
-    s.replace('.', ",")
+    crate::i18n::decimal(s)
 }
 
 /// "999", "1,5K", "12,3M", "1B".
@@ -1380,16 +1379,17 @@ pub fn format_tokens(v: u64) -> String {
 pub fn format_percent(share: f64) -> String {
     let p = share * 100.;
     if p > 0. && p < 0.1 {
-        return "<0,1 %".into();
+        return tr!("<0,1 %", "<0.1%").into();
     }
     if p < 100. && p > 99.9 {
-        return ">99,9 %".into();
+        return tr!(">99,9 %", ">99.9%").into();
     }
-    format!("{p:.1} %").replace('.', ",")
+    let p = crate::i18n::decimal(format!("{p:.1}"));
+    trf!("{p} %", "{p}%")
 }
 
 pub fn sessions_label(n: usize) -> String {
-    if n == 1 { "1 Sitzung".into() } else { format!("{} Sitzungen", format_count(n as u64)) }
+    if n == 1 { tr!("1 Sitzung", "1 session").into() } else { trf!("{} Sitzungen", "{} sessions", format_count(n as u64)) }
 }
 
 /// A "nice" axis for a chart peak: (max, ticks) with about four steps.

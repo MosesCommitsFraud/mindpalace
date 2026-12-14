@@ -44,11 +44,11 @@ fn matches(q: &str, hay: &str) -> bool {
 impl Workspace {
     pub fn open_palette(&mut self, p: Palette, window: &mut Window, cx: &mut Context<Self>) {
         let placeholder = match &p {
-            Palette::Jump => "Springe zu Thema, Ansicht oder Eintrag …",
-            Palette::MoveEntry(_) => "Thema suchen …",
-            Palette::LinkEntry(_) => "Eintrag suchen …",
-            Palette::AddSubtask(_) => "Neue Unteraufgabe, Enter fügt hinzu",
-            Palette::IconPick(_) => "Symbol suchen, z. B. Geld, Auto, Haus …",
+            Palette::Jump => tr!("Springe zu Thema, Ansicht oder Eintrag …", "Jump to a topic, view or entry …"),
+            Palette::MoveEntry(_) => tr!("Thema suchen …", "Search topics …"),
+            Palette::LinkEntry(_) => tr!("Eintrag suchen …", "Search entries …"),
+            Palette::AddSubtask(_) => tr!("Neue Unteraufgabe, Enter fügt hinzu", "New subtask, Enter adds it"),
+            Palette::IconPick(_) => tr!("Symbol suchen, z. B. Geld, Auto, Haus …", "Search icons, e.g. money, car, house …"),
         };
         self.palette = Some(p);
         self.palette_index = 0;
@@ -75,11 +75,11 @@ impl Workspace {
         match p {
             Palette::Jump => {
                 for (label, icon, sel) in [
-                    ("Alle Einträge", "layers", Selection::All),
-                    ("Unsortiert", "inbox", Selection::Unsorted),
-                    ("Bearbeiter", "circle-user-round", Selection::People),
-                    ("Archiv", "archive", Selection::Archive(None)),
-                    ("Papierkorb", "trash", Selection::Trash),
+                    (tr!("Alle Einträge", "All entries"), "layers", Selection::All),
+                    (tr!("Unsortiert", "Unsorted"), "inbox", Selection::Unsorted),
+                    (tr!("Bearbeiter", "Assignees"), "circle-user-round", Selection::People),
+                    (tr!("Archiv", "Archive"), "archive", Selection::Archive(None)),
+                    (tr!("Papierkorb", "Trash"), "trash", Selection::Trash),
                 ] {
                     if matches(q, label) {
                         out.push(item(icon, label, move |ws, w, cx| {
@@ -104,16 +104,16 @@ impl Workspace {
                             ws.select(tid.clone().map(Selection::Topic).unwrap_or(Selection::Unsorted), cx);
                             ws.expanded.insert(eid.clone());
                         });
-                        it.detail = Some(e.topic_id.as_deref().map(|t| self.data.topic_path(t)).unwrap_or_else(|| "Unsortiert".into()));
+                        it.detail = Some(e.topic_id.as_deref().map(|t| self.data.topic_path(t)).unwrap_or_else(|| tr!("Unsortiert", "Unsorted").into()));
                         out.push(it);
                     }
                 }
             }
             Palette::MoveEntry(eid) => {
                 let cur = self.data.entries.iter().find(|e| &e.id == eid).and_then(|e| e.topic_id.clone());
-                if matches(q, "Unsortiert") {
+                if matches(q, tr!("Unsortiert", "Unsorted")) {
                     let eid = eid.clone();
-                    let mut it = item("inbox", "Unsortiert", move |ws, w, cx| {
+                    let mut it = item("inbox", tr!("Unsortiert", "Unsorted"), move |ws, w, cx| {
                         ws.close_palette(w, cx);
                         ws.move_entry(&eid, None, cx);
                     });
@@ -139,7 +139,7 @@ impl Workspace {
                         ws.close_palette(w, cx);
                         if on { ws.unlink_entries(&a, &b, cx) } else { ws.link_entries(&a, &b, cx) }
                     });
-                    it.detail = Some(e.topic_id.as_deref().map(|t| self.data.topic_path(t)).unwrap_or_else(|| "Unsortiert".into()));
+                    it.detail = Some(e.topic_id.as_deref().map(|t| self.data.topic_path(t)).unwrap_or_else(|| tr!("Unsortiert", "Unsorted").into()));
                     it.checked = on;
                     out.push(it);
                 }
@@ -164,7 +164,7 @@ impl Workspace {
         if let Some(Palette::AddSubtask(eid)) = self.palette.clone() {
             let text = q.trim().to_string();
             if !text.is_empty() {
-                self.commit(format!("Unteraufgabe „{text}“"), |d| ops::add_subtask(d, &eid, &text), cx);
+                self.commit(trf!("Unteraufgabe „{text}“", "Subtask “{text}”"), |d| ops::add_subtask(d, &eid, &text), cx);
                 self.palette_input.update(cx, |s, cx| s.set_value("", window, cx));
             }
             return;
@@ -198,10 +198,10 @@ impl Workspace {
         };
         let verb = match p {
             Palette::Jump => "",
-            Palette::MoveEntry(_) => "Thema ändern",
-            Palette::LinkEntry(_) => "Verknüpfen",
-            Palette::AddSubtask(_) => "Unteraufgaben",
-            Palette::IconPick(_) => "Symbol",
+            Palette::MoveEntry(_) => tr!("Thema ändern", "Change topic"),
+            Palette::LinkEntry(_) => tr!("Verknüpfen", "Link"),
+            Palette::AddSubtask(_) => tr!("Unteraufgaben", "Subtasks"),
+            Palette::IconPick(_) => tr!("Symbol", "Icon"),
         };
         let hover = t.accent;
         let list = div().id("palette-list").flex().flex_col().max_h(rems(24.)).overflow_y_scroll().p_1().children(items.into_iter().enumerate().map(|(i, it)| {
@@ -275,11 +275,11 @@ impl Workspace {
                     .t_xs()
                     .text_color(t.muted_foreground)
                     .map(|d| match p {
-                        Palette::AddSubtask(_) => d.child(div().flex().items_center().gap_1().child(kbd("Ziehen", &t)).child("verschieben")),
-                        _ => d.child(div().flex().items_center().gap_1().child(kbd("↑", &t)).child(kbd("↓", &t)).child("auswählen")),
+                        Palette::AddSubtask(_) => d.child(div().flex().items_center().gap_1().child(kbd(tr!("Ziehen", "Drag"), &t)).child(tr!("verschieben", "to move"))),
+                        _ => d.child(div().flex().items_center().gap_1().child(kbd("↑", &t)).child(kbd("↓", &t)).child(tr!("auswählen", "select"))),
                     })
-                    .child(div().flex().items_center().gap_1().child(kbd("Enter", &t)).child(if matches!(p, Palette::AddSubtask(_)) { "hinzufügen" } else { "öffnen" }))
-                    .child(div().ml_auto().flex().items_center().gap_1().child(kbd("Esc", &t)).child("schließen")),
+                    .child(div().flex().items_center().gap_1().child(kbd("Enter", &t)).child(if matches!(p, Palette::AddSubtask(_)) { tr!("hinzufügen", "add") } else { tr!("öffnen", "open") }))
+                    .child(div().ml_auto().flex().items_center().gap_1().child(kbd("Esc", &t)).child(tr!("schließen", "close"))),
             );
         Some(
             div()
@@ -302,21 +302,21 @@ impl Workspace {
         if e.topic_id.as_deref() == topic {
             return;
         }
-        let target = topic.map(|t| self.data.topic_path(t)).unwrap_or_else(|| "Unsortiert".into());
-        let label = format!("„{}“ nach {target} verschoben", e.title);
+        let target = topic.map(|t| self.data.topic_path(t)).unwrap_or_else(|| tr!("Unsortiert", "Unsorted").into());
+        let label = trf!("„{}“ nach {target} verschoben", "Moved “{}” to {target}", e.title);
         let (id, topic) = (id.to_string(), topic.map(str::to_string));
         self.commit_toast(label, move |d| ops::move_entry(d, &id, topic.as_deref()), cx);
     }
 
     pub fn link_entries(&mut self, a: &str, b: &str, cx: &mut Context<Self>) {
         let title = |id: &str| self.data.entries.iter().find(|e| e.id == id).map(|e| e.title.clone()).unwrap_or_default();
-        let label = format!("„{}“ mit „{}“ verknüpft", title(a), title(b));
+        let label = trf!("„{}“ mit „{}“ verknüpft", "Linked “{}” with “{}”", title(a), title(b));
         let (a, b) = (a.to_string(), b.to_string());
         self.commit_toast(label, move |d| ops::link_entries(d, &a, &b), cx);
     }
 
     pub fn unlink_entries(&mut self, a: &str, b: &str, cx: &mut Context<Self>) {
         let (a, b) = (a.to_string(), b.to_string());
-        self.commit_toast("Verknüpfung entfernt", move |d| ops::unlink_entries(d, &a, &b), cx);
+        self.commit_toast(tr!("Verknüpfung entfernt", "Link removed"), move |d| ops::unlink_entries(d, &a, &b), cx);
     }
 }

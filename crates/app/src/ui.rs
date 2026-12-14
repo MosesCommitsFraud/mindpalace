@@ -281,6 +281,16 @@ pub fn priority_icon(p: u8, size: f32, cx: &App) -> AnyElement {
 }
 
 /// Priority as a glyph: the dot meter, or with the dot style off Linear's bars (a red square for Dringend).
+pub fn priority_label(p: u8) -> &'static str {
+    match p {
+        0 => tr!("Keine Priorität", "No priority"),
+        1 => tr!("Niedrig", "Low"),
+        2 => tr!("Mittel", "Medium"),
+        3 => tr!("Hoch", "High"),
+        _ => tr!("Dringend", "Urgent"),
+    }
+}
+
 pub fn priority_glyph(p: u8, size: f32, t: &Tokens) -> AnyElement {
     if !crate::dotscope::enabled() {
         return priority_bars(p, size, t);

@@ -34,7 +34,7 @@ pub struct LocalProvider {
 impl LocalProvider {
     /// The display name, else "Lokales Modell" (providerLabel(settings, "local")).
     pub fn label(&self) -> String {
-        if self.display_name.trim().is_empty() { "Lokales Modell".into() } else { self.display_name.trim().to_string() }
+        if self.display_name.trim().is_empty() { tr!("Lokales Modell", "Local model").into() } else { self.display_name.trim().to_string() }
     }
 
     /// The reasoning level configured for this task (pickModel(...).effort).
@@ -149,24 +149,24 @@ pub fn parse_model_ids(body: &Value) -> Option<Vec<String>> {
 pub fn fetch_local_models(p: &LocalProvider, timeout: Duration) -> Result<Vec<String>, String> {
     let base = normalize_base_url(&p.base_url);
     if base.is_empty() {
-        return Err("Keine Server-URL eingestellt.".into());
+        return Err(tr!("Keine Server-URL eingestellt.", "No server URL set.").into());
     }
     let h = auth_headers(&p.api_key, false);
     let res = match http::get(&format!("{base}/models"), &header_refs(&h), timeout) {
         Ok(r) => r,
-        Err(HttpError::Timeout) => return Err(format!("Keine Antwort von {base} innerhalb von {} Sekunden.", timeout.as_secs_f64().round() as u64)),
-        Err(HttpError::Transport(cause)) => return Err(format!("{base} ist nicht erreichbar ({cause}).")),
+        Err(HttpError::Timeout) => return Err(trf!("Keine Antwort von {base} innerhalb von {} Sekunden.", "No response from {base} within {} seconds.", timeout.as_secs_f64().round() as u64)),
+        Err(HttpError::Transport(cause)) => return Err(trf!("{base} ist nicht erreichbar ({cause}).", "{base} can't be reached ({cause}).")),
     };
     if res.status == 401 || res.status == 403 {
-        return Err(format!("API-Schlüssel abgelehnt (HTTP {}).", res.status));
+        return Err(trf!("API-Schlüssel abgelehnt (HTTP {}).", "API key rejected (HTTP {}).", res.status));
     }
     if !res.ok() {
-        return Err(format!("{base}/models antwortet mit HTTP {}.", res.status));
+        return Err(trf!("{base}/models antwortet mit HTTP {}.", "{base}/models responded with HTTP {}.", res.status));
     }
     let Some(body) = res.json() else {
-        return Err(format!("{base}/models liefert kein JSON – ist das ein OpenAI-kompatibler Server?"));
+        return Err(trf!("{base}/models liefert kein JSON – ist das ein OpenAI-kompatibler Server?", "{base}/models does not return JSON. Is this an OpenAI-compatible server?"));
     };
-    parse_model_ids(&body).ok_or_else(|| format!("{base}/models liefert keine Modellliste."))
+    parse_model_ids(&body).ok_or_else(|| trf!("{base}/models liefert keine Modellliste.", "{base}/models does not return a list of models."))
 }
 
 /* ------------------------------------------------------------------ */
@@ -177,13 +177,13 @@ pub fn fetch_local_models(p: &LocalProvider, timeout: Duration) -> Result<Vec<St
 pub fn models_summary(models: &[String], configured: &str) -> (String, Option<String>) {
     let n = models.len();
     let message = if n == 0 {
-        Some("Der Server meldet keine Modelle.".to_string())
+        Some(tr!("Der Server meldet keine Modelle.", "The server reports no models.").to_string())
     } else if !configured.is_empty() && !models.iter().any(|m| m == configured) {
-        Some(format!("Das eingestellte Modell „{configured}“ ist auf dem Server nicht verfügbar."))
+        Some(trf!("Das eingestellte Modell „{configured}“ ist auf dem Server nicht verfügbar.", "The selected model “{configured}” is not available on the server."))
     } else {
         None
     };
-    (format!("{n} {}", if n == 1 { "Modell" } else { "Modelle" }), message)
+    (format!("{n} {}", if n == 1 { tr!("Modell", "model") } else { tr!("Modelle", "models") }), message)
 }
 
 /// Status of the local server; `installed` = reachable. Blocking (up to LOCAL_STATUS_TIMEOUT).
@@ -208,7 +208,7 @@ pub fn local_status_for(p: &LocalProvider) -> ProviderStatus {
         checked_at: now_ms(),
     };
     if base.is_empty() {
-        status.message = Some(if p.base_url.trim().is_empty() { "Keine Server-URL eingestellt." } else { "Ungültige Server-URL." }.into());
+        status.message = Some(if p.base_url.trim().is_empty() { tr!("Keine Server-URL eingestellt.", "No server URL set.") } else { tr!("Ungültige Server-URL.", "Invalid server URL.") }.into());
         return status;
     }
     match fetch_local_models(p, LOCAL_STATUS_TIMEOUT) {
@@ -339,7 +339,7 @@ fn find_balanced_end(s: &[u8], start: usize) -> Option<usize> {
 pub fn extract_json(text: &str) -> Result<Value, String> {
     let t = text.trim();
     if t.is_empty() {
-        return Err("Leere Antwort".into());
+        return Err(tr!("Leere Antwort", "Empty response").into());
     }
     if let Ok(v) = serde_json::from_str::<Value>(t) {
         return Ok(v);
@@ -367,7 +367,7 @@ pub fn extract_json(text: &str) -> Result<Value, String> {
             return Ok(v);
         }
     }
-    Err("Keine JSON-Antwort gefunden".into())
+    Err(tr!("Keine JSON-Antwort gefunden", "No JSON found in the response").into())
 }
 
 /// Parses the answer: plain JSON, fenced or the first balanced JSON object in surrounding text.
@@ -421,7 +421,7 @@ pub fn run_local_with(p: &LocalProvider, req: &LocalRequest) -> Result<AiOk, Str
     let label = p.label();
     let base = normalize_base_url(&p.base_url);
     if base.is_empty() {
-        return Err(format!("{label}: Keine gültige Server-URL eingestellt."));
+        return Err(trf!("{label}: Keine gültige Server-URL eingestellt.", "{label}: no valid server URL set."));
     }
     let timeout = req.timeout.unwrap_or(LOCAL_AI_TIMEOUT);
     let started = Instant::now();
@@ -430,7 +430,7 @@ pub fn run_local_with(p: &LocalProvider, req: &LocalRequest) -> Result<AiOk, Str
     if model.is_empty() {
         model = fetch_local_models(p, LOCAL_STATUS_TIMEOUT).map_err(|e| format!("{label}: {e}"))?.into_iter().next().unwrap_or_default();
         if model.is_empty() {
-            return Err(format!("{label}: Der Server meldet keine Modelle."));
+            return Err(trf!("{label}: Der Server meldet keine Modelle.", "{label}: the server reports no models."));
         }
     }
 
@@ -445,8 +445,8 @@ pub fn run_local_with(p: &LocalProvider, req: &LocalRequest) -> Result<AiOk, Str
         let remaining = timeout.saturating_sub(started.elapsed());
         let body = build_chat_body(&model, req.prompt, req.schema, task_name(req.task), mode, kwargs.as_ref());
         let res = match (remaining.is_zero(), http::post_json(&url, &header_refs(&h), &body.to_string(), remaining)) {
-            (true, _) | (_, Err(HttpError::Timeout)) => return Err(format!("{label} hat nicht innerhalb von {} Sekunden geantwortet.", timeout.as_secs_f64().round() as u64)),
-            (_, Err(HttpError::Transport(cause))) => return Err(format!("{label}: {base} ist nicht erreichbar ({cause}).")),
+            (true, _) | (_, Err(HttpError::Timeout)) => return Err(trf!("{label} hat nicht innerhalb von {} Sekunden geantwortet.", "{label} did not respond within {} seconds.", timeout.as_secs_f64().round() as u64)),
+            (_, Err(HttpError::Transport(cause))) => return Err(trf!("{label}: {base} ist nicht erreichbar ({cause}).", "{label}: {base} can't be reached ({cause}).")),
             (_, Ok(r)) => r,
         };
         let text = res.text();
@@ -456,21 +456,21 @@ pub fn run_local_with(p: &LocalProvider, req: &LocalRequest) -> Result<AiOk, Str
                 last_error = format!("HTTP {}: {}", res.status, error_detail(&text));
                 continue;
             }
-            401 | 403 => return Err(format!("{label}: API-Schlüssel abgelehnt (HTTP {}).", res.status)),
-            404 => return Err(format!("{label}: {base}/chat/completions nicht gefunden (HTTP 404) – stimmt die Server-URL bzw. das Modell „{model}“?")),
+            401 | 403 => return Err(trf!("{label}: API-Schlüssel abgelehnt (HTTP {}).", "{label}: API key rejected (HTTP {}).", res.status)),
+            404 => return Err(trf!("{label}: {base}/chat/completions nicht gefunden (HTTP 404) – stimmt die Server-URL bzw. das Modell „{model}“?", "{label}: {base}/chat/completions not found (HTTP 404). Please check the server URL and the model “{model}”.")),
             _ if !res.ok() => {
                 let detail = if text.trim().is_empty() { ".".to_string() } else { format!(": {}", error_detail(&text)) };
-                return Err(format!("{label} ist fehlgeschlagen (HTTP {}){detail}", res.status));
+                return Err(trf!("{label} ist fehlgeschlagen (HTTP {}){detail}", "{label} failed (HTTP {}){detail}", res.status));
             }
             _ => {}
         }
-        let Ok(body) = serde_json::from_str::<Value>(&text) else { return Err(format!("{label} lieferte keine gültige Antwort.")) };
-        let content = completion_text(&body).filter(|c| !c.trim().is_empty()).ok_or_else(|| format!("{label} lieferte eine leere Antwort."))?;
-        let data = parse_local_answer(&content).map_err(|_| format!("{label} lieferte kein gültiges JSON."))?;
+        let Ok(body) = serde_json::from_str::<Value>(&text) else { return Err(trf!("{label} lieferte keine gültige Antwort.", "{label} did not return a valid response.")) };
+        let content = completion_text(&body).filter(|c| !c.trim().is_empty()).ok_or_else(|| trf!("{label} lieferte eine leere Antwort.", "{label} returned an empty response."))?;
+        let data = parse_local_answer(&content).map_err(|_| trf!("{label} lieferte kein gültiges JSON.", "{label} did not return valid JSON."))?;
         let used_model = body.get("model").and_then(Value::as_str).map(String::from).unwrap_or(model);
         return Ok(AiOk { data, model: Some(used_model), duration: started.elapsed() });
     }
-    Err(format!("{label} hat die Anfrage abgelehnt ({last_error})."))
+    Err(trf!("{label} hat die Anfrage abgelehnt ({last_error}).", "{label} rejected the request ({last_error})."))
 }
 
 #[cfg(test)]

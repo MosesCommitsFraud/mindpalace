@@ -55,14 +55,14 @@ pub fn is_ancestor(d: &MindpalaceData, ancestor: &str, id: &str) -> bool {
 
 /// Moves a topic under `parent` (None = top level). Err with a user-facing text when not possible.
 pub fn move_topic(d: &mut MindpalaceData, id: &str, parent: Option<&str>) -> Result<(), String> {
-    let Some(t) = d.topic(id) else { return Err("Thema nicht gefunden.".into()) };
+    let Some(t) = d.topic(id) else { return Err(tr!("Thema nicht gefunden.", "Topic not found.").into()) };
     if t.parent_id.as_deref() == parent || Some(id) == parent {
         return Err(String::new());
     }
     if let Some(p) = parent
         && is_ancestor(d, id, p)
     {
-        return Err("Ein Thema kann nicht in seinen eigenen Unterordner verschoben werden.".into());
+        return Err(tr!("Ein Thema kann nicht in seinen eigenen Unterordner verschoben werden.", "A topic can't be moved into one of its own subtopics.").into());
     }
     if let Some(t) = d.topics.iter_mut().find(|t| t.id == id) {
         t.parent_id = parent.map(str::to_string);
@@ -79,7 +79,7 @@ pub fn place_topic(d: &mut MindpalaceData, id: &str, parent: Option<&str>, ancho
     if let Some(p) = parent
         && (p == id || is_ancestor(d, id, p))
     {
-        return Err("Ein Thema kann nicht in seinen eigenen Unterordner verschoben werden.".into());
+        return Err(tr!("Ein Thema kann nicht in seinen eigenen Unterordner verschoben werden.", "A topic can't be moved into one of its own subtopics.").into());
     }
     let mut sib: Vec<&Topic> = d.topics.iter().filter(|t| t.id != id && t.parent_id.as_deref() == parent).collect();
     sib.sort_by(|a, b| crate::model::topic_cmp(a, b));

@@ -63,7 +63,7 @@ impl ProviderAuth {
         Self { status: AuthStatus::Unknown, account: None, plan: None }
     }
     fn api_key() -> Self {
-        Self { status: AuthStatus::Authenticated, account: None, plan: Some("API-Key".into()) }
+        Self { status: AuthStatus::Authenticated, account: None, plan: Some(tr!("API-Key", "API key").into()) }
     }
 }
 
@@ -94,7 +94,7 @@ pub fn provider_label(id: &str) -> &'static str {
     match id {
         "claude" => "Claude Code",
         "codex" => "Codex",
-        _ => "Lokales Modell",
+        _ => tr!("Lokales Modell", "Local model"),
     }
 }
 
@@ -462,7 +462,7 @@ pub fn codex_auth_from(a: Option<&CodexAuth>, api_key_env: bool) -> ProviderAuth
     if let Some(a) = a
         && (a.access_token.is_some() || a.api_key.is_some())
     {
-        let plan = if a.access_token.is_some() { codex_plan_label(a.plan_type.as_deref()) } else { Some("API-Key".into()) };
+        let plan = if a.access_token.is_some() { codex_plan_label(a.plan_type.as_deref()) } else { Some(tr!("API-Key", "API key").into()) };
         return ProviderAuth { status: AuthStatus::Authenticated, account: a.email.clone().filter(|e| !e.is_empty()), plan };
     }
     if api_key_env {
@@ -493,7 +493,7 @@ pub fn fetch_claude_latest() -> Result<String, String> {
     if !res.ok() {
         return Err(format!("HTTP {}", res.status));
     }
-    parse_version(res.text().trim()).ok_or_else(|| "Unerwartete Versionsangabe".into())
+    parse_version(res.text().trim()).ok_or_else(|| tr!("Unerwartete Versionsangabe", "Unexpected version").into())
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -513,7 +513,7 @@ pub struct CodexRelease {
 pub fn parse_codex_release(j: &Value) -> Result<CodexRelease, String> {
     let version = parse_version(j.get("tag_name").and_then(Value::as_str).unwrap_or(""));
     let (Some(version), Some(assets)) = (version, j.get("assets").and_then(Value::as_array)) else {
-        return Err("Unerwartete Release-Angaben".into());
+        return Err(tr!("Unerwartete Release-Angaben", "Unexpected release data").into());
     };
     let assets = assets
         .iter()
@@ -533,7 +533,7 @@ pub fn fetch_codex_release() -> Result<CodexRelease, String> {
     if !res.ok() {
         return Err(format!("HTTP {}", res.status));
     }
-    parse_codex_release(&res.json().ok_or("Unerwartete Release-Angaben")?)
+    parse_codex_release(&res.json().ok_or(tr!("Unerwartete Release-Angaben", "Unexpected release data"))?)
 }
 
 type LatestCache = Mutex<HashMap<String, (Instant, Option<String>)>>;
@@ -566,11 +566,11 @@ pub fn latest_version(id: &str, force: bool) -> Option<String> {
 pub fn status_message(id: &str, custom_path: &str, resolved: bool, version: bool) -> Option<String> {
     let label = provider_label(id);
     if !resolved && !custom_path.trim().is_empty() {
-        Some(format!("Der eingestellte Pfad existiert nicht: {custom_path}"))
+        Some(trf!("Der eingestellte Pfad existiert nicht: {custom_path}", "The path in Settings does not exist: {custom_path}"))
     } else if !resolved {
-        Some(format!("{label} wurde nicht gefunden."))
+        Some(trf!("{label} wurde nicht gefunden.", "{label} was not found."))
     } else if !version {
-        Some(format!("{label} wurde gefunden, startet aber nicht richtig."))
+        Some(trf!("{label} wurde gefunden, startet aber nicht richtig.", "{label} was found but does not start properly."))
     } else {
         None
     }
@@ -620,7 +620,7 @@ pub fn all_provider_status(settings: &Settings, codex_home_setting: &str, local_
 
 /// Opens a new console window running the CLI (`claude`, or `codex login`) so the user can sign in.
 pub fn open_login(settings: &Settings, id: &str, codex_home_setting: &str) -> Result<(), String> {
-    let resolved = resolve_binary_full(settings, id).ok_or_else(|| format!("{} wurde nicht gefunden.", provider_label(id)))?;
+    let resolved = resolve_binary_full(settings, id).ok_or_else(|| trf!("{} wurde nicht gefunden.", "{} was not found.", provider_label(id)))?;
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -645,7 +645,7 @@ pub fn open_login(settings: &Settings, id: &str, codex_home_setting: &str) -> Re
     #[cfg(not(windows))]
     {
         let _ = (resolved, codex_home_setting);
-        Err("Nur unter Windows unterstützt.".into())
+        Err(tr!("Nur unter Windows unterstützt.", "Only supported on Windows.").into())
     }
 }
 

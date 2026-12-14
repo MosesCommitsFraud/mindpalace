@@ -114,18 +114,18 @@ fn tail(s: &str) -> String {
 
 fn failure(label: &str, r: &RunResult) -> String {
     if r.timed_out {
-        return format!("{label} hat nicht innerhalb von {} Sekunden geantwortet.", AI_TIMEOUT.as_secs());
+        return trf!("{label} hat nicht innerhalb von {} Sekunden geantwortet.", "{label} did not respond within {} seconds.", AI_TIMEOUT.as_secs());
     }
     if let Some(e) = &r.error {
-        return format!("{label} konnte nicht gestartet werden: {e}");
+        return trf!("{label} konnte nicht gestartet werden: {e}", "{label} could not be started: {e}");
     }
     let detail = if tail(&r.stderr).is_empty() { tail(&r.stdout) } else { tail(&r.stderr) };
     let lower = detail.to_lowercase();
     if ["not logged in", "login", "unauthorized", "401", "invalid api key", "authentication"].iter().any(|k| lower.contains(k)) {
-        return format!("{label} ist nicht angemeldet. Bitte in den Einstellungen anmelden.\n{detail}");
+        return trf!("{label} ist nicht angemeldet. Bitte in den Einstellungen anmelden.\n{detail}", "{label} is not signed in. Please sign in under Settings.\n{detail}");
     }
     let code = r.code.map(|c| c.to_string()).unwrap_or_else(|| "?".into());
-    if detail.is_empty() { format!("{label} ist fehlgeschlagen (Exit-Code {code}).") } else { format!("{label} ist fehlgeschlagen (Exit-Code {code}): {detail}") }
+    if detail.is_empty() { trf!("{label} ist fehlgeschlagen (Exit-Code {code}).", "{label} failed (exit code {code}).") } else { trf!("{label} ist fehlgeschlagen (Exit-Code {code}): {detail}", "{label} failed (exit code {code}): {detail}") }
 }
 
 /// Parses `claude -p --output-format json`: the envelope's structured_output (or JSON in `result`).
@@ -133,13 +133,13 @@ pub fn parse_claude_output(stdout: &str) -> Result<(Value, Option<String>), Stri
     let envelope = serde_json::from_str::<Value>(stdout.trim()).ok().filter(Value::is_object).or_else(|| {
         stdout.lines().rev().find_map(|l| serde_json::from_str::<Value>(l).ok().filter(|v| v.get("type").and_then(Value::as_str) == Some("result")))
     });
-    let Some(env) = envelope else { return Err("Claude Code lieferte keine auswertbare Antwort.".into()) };
+    let Some(env) = envelope else { return Err(tr!("Claude Code lieferte keine auswertbare Antwort.", "Claude Code did not return a usable response.").into()) };
     let model = env.get("modelUsage").and_then(Value::as_object).and_then(|m| m.keys().next().cloned());
     let is_error = env.get("is_error").and_then(Value::as_bool) == Some(true)
         || env.get("subtype").and_then(Value::as_str).is_some_and(|s| s.starts_with("error"));
     if is_error {
         let msg = env.get("result").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from).unwrap_or_else(|| {
-            env.get("subtype").and_then(Value::as_str).unwrap_or("Fehler").to_string()
+            env.get("subtype").and_then(Value::as_str).unwrap_or(tr!("Fehler", "Error")).to_string()
         });
         return Err(format!("Claude Code: {msg}"));
     }
@@ -155,7 +155,7 @@ pub fn parse_claude_output(stdout: &str) -> Result<(Value, Option<String>), Stri
             return Ok((v, model));
         }
     }
-    Err("Claude Code lieferte keine auswertbare Antwort.".into())
+    Err(tr!("Claude Code lieferte keine auswertbare Antwort.", "Claude Code did not return a usable response.").into())
 }
 
 pub fn run_claude(settings: &Settings, task: Task, prompt: &str, schema: &Value) -> Result<AiOk, String> {
@@ -164,7 +164,7 @@ pub fn run_claude(settings: &Settings, task: Task, prompt: &str, schema: &Value)
 
 /// `run_claude` with the chat's model and level (ai.ts runClaude with modelOverride + claudeInvocation).
 pub fn run_claude_pick(settings: &Settings, task: Task, prompt: &str, schema: &Value, pick: Option<&crate::model_catalog::Pick>) -> Result<AiOk, String> {
-    let bin = resolve_binary(settings, "claude").ok_or("Claude Code wurde nicht gefunden.")?;
+    let bin = resolve_binary(settings, "claude").ok_or(tr!("Claude Code wurde nicht gefunden.", "Claude Code was not found."))?;
     let p = settings.provider("claude");
     let (model, effort) = if task.quick() { (p.model_quick, p.effort_quick) } else { (p.model_default, p.effort_default) };
     let pick = pick.cloned().unwrap_or_default();
@@ -184,7 +184,7 @@ pub fn run_claude_pick(settings: &Settings, task: Task, prompt: &str, schema: &V
     }
     match parse_claude_output(&r.stdout) {
         Ok((data, used)) => Ok(AiOk { data, model: used.or((!model.is_empty()).then_some(model)), duration }),
-        Err(e) if !r.stdout.trim().is_empty() && !e.starts_with("Claude Code lieferte keine") => Err(e),
+        Err(e) if !r.stdout.trim().is_empty() && !e.starts_with(tr!("Claude Code lieferte keine", "Claude Code did not return a usable")) => Err(e),
         Err(_) => Err(failure("Claude Code", &r)),
     }
 }

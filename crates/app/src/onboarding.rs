@@ -14,7 +14,7 @@ impl Workspace {
     }
 
     pub fn pick_data_dir(&mut self, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Ordner wählen".into()) });
+        let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(tr!("Ordner wählen", "Choose folder").into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await
                 && let Some(p) = paths.into_iter().next()
@@ -59,10 +59,10 @@ impl Workspace {
             let st = self.provider_status.iter().find(|s| s.id == id);
             let label = if id == "claude" { "Claude Code" } else { "Codex" };
             let status = match st {
-                None => "Prüfe …".to_string(),
-                Some(s) if !s.installed => "Nicht installiert".to_string(),
-                Some(s) if s.auth.status == AuthStatus::Authenticated => format!("Bereit{}", s.version.as_deref().map(|v| format!(", {v}")).unwrap_or_default()),
-                Some(_) => "Installiert, nicht angemeldet".to_string(),
+                None => tr!("Prüfe …", "Checking …").to_string(),
+                Some(s) if !s.installed => tr!("Nicht installiert", "Not installed").to_string(),
+                Some(s) if s.auth.status == AuthStatus::Authenticated => trf!("Bereit{}", "Ready{}", s.version.as_deref().map(|v| format!(", {v}")).unwrap_or_default()),
+                Some(_) => tr!("Installiert, nicht angemeldet", "Installed, not signed in").to_string(),
             };
             let can_login = st.is_some_and(|s| s.installed && s.auth.status != AuthStatus::Authenticated);
             let ready = st.is_some_and(|s| s.installed && s.auth.status == AuthStatus::Authenticated);
@@ -84,7 +84,7 @@ impl Workspace {
                     d.child(
                         button(SharedString::from(format!("login-{id}")), BtnVariant::Outline, BtnSize::Xs, cx)
                             .child(lucide("log-in").size_3p5())
-                            .child("Anmelden")
+                            .child(tr!("Anmelden", "Sign in"))
                             .on_click(cx.listener(move |ws, _, _, cx| ws.login_provider(id, cx))),
                     )
                 })
@@ -116,11 +116,11 @@ impl Workspace {
                             .flex_col()
                             .gap_3()
                             .child(div().flex().items_center().gap_3().child(img(self.logo.clone()).size_6()).child(tracked("MINDPALACE", px(2.)).t_px(12.5, 16.).font_weight(FontWeight(640.))))
-                            .child(div().text_size(rems(1.5)).line_height(rems(2.)).semibold().child("Willkommen."))
-                            .child(div().t_sm().text_color(t.muted_foreground).child("Gedanken und Aufgaben schnell erfassen. Die KI formuliert sie aus und sortiert sie in deine Themen. Alles bleibt lokal auf deinem Rechner.")),
+                            .child(div().text_size(rems(1.5)).line_height(rems(2.)).semibold().child(tr!("Willkommen.", "Welcome.")))
+                            .child(div().t_sm().text_color(t.muted_foreground).child(tr!("Gedanken und Aufgaben schnell erfassen. Die KI formuliert sie aus und sortiert sie in deine Themen. Alles bleibt lokal auf deinem Rechner.", "Capture thoughts and tasks quickly. The AI writes them up and sorts them into your topics. Everything stays on your computer."))),
                     )
                     .child(
-                        div().flex().flex_col().gap_2p5().child(div().flex().items_center().gap_2().px_1().child(div().mono().t_px(12., 16.).text_color(t.faint).child("01")).child(caps("Speicherort", &t))).child(
+                        div().flex().flex_col().gap_2p5().child(div().flex().items_center().gap_2().px_1().child(div().mono().t_px(12., 16.).text_color(t.faint).child("01")).child(caps(tr!("Speicherort", "Storage"), &t))).child(
                             group().child(
                                 div()
                                     .flex()
@@ -128,7 +128,7 @@ impl Workspace {
                                     .gap_3()
                                     .px_4()
                                     .py_3()
-                                    .child(div().t_xs().text_color(t.muted_foreground).child("Hier liegen deine Daten als mindpalace.json, dazu eine Markdown-Datei pro Thema und tägliche Sicherungen. Ein OneDrive-Ordner eignet sich gut."))
+                                    .child(div().t_xs().text_color(t.muted_foreground).child(tr!("Hier liegen deine Daten als mindpalace.json, dazu eine Markdown-Datei pro Thema und tägliche Sicherungen. Ein OneDrive-Ordner eignet sich gut.", "Your data is kept here as mindpalace.json, with one Markdown file per topic and daily backups. A OneDrive folder works well.")))
                                     .child(
                                         div()
                                             .flex()
@@ -137,7 +137,7 @@ impl Workspace {
                                             .child(
                                                 button("pick-dir", BtnVariant::Outline, BtnSize::Sm, cx)
                                                     .child(lucide("folder-open").size_4())
-                                                    .child("Ordner wählen …")
+                                                    .child(tr!("Ordner wählen …", "Choose folder …"))
                                                     .on_click(cx.listener(|ws, _, _, cx| ws.pick_data_dir(cx))),
                                             )
                                             .when_some(dir.clone(), |d, p| d.child(div().min_w_0().truncate().mono().t_px(12., 16.).text_color(t.muted_foreground).child(p.display().to_string()))),
@@ -150,15 +150,15 @@ impl Workspace {
                             .flex()
                             .flex_col()
                             .gap_2p5()
-                            .child(div().flex().items_center().gap_2().px_1().child(div().mono().t_px(12., 16.).text_color(t.faint).child("02")).child(caps("KI verbinden", &t)))
+                            .child(div().flex().items_center().gap_2().px_1().child(div().mono().t_px(12., 16.).text_color(t.faint).child("02")).child(caps(tr!("KI verbinden", "Connect AI"), &t)))
                             .child(
                                 group()
-                                    .child(div().px_4().py_3().t_xs().text_color(t.muted_foreground).child("Mindpalace nutzt Claude Code oder Codex mit deinem Claude- bzw. ChatGPT-Abo, oder ein lokales Modell (in den Einstellungen unter Anbieter)."))
+                                    .child(div().px_4().py_3().t_xs().text_color(t.muted_foreground).child(tr!("Mindpalace nutzt Claude Code oder Codex mit deinem Claude- bzw. ChatGPT-Abo, oder ein lokales Modell (in den Einstellungen unter Anbieter).", "Mindpalace uses Claude Code or Codex with your Claude or ChatGPT subscription, or a local model (in Settings under Providers).")))
                                     .children(rows),
                             )
                             .child(
                                 div().flex().child(
-                                    button("recheck", BtnVariant::GhostMuted, BtnSize::Xs, cx).child("Erneut prüfen").on_click(cx.listener(|ws, _, _, cx| ws.refresh_provider_status(cx))),
+                                    button("recheck", BtnVariant::GhostMuted, BtnSize::Xs, cx).child(tr!("Erneut prüfen", "Check again")).on_click(cx.listener(|ws, _, _, cx| ws.refresh_provider_status(cx))),
                                 ),
                             ),
                     )
@@ -166,7 +166,7 @@ impl Workspace {
                         div().flex().justify_end().child(
                             button("onboard-go", BtnVariant::Primary, BtnSize::Default, cx)
                                 .when(dir.is_none(), |b| b.opacity(0.5))
-                                .child("Los geht's")
+                                .child(tr!("Los geht's", "Get started"))
                                 .on_click(cx.listener(|ws, _, _, cx| ws.finish_onboarding(cx))),
                         ),
                     ),

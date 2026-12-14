@@ -15,8 +15,6 @@ use mindpalace_core::capture::{self, Draft};
 use mindpalace_core::model::EntryKind;
 use mindpalace_core::reminders;
 
-const PRIORITY: [&str; 5] = ["Keine Priorität", "Niedrig", "Mittel", "Hoch", "Dringend"];
-
 pub struct DraftForm {
     pub key: usize,
     pub kind: EntryKind,
@@ -35,10 +33,10 @@ static NEXT_KEY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize
 
 impl DraftForm {
     pub fn new(d: Draft, window: &mut Window, cx: &mut App) -> Self {
-        let title = cx.new(|cx| InputState::new(window, cx).placeholder("Titel (Pflicht)"));
-        let body = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 10).placeholder("Beschreibung"));
-        let bullets = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 10).placeholder("Stichpunkte, einer pro Zeile"));
-        let subtasks = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 10).placeholder("Unteraufgaben, eine pro Zeile"));
+        let title = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Titel (Pflicht)", "Title (required)")));
+        let body = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 10).placeholder(tr!("Beschreibung", "Description")));
+        let bullets = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 10).placeholder(tr!("Stichpunkte, einer pro Zeile", "Bullet points, one per line")));
+        let subtasks = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 10).placeholder(tr!("Unteraufgaben, eine pro Zeile", "Subtasks, one per line")));
         title.update(cx, |s, cx| s.set_value(d.title.clone(), window, cx));
         body.update(cx, |s, cx| s.set_value(d.body.clone(), window, cx));
         bullets.update(cx, |s, cx| s.set_value(d.bullets.join("\n"), window, cx));
@@ -152,12 +150,12 @@ impl Workspace {
                         .border_t_1()
                         .border_color(a(t.border, 0.5))
                         .child(div().flex_1().mono().t_px(11.5, 16.).text_color(t.faint).child(meta))
-                        .child(button("drafts-discard", BtnVariant::Ghost, BtnSize::Sm, cx).child("Verwerfen").on_click(cx.listener(|this, _, _, cx| this.discard_drafts(cx))))
+                        .child(button("drafts-discard", BtnVariant::Ghost, BtnSize::Sm, cx).child(tr!("Verwerfen", "Discard")).on_click(cx.listener(|this, _, _, cx| this.discard_drafts(cx))))
                         .when(self.import_source.is_none(), |d| {
                             d.child(
                                 button("drafts-again", BtnVariant::Ghost, BtnSize::Sm, cx)
                                     .child(lucide("refresh-cw").size_3p5())
-                                    .child("Neu formulieren")
+                                    .child(tr!("Neu formulieren", "Rewrite"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.formulating = Formulating::Idle;
                                         this.formulate(window, cx);
@@ -167,7 +165,7 @@ impl Workspace {
                         .child(
                             button("drafts-save", BtnVariant::Primary, BtnSize::Sm, cx)
                                 .child(lucide("check").size_4())
-                                .child(if n == 1 { "Speichern".to_string() } else { format!("{n} speichern") })
+                                .child(if n == 1 { tr!("Speichern", "Save").to_string() } else { trf!("{n} speichern", "Save {n}") })
                                 .on_click(cx.listener(|this, _, window, cx| this.accept_drafts(window, cx))),
                         ),
                 )
@@ -182,9 +180,9 @@ impl Workspace {
 
         let kind_sel = select(
             ("dr-kind", key),
-            select_trigger(("dr-kind-t", key), None, if task { "Aufgabe".into() } else { "Gedanke".into() }, rems(8.), cx),
+            select_trigger(("dr-kind-t", key), None, if task { tr!("Aufgabe", "Task").into() } else { tr!("Gedanke", "Thought").into() }, rems(8.), cx),
             rems(8.),
-            vec![SelectOption::new("aufgabe", "Aufgabe"), SelectOption::new("gedanke", "Gedanke")],
+            vec![SelectOption::new("aufgabe", tr!("Aufgabe", "Task")), SelectOption::new("gedanke", tr!("Gedanke", "Thought"))],
             if task { "aufgabe" } else { "gedanke" },
             move |ws, v, cx| {
                 if let Some(f) = ws.draft_mut(key) {
@@ -198,12 +196,12 @@ impl Workspace {
         // the AI may propose a folder that does not exist yet: it stays pickable, marked "neu"
         let path = f.topic_path.trim().to_string();
         let known = path.is_empty() || capture::find_topic_by_path(&self.data, &path).is_some();
-        let mut opts = vec![SelectOption::new("", "Unsortiert").icon(|| lucide("inbox"))];
+        let mut opts = vec![SelectOption::new("", tr!("Unsortiert", "Unsorted")).icon(|| lucide("inbox"))];
         if !known {
-            opts.push(SelectOption::new(path.clone(), format!("{path} (neu)")).icon(|| lucide("folder-plus")));
+            opts.push(SelectOption::new(path.clone(), trf!("{path} (neu)", "{path} (new)")).icon(|| lucide("folder-plus")));
         }
         opts.extend(topics.iter().map(|p| SelectOption::new(p.clone(), p.clone()).icon(|| lucide("folder"))));
-        let topic_label = if path.is_empty() { "Unsortiert".to_string() } else if known { path.clone() } else { format!("{path} (neu)") };
+        let topic_label = if path.is_empty() { tr!("Unsortiert", "Unsorted").to_string() } else if known { path.clone() } else { trf!("{path} (neu)", "{path} (new)") };
         let topic_sel = select(
             ("dr-topic", key),
             select_trigger(("dr-topic-t", key), Some(lucide(if path.is_empty() { "inbox" } else if known { "folder" } else { "folder-plus" })), topic_label, rems(16.), cx),
@@ -223,7 +221,7 @@ impl Workspace {
             &format!("dr-due-{key}"),
             &f.due.clone(),
             false,
-            "Kein Termin",
+            tr!("Kein Termin", "No due date"),
             rems(10.),
             move |ws, v, cx| {
                 if let Some(f) = ws.draft_mut(key) {
@@ -252,9 +250,9 @@ impl Workspace {
         );
         let prio_sel = select(
             ("dr-prio", key),
-            select_trigger(("dr-prio-t", key), Some(lucide("signal")), PRIORITY[f.priority.min(4) as usize].to_string(), rems(10.), cx),
+            select_trigger(("dr-prio-t", key), Some(lucide("signal")), crate::ui::priority_label(f.priority).to_string(), rems(10.), cx),
             rems(10.),
-            (0..5).map(|p| SelectOption::new(p.to_string(), PRIORITY[p]).glyph(move |t| crate::ui::priority_glyph(p as u8, 13., t))).collect(),
+            (0..5).map(|p| SelectOption::new(p.to_string(), crate::ui::priority_label(p as u8)).glyph(move |t| crate::ui::priority_glyph(p as u8, 13., t))).collect(),
             &f.priority.to_string(),
             move |ws, v, cx| {
                 if let Some(f) = ws.draft_mut(key) {
@@ -293,7 +291,7 @@ impl Workspace {
                     .child(div().flex_1())
                     .child(
                         button(("dr-remove", key), BtnVariant::GhostMuted, BtnSize::IconXs, cx)
-                            .tip("Entfernen")
+                            .tip(tr!("Entfernen", "Remove"))
                             .child(lucide("x").size_3p5())
                             .on_click(cx.listener(move |this, _, _, cx| this.remove_draft(key, cx))),
                     ),
@@ -309,7 +307,7 @@ impl Workspace {
                     .when(!task, |d| d.child(area(Textarea::new(&f.bullets).appearance(false).into_any_element()))),
             )
             .when(task, |d| d.child(div().flex().flex_wrap().items_center().gap_2().child(due_picker).child(rec_sel).child(prio_sel)))
-            .when(task, |d| d.child(div().flex().min_w_0().items_center().gap_2().child(div().flex_shrink_0().child(caps("Bearbeiter", &t))).child(chips)))
+            .when(task, |d| d.child(div().flex().min_w_0().items_center().gap_2().child(div().flex_shrink_0().child(caps(tr!("Bearbeiter", "Assignee"), &t))).child(chips)))
             .into_any_element()
     }
 }

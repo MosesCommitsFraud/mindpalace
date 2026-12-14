@@ -59,11 +59,11 @@ impl Workspace {
         let Some(e) = self.data.entries.iter().find(|e| e.id == id) else { return };
         let repeat = !e.done && e.is_task() && e.recurrence.is_some();
         let label = if e.done {
-            format!("„{}“ wieder geöffnet", e.title)
+            trf!("„{}“ wieder geöffnet", "Reopened “{}”", e.title)
         } else if repeat {
-            format!("„{}“ erledigt, nächste Wiederholung angelegt", e.title)
+            trf!("„{}“ erledigt, nächste Wiederholung angelegt", "Completed “{}”, next occurrence created", e.title)
         } else {
-            format!("„{}“ erledigt", e.title)
+            trf!("„{}“ erledigt", "Completed “{}”", e.title)
         };
         let id = id.to_string();
         let default_time = self.settings.default_reminder_time().to_string();
@@ -107,7 +107,7 @@ impl Workspace {
         let title = self.data.entries.iter().find(|e| e.id == id).map(|e| e.title.clone()).unwrap_or_default();
         let id = id.to_string();
         self.commit_toast(
-            format!("„{title}“ in den Papierkorb"),
+            trf!("„{title}“ in den Papierkorb", "Moved “{title}” to the trash"),
             move |d| {
                 if let Some(i) = d.entries.iter().position(|e| e.id == id) {
                     let removed = d.entries.remove(i);
@@ -119,7 +119,7 @@ impl Workspace {
     }
 
     pub fn archive_entries(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
-        let label = if ids.len() == 1 { "Eintrag archiviert".to_string() } else { format!("{} Einträge archiviert", ids.len()) };
+        let label = if ids.len() == 1 { tr!("Eintrag archiviert", "Entry archived").to_string() } else { trf!("{} Einträge archiviert", "{} entries archived", ids.len()) };
         self.archive_entries_labeled(ids, label, cx);
     }
 
@@ -141,7 +141,7 @@ impl Workspace {
     pub fn set_pinned(&mut self, id: &str, pinned: bool, cx: &mut Context<Self>) {
         let id = id.to_string();
         self.commit(
-            if pinned { "Angeheftet" } else { "Nicht mehr angeheftet" },
+            if pinned { tr!("Angeheftet", "Pinned") } else { tr!("Nicht mehr angeheftet", "Unpinned") },
             move |d| {
                 if let Some(e) = d.entries.iter_mut().find(|e| e.id == id) {
                     e.pinned = pinned;
@@ -153,8 +153,7 @@ impl Workspace {
     }
 
     pub fn set_priority(&mut self, id: &str, p: u8, cx: &mut Context<Self>) {
-        const LABEL: [&str; 5] = ["Keine Priorität", "Niedrig", "Mittel", "Hoch", "Dringend"];
-        let label = if p == 0 { "Priorität entfernt".to_string() } else { format!("Priorität: {}", LABEL[p.min(4) as usize]) };
+        let label = if p == 0 { tr!("Priorität entfernt", "Priority removed").to_string() } else { trf!("Priorität: {}", "Priority: {}", crate::ui::priority_label(p)) };
         let id = id.to_string();
         self.commit(
             label,

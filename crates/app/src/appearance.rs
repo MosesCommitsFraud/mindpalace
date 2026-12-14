@@ -240,7 +240,7 @@ impl Workspace {
         let wf_h = wf_w * (10. / 16.);
 
         use mindpalace_core::settings::ThemeMode as M;
-        let tiles = [(M::System, "System"), (M::Light, "Hell"), (M::Dark, "Dunkel")].map(|(m, label)| {
+        let tiles = [(M::System, "System"), (M::Light, tr!("Hell", "Light")), (M::Dark, tr!("Dunkel", "Dark"))].map(|(m, label)| {
             let active = m == mode;
             let frame = div().relative().w(wf_w).h(wf_h).overflow_hidden().rounded(px(6.)).border_1().border_color(t.border);
             let frame = match m {
@@ -361,13 +361,44 @@ impl Workspace {
 
         let size = self.ui_size();
         let dots_on = crate::dotscope::enabled();
-        let size_label = crate::state::UI_SIZES.iter().find(|(v, _)| *v == size).map(|(_, l)| *l).unwrap_or("Standard");
-        let size_opts = crate::state::UI_SIZES.iter().map(|(v, l)| crate::select::SelectOption::new(v.to_string(), *l)).collect();
+        let size_label = crate::state::ui_sizes().iter().find(|(v, _)| *v == size).map(|(_, l)| *l).unwrap_or(tr!("Standard", "Default"));
+        let size_opts = crate::state::ui_sizes().iter().map(|(v, l)| crate::select::SelectOption::new(v.to_string(), *l)).collect();
+        use mindpalace_core::i18n::Lang;
+        let lang_setting = Lang::parse(self.settings.str_value("/language"));
+        let like_windows = trf!("Wie Windows ({})", "Same as Windows ({})", Lang::system().name());
+        let lang_label = lang_setting.map_or_else(|| like_windows.clone(), |l| l.name().to_string());
+        let lang_opts = vec![
+            crate::select::SelectOption::new("system", like_windows),
+            crate::select::SelectOption::new("de", Lang::De.name()),
+            crate::select::SelectOption::new("en", Lang::En.name()),
+        ];
         vec![
             section(
-                "Oberfläche",
+                tr!("Sprache", "Language"),
                 vec![setting_row(
-                    "Schrift und Abstände",
+                    tr!("Sprache der App", "App language"),
+                    Some(tr!("Gilt auch für Texte, die die KI neu schreibt. Vorhandene Einträge bleiben, wie sie sind.", "Also used for anything the AI writes from now on. Existing entries stay as they are.").into()),
+                    None,
+                    Some(
+                        crate::select::select("app-lang", select_trigger("app-lang-t", None, lang_label, rems(14.), cx), rems(14.), lang_opts, lang_setting.map_or("system", |l| l.code()), |ws, v, cx| {
+                            let v = v.to_string();
+                            let (window, this) = (ws.reminders.window, cx.entity());
+                            // the fields' placeholders need the window, which is busy with this click
+                            cx.defer(move |cx| {
+                                let _ = window.map(|w| cx.update_window(w, |_, window, cx| this.update(cx, |ws, cx| ws.set_language(&v, window, cx))));
+                            });
+                        }, cx)
+                        .into_any_element(),
+                    ),
+                    &t,
+                )],
+                &t,
+            )
+            .into_any_element(),
+            section(
+                tr!("Oberfläche", "Interface"),
+                vec![setting_row(
+                    tr!("Schrift und Abstände", "Text and spacing"),
                     None,
                     None,
                     Some(
@@ -382,7 +413,7 @@ impl Workspace {
                     &t,
                 ),
                 setting_row(
-                    "Punktmatrix-Stil",
+                    tr!("Punktmatrix-Stil", "Dot matrix style"),
                     None,
                     None,
                     Some(
@@ -403,7 +434,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(div().flex().min_h_6().items_end().px_1().child(caps("Farbschema", &t)))
+                .child(div().flex().min_h_6().items_end().px_1().child(caps(tr!("Farbschema", "Color scheme"), &t)))
                 .child(div().grid().grid_cols(cols as u16).gap_3().children(tiles))
                 // designs (themes) are off for now: light / dark / system only
                 .into_any_element(),
@@ -413,12 +444,12 @@ impl Workspace {
     /// Interface size (root font px, store.ts uiSize).
     pub fn ui_size(&self) -> u32 {
         let v = self.ui.ui_size;
-        if crate::state::UI_SIZES.iter().any(|(s, _)| *s == v) { v } else { crate::state::default_ui_size() }
+        if crate::state::ui_sizes().iter().any(|(s, _)| *s == v) { v } else { crate::state::default_ui_size() }
     }
 }
 
 /// applyUiSize: rem-based sizes follow the root font size (gpui-kit sets the window's rem size from its theme).
 pub fn apply_ui_size(px_size: u32, cx: &mut App) {
-    let v = if crate::state::UI_SIZES.iter().any(|(s, _)| *s == px_size) { px_size } else { crate::state::default_ui_size() };
+    let v = if crate::state::ui_sizes().iter().any(|(s, _)| *s == px_size) { px_size } else { crate::state::default_ui_size() };
     gpui_kit::component::Theme::global_mut(cx).font_size = px(v as f32);
 }

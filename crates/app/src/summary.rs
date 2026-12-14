@@ -43,7 +43,7 @@ impl Workspace {
                     Ok(ok) => {
                         let text = ai::summary_text(&ok.data);
                         let k = key.clone();
-                        this.commit("Zusammenfassung erstellt", move |d| {
+                        this.commit(tr!("Zusammenfassung erstellt", "Summary created"), move |d| {
                             let s = TopicSummary { text, at: time::now_ms() };
                             if k == "all" || k == "unsorted" {
                                 d.view_summaries.insert(k, s);
@@ -53,7 +53,7 @@ impl Workspace {
                         }, cx);
                         this.ui.group_open.insert(format!("sum:{key}"));
                     }
-                    Err(e) => this.show_toast(format!("Zusammenfassung fehlgeschlagen: {e}"), crate::history::ToastKind::Plain, cx),
+                    Err(e) => this.show_toast(trf!("Zusammenfassung fehlgeschlagen: {e}", "Summary failed: {e}"), crate::history::ToastKind::Plain, cx),
                 }
                 cx.notify();
             })
@@ -64,7 +64,7 @@ impl Workspace {
 
     pub fn remove_summary(&mut self, cx: &mut Context<Self>) {
         let Some(key) = self.summary_key() else { return };
-        self.commit_toast("Zusammenfassung entfernt", move |d| {
+        self.commit_toast(tr!("Zusammenfassung entfernt", "Summary removed"), move |d| {
             if key == "all" || key == "unsorted" {
                 d.view_summaries.remove(&key);
             } else if let Some(t) = d.topics.iter_mut().find(|t| t.id == key) {

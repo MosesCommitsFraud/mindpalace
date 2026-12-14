@@ -182,17 +182,17 @@ pub struct Update {
 fn api_get(url: &str) -> Result<serde_json::Value, String> {
     let r = crate::http::get(url, &[("User-Agent", UA), ("Accept", "application/vnd.github+json")], Duration::from_secs(20)).map_err(|e| friendly(&e.to_string()))?;
     match r.status {
-        200 => r.json().ok_or_else(|| "Antwort von GitHub unlesbar.".into()),
-        404 => Err("Kein veröffentlichtes Update gefunden.".into()),
-        403 | 429 => Err("GitHub-Limit erreicht, später erneut versuchen.".into()),
-        s => Err(format!("GitHub antwortete mit {s}.")),
+        200 => r.json().ok_or_else(|| tr!("Antwort von GitHub unlesbar.", "GitHub's response could not be read.").into()),
+        404 => Err(tr!("Kein veröffentlichtes Update gefunden.", "No published update found.").into()),
+        403 | 429 => Err(tr!("GitHub-Limit erreicht, später erneut versuchen.", "GitHub's request limit is reached. Try again later.").into()),
+        s => Err(trf!("GitHub antwortete mit {s}.", "GitHub responded with {s}.")),
     }
 }
 
 fn friendly(msg: &str) -> String {
     let l = msg.to_lowercase();
-    if l.contains("dns") || l.contains("connect") || l.contains("zeitüberschreitung") || l.contains("timed out") || l.contains("resolve") {
-        "Keine Verbindung zum Update-Server.".into()
+    if l.contains("dns") || l.contains("connect") || l.contains(&tr!("Zeitüberschreitung", "Timed out").to_lowercase()) || l.contains("timed out") || l.contains("resolve") {
+        tr!("Keine Verbindung zum Update-Server.", "Couldn't reach the update server.").into()
     } else {
         msg.lines().next().unwrap_or(msg).chars().take(300).collect()
     }
@@ -213,7 +213,7 @@ pub fn pick_release(releases: &[serde_json::Value], beta: bool) -> Option<&serde
 
 /// Looks for a release newer than `current`. Ok(None) = up to date.
 pub fn check(current: &str, beta: bool) -> Result<Option<Update>, String> {
-    let cur = Version::parse(current).ok_or_else(|| format!("Eigene Version „{current}“ unlesbar."))?;
+    let cur = Version::parse(current).ok_or_else(|| trf!("Eigene Version „{current}“ unlesbar.", "The installed version “{current}” could not be recognized."))?;
     let list = api_get(&format!("https://api.github.com/repos/{OWNER}/{REPO}/releases?per_page=30"))?;
     let releases = list.as_array().cloned().unwrap_or_default();
     let Some(rel) = pick_release(&releases, beta) else { return Ok(None) };
@@ -224,13 +224,13 @@ pub fn check(current: &str, beta: bool) -> Result<Option<Update>, String> {
     }
     let assets = rel["assets"].as_array().cloned().unwrap_or_default();
     let asset_url = |name: &str| assets.iter().find(|a| a["name"].as_str() == Some(name)).and_then(|a| a["browser_download_url"].as_str()).map(str::to_string);
-    let yml_url = asset_url("latest.yml").ok_or("latest.yml fehlt im Release.")?;
+    let yml_url = asset_url("latest.yml").ok_or(tr!("latest.yml fehlt im Release.", "latest.yml is missing from the release."))?;
     let yml = crate::http::get(&yml_url, &[("User-Agent", UA)], Duration::from_secs(20)).map_err(|e| friendly(&e.to_string()))?;
     if !yml.ok() {
-        return Err(format!("latest.yml nicht ladbar ({}).", yml.status));
+        return Err(trf!("latest.yml nicht ladbar ({}).", "latest.yml could not be loaded ({}).", yml.status));
     }
-    let info = parse_latest_yml(&yml.text()).ok_or("latest.yml unlesbar.")?;
-    let url = asset_url(&info.path).ok_or_else(|| format!("{} fehlt im Release.", info.path))?;
+    let info = parse_latest_yml(&yml.text()).ok_or(tr!("latest.yml unlesbar.", "latest.yml could not be read."))?;
+    let url = asset_url(&info.path).ok_or_else(|| trf!("{} fehlt im Release.", "{} is missing from the release.", info.path))?;
     Ok(Some(Update {
         version: info.version,
         notes: rel["body"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string),
@@ -252,7 +252,7 @@ pub fn cache_dir() -> PathBuf {
 pub fn download(u: &Update, dir: &Path, mut progress: impl FnMut(u64, Option<u64>)) -> Result<PathBuf, String> {
     use base64::Engine as _;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let name = Path::new(&u.file_name).file_name().and_then(|n| n.to_str()).filter(|n| n.to_lowercase().ends_with(".exe")).ok_or("Ungültiger Dateiname im Update.")?;
+    let name = Path::new(&u.file_name).file_name().and_then(|n| n.to_str()).filter(|n| n.to_lowercase().ends_with(".exe")).ok_or(tr!("Ungültiger Dateiname im Update.", "Invalid file name in the update."))?;
     let dest = dir.join(name);
     if dest.exists() && sha512_base64(&dest).ok().as_deref() == Some(u.sha512.as_str()) {
         return Ok(dest);
@@ -281,7 +281,7 @@ pub fn download(u: &Update, dir: &Path, mut progress: impl FnMut(u64, Option<u64
     let got = base64::engine::general_purpose::STANDARD.encode(h.finalize());
     if got != u.sha512 || u.size.is_some_and(|s| s != done) {
         let _ = std::fs::remove_file(&part);
-        return Err("Prüfsumme des Updates stimmt nicht, Download verworfen.".into());
+        return Err(tr!("Prüfsumme des Updates stimmt nicht, Download verworfen.", "The update's checksum does not match, download discarded.").into());
     }
     let _ = std::fs::remove_file(&dest);
     std::fs::rename(&part, &dest).map_err(|e| e.to_string())?;
@@ -299,7 +299,7 @@ pub fn launch_installer(installer: &Path) -> Result<(), String> {
         // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP: outlives the app
         cmd.creation_flags(0x0000_0008 | 0x0000_0200);
     }
-    cmd.spawn().map(|_| ()).map_err(|e| format!("Installer ließ sich nicht starten: {e}"))
+    cmd.spawn().map(|_| ()).map_err(|e| trf!("Installer ließ sich nicht starten: {e}", "The installer could not be started: {e}"))
 }
 
 #[cfg(test)]

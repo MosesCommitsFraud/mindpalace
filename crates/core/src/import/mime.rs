@@ -285,7 +285,7 @@ fn clean_address(v: &str) -> String {
 pub fn parse_eml(bytes: &[u8]) -> Result<ImportedMessage, String> {
     let root = split_part(&latin1(bytes));
     if root.headers.is_empty() {
-        return Err("Keine E-Mail-Kopfzeilen gefunden".into());
+        return Err(tr!("Keine E-Mail-Kopfzeilen gefunden", "No email headers found").into());
     }
     let best = best_text(&root, 0);
     let body = match (&best.plain, &best.html) {

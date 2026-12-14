@@ -163,7 +163,7 @@ impl Workspace {
                 id: e.id.clone(),
                 title: e.title.clone(),
                 task: e.is_task(),
-                place: e.topic_id.as_deref().and_then(|t| self.data.topic(t)).map(|t| t.name.clone()).unwrap_or_else(|| "Unsortiert".into()),
+                place: e.topic_id.as_deref().and_then(|t| self.data.topic(t)).map(|t| t.name.clone()).unwrap_or_else(|| tr!("Unsortiert", "Unsorted").into()),
             })
             .collect()
     }
@@ -195,14 +195,14 @@ impl Workspace {
             Item::Person { code, new } => {
                 if new {
                     let c = code.clone();
-                    self.commit(format!("Bearbeiter {code} angelegt"), move |d| people::add_assignee(d, &c), cx);
+                    self.commit(trf!("Bearbeiter {code} angelegt", "Added assignee {code}"), move |d| people::add_assignee(d, &c), cx);
                 }
                 self.replace_token(field, start, &format!("@{code}"), window, cx);
             }
             // in the chat a topic goes into the question by name
             Item::Topic { id, label } if field == MentionField::Chat => {
                 let name = self.data.topic(&id).map(|t| t.name.clone()).unwrap_or(label);
-                self.replace_token(field, start, &format!("„{name}“"), window, cx);
+                self.replace_token(field, start, &trf!("„{name}“", "“{name}”"), window, cx);
             }
             // a topic picked with @ becomes the composer's topic; the "@…" text goes away
             Item::Topic { id, .. } => {
@@ -212,7 +212,7 @@ impl Workspace {
             Item::NewTopic(name) => {
                 let mut id = String::new();
                 let n = name.clone();
-                self.commit(format!("Thema „{name}“ angelegt"), |d| id = ops::create_topic(d, &n, None), cx);
+                self.commit(trf!("Thema „{name}“ angelegt", "Added topic “{name}”"), |d| id = ops::create_topic(d, &n, None), cx);
                 self.topic_choice = Some(id);
                 self.replace_token(field, start, "", window, cx);
             }
@@ -326,10 +326,10 @@ impl Workspace {
             .enumerate()
             .map(|(i, it)| {
                 let (icon, label, desc) = match it {
-                    Item::Person { code, new: true } => ("plus", format!("@{code}"), "Als Bearbeiter anlegen".to_string()),
-                    Item::Person { code, .. } => ("user-round", format!("@{code}"), self.data.assignee_info.get(code).map(|x| x.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Bearbeiter".into())),
-                    Item::Topic { label, .. } => ("folder", label.clone(), "Thema".into()),
-                    Item::NewTopic(name) => ("plus", name.clone(), "Als neues Thema anlegen".into()),
+                    Item::Person { code, new: true } => ("plus", format!("@{code}"), tr!("Als Bearbeiter anlegen", "Add as assignee").to_string()),
+                    Item::Person { code, .. } => ("user-round", format!("@{code}"), self.data.assignee_info.get(code).map(|x| x.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| tr!("Bearbeiter", "Assignee").into())),
+                    Item::Topic { label, .. } => ("folder", label.clone(), tr!("Thema", "Topic").into()),
+                    Item::NewTopic(name) => ("plus", name.clone(), tr!("Als neues Thema anlegen", "Add as new topic").into()),
                     Item::Entry { title, task, place, .. } => (if *task { "square-check" } else { "lightbulb" }, title.clone(), place.clone()),
                 };
                 let item = it.clone();
@@ -353,13 +353,13 @@ impl Workspace {
             })
             .collect();
         let empty = match (kind, field) {
-            (MentionKind::Person, MentionField::Chat) => "Keine passenden Bearbeiter.",
-            (MentionKind::Topic, MentionField::Chat) => "Keine passenden Themen.",
-            (MentionKind::Entry, _) => "Keine passenden Einträge.",
-            (_, MentionField::Chat) => "Nichts gefunden.",
-            (MentionKind::Person, _) => "Noch keine Bearbeiter. Tippe ein Kürzel, um einen anzulegen.",
-            (MentionKind::Topic, _) => "Noch keine Themen. Tippe einen Namen, um eines anzulegen.",
-            (MentionKind::All, _) => "Tippe einen Namen oder ein Kürzel.",
+            (MentionKind::Person, MentionField::Chat) => tr!("Keine passenden Bearbeiter.", "No matching assignees."),
+            (MentionKind::Topic, MentionField::Chat) => tr!("Keine passenden Themen.", "No matching topics."),
+            (MentionKind::Entry, _) => tr!("Keine passenden Einträge.", "No matching entries."),
+            (_, MentionField::Chat) => tr!("Nichts gefunden.", "Nothing found."),
+            (MentionKind::Person, _) => tr!("Noch keine Bearbeiter. Tippe ein Kürzel, um einen anzulegen.", "No assignees yet. Type initials to create one."),
+            (MentionKind::Topic, _) => tr!("Noch keine Themen. Tippe einen Namen, um eines anzulegen.", "No topics yet. Type a name to create one."),
+            (MentionKind::All, _) => tr!("Tippe einen Namen oder ein Kürzel.", "Type a name or initials."),
         };
         let up = field == MentionField::Chat;
         div()
@@ -379,11 +379,11 @@ impl Workspace {
                     .gap_1()
                     .px_1()
                     .pb_1()
-                    .child(tab(MentionKind::All, "Alle", cx))
-                    .child(tab(MentionKind::Topic, "Themen", cx))
-                    .child(tab(MentionKind::Person, "Bearbeiter", cx))
-                    .when(field == MentionField::Chat, |d| d.child(tab(MentionKind::Entry, "Einträge", cx)))
-                    .child(div().ml_auto().t_xs().text_color(t.muted_foreground).child(if up { "Tab wechselt, Enter fügt hinzu" } else { "Tab wechselt, Enter wählt" })),
+                    .child(tab(MentionKind::All, tr!("Alle", "All"), cx))
+                    .child(tab(MentionKind::Topic, tr!("Themen", "Topics"), cx))
+                    .child(tab(MentionKind::Person, tr!("Bearbeiter", "Assignee"), cx))
+                    .when(field == MentionField::Chat, |d| d.child(tab(MentionKind::Entry, tr!("Einträge", "Entries"), cx)))
+                    .child(div().ml_auto().t_xs().text_color(t.muted_foreground).child(if up { tr!("Tab wechselt, Enter fügt hinzu", "Tab switches, Enter adds") } else { tr!("Tab wechselt, Enter wählt", "Tab switches, Enter selects") })),
             )
             .when(rows.is_empty(), |d| d.child(div().px_2().pt_1().pb_2().t_xs().text_color(t.muted_foreground).child(empty)))
             .children(rows)

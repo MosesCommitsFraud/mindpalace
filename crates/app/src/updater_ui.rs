@@ -52,7 +52,7 @@ fn busy(cx: &App) -> bool {
 /// Called once at startup: installs the global and schedules the automatic checks.
 pub fn init(cx: &mut App) {
     if !enabled() {
-        cx.set_global(Updater { state: UpdateState::Disabled("Automatische Updates sind in Entwicklungs-Builds nicht verfügbar.".into()) });
+        cx.set_global(Updater { state: UpdateState::Disabled(tr!("Automatische Updates sind in Entwicklungs-Builds nicht verfügbar.", "Automatic updates are not available in development builds.").into()) });
         return;
     }
     cx.set_global(Updater { state: UpdateState::Idle });
@@ -169,14 +169,14 @@ pub fn about_plate(logo: std::sync::Arc<Image>, cx: &App) -> gpui_kit::AnyElemen
     let t = cx.tokens().clone();
     let st = state(cx);
     let (dot_on, label): (bool, String) = match &st {
-        UpdateState::UpToDate { .. } => (true, "Aktuell".into()),
-        UpdateState::Available(u) => (true, format!("{} verfügbar", u.version)),
-        UpdateState::Ready { version, .. } => (true, format!("{version} bereit")),
-        UpdateState::Downloading { percent, .. } => (true, format!("Lädt {percent}%")),
-        UpdateState::Checking => (false, "Prüft …".into()),
-        UpdateState::Error(_) => (false, "Fehler".into()),
-        UpdateState::Disabled(_) => (false, "Updates aus".into()),
-        UpdateState::Idle => (false, "Nicht geprüft".into()),
+        UpdateState::UpToDate { .. } => (true, tr!("Aktuell", "Up to date").into()),
+        UpdateState::Available(u) => (true, trf!("{} verfügbar", "{} available", u.version)),
+        UpdateState::Ready { version, .. } => (true, trf!("{version} bereit", "{version} ready")),
+        UpdateState::Downloading { percent, .. } => (true, trf!("Lädt {percent}%", "Downloading {percent}%")),
+        UpdateState::Checking => (false, tr!("Prüft …", "Checking …").into()),
+        UpdateState::Error(_) => (false, tr!("Fehler", "Error").into()),
+        UpdateState::Disabled(_) => (false, tr!("Updates aus", "Updates off").into()),
+        UpdateState::Idle => (false, tr!("Nicht geprüft", "Not checked").into()),
     };
     let status = div()
         .flex()
@@ -210,13 +210,13 @@ pub fn about_plate(logo: std::sync::Arc<Image>, cx: &App) -> gpui_kit::AnyElemen
 pub fn status_text(cx: &App) -> String {
     match state(cx) {
         UpdateState::Disabled(r) => r,
-        UpdateState::Idle => "Noch nicht geprüft".into(),
-        UpdateState::Checking => "Suche nach Updates …".into(),
-        UpdateState::UpToDate { checked_at } => format!("Aktuell, geprüft {}", mindpalace_core::time::format_date_time(checked_at)),
-        UpdateState::Available(u) => format!("Version {} ist verfügbar.", u.version),
-        UpdateState::Downloading { version, percent } => format!("Lade Version {version} … {percent} %"),
-        UpdateState::Ready { version, .. } => format!("Version {version} ist bereit zur Installation."),
-        UpdateState::Error(e) => format!("Fehler: {e}"),
+        UpdateState::Idle => tr!("Noch nicht geprüft", "Not checked yet").into(),
+        UpdateState::Checking => tr!("Suche nach Updates …", "Checking for updates …").into(),
+        UpdateState::UpToDate { checked_at } => trf!("Aktuell, geprüft {}", "Up to date, checked {}", mindpalace_core::time::format_date_time(checked_at)),
+        UpdateState::Available(u) => trf!("Version {} ist verfügbar.", "Version {} is available.", u.version),
+        UpdateState::Downloading { version, percent } => trf!("Lade Version {version} … {percent} %", "Downloading version {version} … {percent}%"),
+        UpdateState::Ready { version, .. } => trf!("Version {version} ist bereit zur Installation.", "Version {version} is ready to install."),
+        UpdateState::Error(e) => trf!("Fehler: {e}", "Error: {e}"),
     }
 }
 
@@ -233,8 +233,8 @@ pub fn notes(cx: &App) -> Option<String> {
 pub fn action(cx: &App) -> Option<(&'static str, fn(&mut App))> {
     match state(cx) {
         UpdateState::Disabled(_) | UpdateState::Checking | UpdateState::Downloading { .. } => None,
-        UpdateState::Available(_) => Some(("Herunterladen", download)),
-        UpdateState::Ready { .. } => Some(("Neu starten und installieren", install)),
-        UpdateState::Idle | UpdateState::UpToDate { .. } | UpdateState::Error(_) => Some(("Nach Updates suchen", check_now)),
+        UpdateState::Available(_) => Some((tr!("Herunterladen", "Download"), download)),
+        UpdateState::Ready { .. } => Some((tr!("Neu starten und installieren", "Restart and install"), install)),
+        UpdateState::Idle | UpdateState::UpToDate { .. } | UpdateState::Error(_) => Some((tr!("Nach Updates suchen", "Check for updates"), check_now)),
     }
 }

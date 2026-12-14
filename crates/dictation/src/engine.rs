@@ -24,16 +24,16 @@ impl Engine {
         if self.loaded_model() == Some(id) {
             return Ok(());
         }
-        let m = models::find(id).ok_or_else(|| format!("Unbekanntes Modell: {id}"))?;
+        let m = models::find(id).ok_or_else(|| trf!("Unbekanntes Modell: {id}", "Unknown model: {id}"))?;
         if !models::is_installed(m) {
-            return Err(format!("„{}“ ist noch nicht heruntergeladen. Bitte in den Einstellungen unter Diktieren laden.", m.name));
+            return Err(trf!("„{}“ ist noch nicht heruntergeladen. Bitte in den Einstellungen unter Diktieren laden.", "“{}” has not been downloaded yet. Please download it under Settings › Dictation.", m.name));
         }
         self.loaded = None;
         // transcribe.cpp prints every step to stderr; route it into `log` (silent without a logger)
         static QUIET: std::sync::Once = std::sync::Once::new();
         QUIET.call_once(transcribe_cpp::init_logging);
-        let model = transcribe_cpp::Model::load(models::file_path(m)).map_err(|e| format!("Die Spracherkennung konnte nicht geladen werden: {e}"))?;
-        let session = model.session().map_err(|e| format!("Die Spracherkennung konnte nicht gestartet werden: {e}"))?;
+        let model = transcribe_cpp::Model::load(models::file_path(m)).map_err(|e| trf!("Die Spracherkennung konnte nicht geladen werden: {e}", "Speech recognition could not be loaded: {e}"))?;
+        let session = model.session().map_err(|e| trf!("Die Spracherkennung konnte nicht gestartet werden: {e}", "Speech recognition could not be started: {e}"))?;
         self.loaded = Some((id.to_string(), session));
         Ok(())
     }
@@ -44,7 +44,7 @@ impl Engine {
         let m = models::model_or_default(id);
         let options = transcribe_cpp::RunOptions { language: models::language_hint(m, language), ..Default::default() };
         let (_, session) = self.loaded.as_mut().expect("prepared");
-        let result = session.run(pcm, &options).map_err(|e| format!("Transkription fehlgeschlagen: {e}"))?;
+        let result = session.run(pcm, &options).map_err(|e| trf!("Transkription fehlgeschlagen: {e}", "Transcription failed: {e}"))?;
         self.last_used = Some(Instant::now());
         Ok(crate::text::clean_text(&result.text))
     }

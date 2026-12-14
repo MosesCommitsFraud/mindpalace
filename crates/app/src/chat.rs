@@ -12,7 +12,9 @@ use mindpalace_core::model_catalog as catalog;
 use mindpalace_core::model::{ChatMessage, ChatThread};
 use mindpalace_core::time;
 
-const SUGGESTIONS: [&str; 4] = ["Was ist diese Woche offen?", "Fasse die letzten Gedanken zusammen", "Wer hat was bis Freitag?", "Was ist dringend oder überfällig?"];
+fn suggestions() -> [&'static str; 4] {
+    [tr!("Was ist diese Woche offen?", "What's open this week?"), tr!("Fasse die letzten Gedanken zusammen", "Summarize my latest thoughts"), tr!("Wer hat was bis Freitag?", "Who has what due by Friday?"), tr!("Was ist dringend oder überfällig?", "What's urgent or overdue?")]
+}
 /// Below this width the chat list folds away.
 const LIST_BREAKPOINT: f32 = 820.;
 /// --chat-content-max-width
@@ -21,11 +23,11 @@ const CHAT_MAX: f32 = 46.;
 fn day_group(at: i64) -> &'static str {
     let days = (time::now_ms() - at) / 86_400_000;
     match days {
-        d if d <= 0 => "Heute",
-        1 => "Gestern",
-        d if d < 7 => "Letzte 7 Tage",
-        d if d < 30 => "Letzte 30 Tage",
-        _ => "Älter",
+        d if d <= 0 => tr!("Heute", "Today"),
+        1 => tr!("Gestern", "Yesterday"),
+        d if d < 7 => tr!("Letzte 7 Tage", "Last 7 days"),
+        d if d < 30 => tr!("Letzte 30 Tage", "Last 30 days"),
+        _ => tr!("Älter", "Older"),
     }
 }
 
@@ -33,16 +35,16 @@ fn day_group(at: i64) -> &'static str {
 fn relative_time(ts: i64) -> String {
     let m = ((time::now_ms() - ts) as f64 / 60000.).round() as i64;
     if m < 1 {
-        return "gerade eben".into();
+        return tr!("gerade eben", "just now").into();
     }
     if m < 60 {
-        return format!("vor {m} Min.");
+        return trf!("vor {m} Min.", "{m}m ago");
     }
     let h = (m as f64 / 60.).round() as i64;
     if h < 24 {
-        return format!("vor {h} Std.");
+        return trf!("vor {h} Std.", "{h}h ago");
     }
-    format!("vor {} T.", (h as f64 / 24.).round() as i64)
+    trf!("vor {} T.", "{}d ago", (h as f64 / 24.).round() as i64)
 }
 
 /// DevBench EffortGlyph: rising 2px bars on whole pixels, filled up to the current level.
@@ -61,9 +63,9 @@ impl Workspace {
         let m = model.filter(|m| !m.is_empty()).map(str::to_string).unwrap_or_else(|| self.configured_chat_model(provider));
         if m.is_empty() {
             return match provider {
-                "codex" => "CLI-Standard".into(),
-                "local" => "Server-Standard".into(),
-                _ => "Standard".into(),
+                "codex" => tr!("CLI-Standard", "CLI default").into(),
+                "local" => tr!("Server-Standard", "Server default").into(),
+                _ => tr!("Standard", "Default").into(),
             };
         }
         catalog::find(provider, &m).map(|c| c.name.clone()).unwrap_or(m)
@@ -269,7 +271,7 @@ impl Workspace {
                     .px_2()
                     .pb_3()
                     .when(self.chats.chats.is_empty(), |d| {
-                        d.child(div().px_2().py_3().t_xs().text_color(t.sidebar_muted_foreground).child("Noch keine Chats"))
+                        d.child(div().px_2().py_3().t_xs().text_color(t.sidebar_muted_foreground).child(tr!("Noch keine Chats", "No chats yet")))
                     })
                     .children(groups.into_iter().map(|(label, items)| {
                         div()
@@ -328,7 +330,7 @@ impl Workspace {
                                             .child(provider_icon_for(&provider, &self.settings).size_3())
                                             .child(div().min_w_0().truncate().child(model))
                                             .when(busy, |d| d.child(crate::ui::dot_loader(SharedString::from(format!("cl-busy-{}", c.id)), 2.5, &t)))
-                                            .child(div().ml_auto().flex_shrink_0().child(if busy { "arbeitet …".to_string() } else { format!("{questions} {}", if questions == 1 { "Frage" } else { "Fragen" }) })),
+                                            .child(div().ml_auto().flex_shrink_0().child(if busy { tr!("arbeitet …", "working …").to_string() } else { format!("{questions} {}", if questions == 1 { tr!("Frage", "question") } else { tr!("Fragen", "questions") }) })),
                                     )
                                     .on_click(cx.listener(move |this, _, _, cx| this.open_chat(id.clone(), cx)))
                             }))
@@ -349,7 +351,7 @@ impl Workspace {
             .t_sm()
             .window_control_area(WindowControlArea::Drag)
             .child(self.nav_controls(cx))
-            .child(div().pl_2().text_color(t.muted_foreground).child("Fragen"))
+            .child(div().pl_2().text_color(t.muted_foreground).child(tr!("Fragen", "Ask")))
             .child(div().text_color(a(t.muted_foreground, 0.6)).child("/"))
             .map(|d| match self.chat_ui.rename.as_ref().filter(|(id, _)| chat.is_some_and(|c| c.id == *id)) {
                 Some((_, input)) => d.child(
@@ -367,7 +369,7 @@ impl Workspace {
                         .occlude()
                         .child(Input::new(input).appearance(false).px_0().t_sm()),
                 ),
-                None => d.child(div().min_w_0().truncate().medium().text_color(t.foreground).child(chat.map(|c| c.title.clone()).unwrap_or_else(|| "Neuer Chat".into()))),
+                None => d.child(div().min_w_0().truncate().medium().text_color(t.foreground).child(chat.map(|c| c.title.clone()).unwrap_or_else(|| tr!("Neuer Chat", "New chat").into()))),
             })
             .when_some(chat.map(|c| c.id.clone()), |d, id| {
                 d.child(
@@ -401,11 +403,11 @@ impl Workspace {
             .child({
                 // text-2xl sm:text-3xl font-normal tracking-tight
                 let (size, lh) = if self.viewport.0 < 640. { (24., 32.) } else { (30., 36.) };
-                div().w_full().text_center().text_size(px(size)).line_height(px(lh)).text_color(t.foreground).child("Was möchtest du wissen?")
+                div().w_full().text_center().text_size(px(size)).line_height(px(lh)).text_color(t.foreground).child(tr!("Was möchtest du wissen?", "What would you like to know?"))
             })
-            .child(div().mt_6().flex().flex_wrap().justify_center().gap_2().children(SUGGESTIONS.iter().enumerate().map(|(i, s)| {
+            .child(div().mt_6().flex().flex_wrap().justify_center().gap_2().children(suggestions().into_iter().enumerate().map(|(i, s)| {
                 let q = s.to_string();
-                button(("suggest", i), BtnVariant::Outline, BtnSize::Sm, cx).font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(*s).on_click(cx.listener(move |this, _, _, cx| this.ask_chat(q.clone(), cx)))
+                button(("suggest", i), BtnVariant::Outline, BtnSize::Sm, cx).font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(s).on_click(cx.listener(move |this, _, _, cx| this.ask_chat(q.clone(), cx)))
             })))
     }
 
@@ -425,7 +427,7 @@ impl Workspace {
                     d.child(div().mr_1().max_w(relative(0.8)).flex().items_center().gap_1p5().t_xs().text_color(t.muted_foreground).child(lucide("paperclip").size_3().flex_shrink_0()).child(self.md_inline(&md, &format!("att{}", m.id), cx)))
                 })
                 .when(m.include_archive == Some(true), |d| {
-                    d.child(div().mr_1().flex().items_center().gap_1().t_xs().text_color(t.muted_foreground).child(lucide("archive").size_3()).child("mit Archiv"))
+                    d.child(div().mr_1().flex().items_center().gap_1().t_xs().text_color(t.muted_foreground).child(lucide("archive").size_3()).child(tr!("mit Archiv", "with archive")))
                 })
                 .into_any_element();
         }
@@ -459,7 +461,7 @@ impl Workspace {
         } else {
             let md = extra.iter().map(|id| format!("[[{id}]]")).collect::<Vec<_>>().join(" ");
             let line = self.md_inline(&md, &format!("src{}", m.id), cx);
-            Some(div().mt_2p5().flex().items_start().gap_3().t_xs().child(div().flex_shrink_0().pt(px(2.)).child(caps("Quellen", &t))).child(div().min_w_0().flex_1().child(line)))
+            Some(div().mt_2p5().flex().items_start().gap_3().t_xs().child(div().flex_shrink_0().pt(px(2.)).child(caps(tr!("Quellen", "Sources"), &t))).child(div().min_w_0().flex_1().child(line)))
         };
         let copied = self.chat_ui.copied.as_deref() == Some(m.id.as_str());
         let saved = self.chat_ui.saved.contains(&m.id);
@@ -486,7 +488,7 @@ impl Workspace {
                     .child(
                         button(SharedString::from(format!("save-{}", m.id)), BtnVariant::GhostMuted, BtnSize::Xs, cx)
                             .child(lucide(if saved { "check" } else { "lightbulb" }).size_3p5())
-                            .child(if saved { "Gespeichert" } else { "Als Gedanke speichern" })
+                            .child(if saved { tr!("Gespeichert", "Saved") } else { tr!("Als Gedanke speichern", "Save as thought") })
                             .when(!saved, |b| b.on_click(cx.listener(move |this, _, _, cx| this.save_answer(&cid, &mid, cx)))),
                     )
                     .child(div().ml_auto().mono().t_px(11.5, 15.).text_color(t.faint).child(meta)),
@@ -607,7 +609,7 @@ impl Workspace {
     fn attachment_chip(&self, id: &str, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.tokens().clone();
         let e = self.data.entries.iter().find(|e| e.id == id);
-        let title = e.map(|e| e.title.clone()).unwrap_or_else(|| "gelöschter Eintrag".into());
+        let title = e.map(|e| e.title.clone()).unwrap_or_else(|| tr!("gelöschter Eintrag", "deleted entry").into());
         let icon = if e.is_some_and(|e| e.is_task()) { "square-check" } else { "lightbulb" };
         let rid = id.to_string();
         div()
@@ -676,7 +678,7 @@ struct PickerRow {
 
 /// WorkingRow: "Arbeitet seit … s" with a slow pulse while the answer is on its way.
 fn working_row(secs: u64, t: &crate::theme::Tokens) -> impl IntoElement {
-    let label = if secs < 60 { format!("Arbeitet seit {secs} s") } else { format!("Arbeitet seit {} min {} s", secs / 60, secs % 60) };
+    let label = if secs < 60 { trf!("Arbeitet seit {secs} s", "Working for {secs} s") } else { trf!("Arbeitet seit {} min {} s", "Working for {} min {} s", secs / 60, secs % 60) };
     let fg = t.muted_foreground;
     div()
         .border_b_1()
@@ -729,8 +731,14 @@ pub struct ChatUi {
 }
 
 impl ChatUi {
+    /// After a language change.
+    pub fn retranslate(&self, window: &mut Window, cx: &mut App) {
+        self.list_search.update(cx, |s, cx| s.set_placeholder(tr!("Chats durchsuchen", "Search chats"), window, cx));
+        self.picker_search.update(cx, |s, cx| s.set_placeholder(tr!("Modelle suchen …", "Search models …"), window, cx));
+    }
+
     pub fn new(composer: &Entity<TextareaState>, window: &mut Window, cx: &mut Context<Workspace>) -> Self {
-        let list_search = cx.new(|cx| InputState::new(window, cx).placeholder("Chats durchsuchen"));
+        let list_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Chats durchsuchen", "Search chats")));
         let send = cx.subscribe_in(composer, window, |this, _, ev: &InputEvent, window, cx| {
             if let InputEvent::PressEnter { shift: false, .. } = ev {
                 // Enter with the @-drawer open picks the highlighted row instead of sending
@@ -739,7 +747,7 @@ impl ChatUi {
                 }
             }
         });
-        let picker_search = cx.new(|cx| InputState::new(window, cx).placeholder("Modelle suchen …"));
+        let picker_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Modelle suchen …", "Search models …")));
         let picker = cx.subscribe_in(&picker_search, window, |this, input, ev: &InputEvent, _, cx| {
             if let InputEvent::Change = ev {
                 this.chat_ui.picker_query = input.read(cx).value().to_string();
@@ -956,8 +964,8 @@ impl Workspace {
         let topics: std::collections::HashSet<Option<String>> = cited.iter().map(|id| self.data.entries.iter().find(|e| &e.id == id).and_then(|e| e.topic_id.clone())).collect();
         let topic_id = if topics.len() == 1 { topics.into_iter().next().flatten() } else { None };
         let title = if q.chars().count() > 80 { format!("{} …", q.chars().take(77).collect::<String>()) } else { q.clone() };
-        let original = format!("Frage: {q}\n\n{}", m.text);
-        let label = format!("„{title}“ angelegt");
+        let original = trf!("Frage: {q}\n\n{}", "Question: {q}\n\n{}", m.text);
+        let label = trf!("„{title}“ angelegt", "Added “{title}”");
         self.commit(
             label,
             move |d| {
@@ -1102,7 +1110,7 @@ impl Workspace {
                     .flex_1()
                     .overflow_y_scroll()
                     .p_1()
-                    .when(rows.is_empty(), |d| d.child(div().px_2().py_3().t_sm().text_color(t.muted_foreground).child("Keine Modelle gefunden")))
+                    .when(rows.is_empty(), |d| d.child(div().px_2().py_3().t_sm().text_color(t.muted_foreground).child(tr!("Keine Modelle gefunden", "No models found"))))
                     .children(rows.iter().enumerate().map(|(i, r)| {
                         let selected = r.provider == provider && r.slug == model;
                         let ws = ws.clone();
@@ -1122,7 +1130,7 @@ impl Workspace {
                             .child(icon.size_4().flex_shrink_0())
                             .child(div().min_w_0().truncate().child(r.name.clone()))
                             .when(selected, |d| d.child(lucide("check").size_3p5().flex_shrink_0()))
-                            .when(r.is_default, |d| d.child(div().ml_auto().flex_shrink_0().t_xs().text_color(a(t.muted_foreground, 0.7)).child("Einstellungen")))
+                            .when(r.is_default, |d| d.child(div().ml_auto().flex_shrink_0().t_xs().text_color(a(t.muted_foreground, 0.7)).child(tr!("Einstellungen", "Settings"))))
                             .on_click(move |_, _, cx| {
                                 let (rp, rs) = (rp.clone(), rs.clone());
                                 ws.update(cx, |ws, cx| ws.pick_chat_model(rp, rs, cx)).ok();
@@ -1144,7 +1152,7 @@ impl Workspace {
                                 .text_color(t.muted_foreground)
                                 .hover(move |s| s.bg(hover))
                                 .child(lucide(if show_legacy { "chevron-down" } else { "chevron-right" }).size_4())
-                                .child(if show_legacy { "Weniger anzeigen".to_string() } else { format!("Mehr anzeigen ({hidden_legacy} ältere)") })
+                                .child(if show_legacy { tr!("Weniger anzeigen", "Show less").to_string() } else { trf!("Mehr anzeigen ({hidden_legacy} ältere)", "Show {hidden_legacy} older") })
                                 .on_click(move |_, _, cx| {
                                     ws.update(cx, |ws, cx| {
                                         ws.chat_ui.picker_legacy = !ws.chat_ui.picker_legacy;
@@ -1195,7 +1203,7 @@ impl Workspace {
                                 .border_b_1()
                                 .border_color(line)
                                 .t_sm()
-                                .child(div().text_color(t.muted_foreground).child("Denkaufwand"))
+                                .child(div().text_color(t.muted_foreground).child(tr!("Denkaufwand", "Reasoning effort")))
                                 .child(div().ml_auto().min_w_0().truncate().t_xs().text_color(t.muted_foreground).child(name.clone())),
                         ),
                     )
@@ -1211,7 +1219,7 @@ impl Workspace {
                             .px_2()
                             .pt_2p5()
                             .pb_1p5()
-                            .when(efforts.is_empty(), |d| d.child(div().flex().h_8().items_center().px_2().t_sm().text_color(t.muted_foreground).child("Keine Denkstufen")))
+                            .when(efforts.is_empty(), |d| d.child(div().flex().h_8().items_center().px_2().t_sm().text_color(t.muted_foreground).child(tr!("Keine Denkstufen", "No effort levels"))))
                             .children(efforts.iter().enumerate().map(|(i, o)| {
                                 let on = o.id == current_effort;
                                 let ws = ws.clone();
@@ -1234,7 +1242,7 @@ impl Workspace {
                                         if on {
                                             d.child(lucide("check").size_3p5())
                                         } else if o.is_default {
-                                            d.child(div().t_xs().text_color(a(t.muted_foreground, 0.7)).child("Standard"))
+                                            d.child(div().t_xs().text_color(a(t.muted_foreground, 0.7)).child(tr!("Standard", "Default")))
                                         } else {
                                             d
                                         }
@@ -1257,7 +1265,7 @@ impl Workspace {
                     .bg(a(t.muted, 0.4))
                     .px_3()
                     .py_1p5()
-                    .child(div().t_xs().text_color(t.muted_foreground).child("Gilt für diesen Chat"))
+                    .child(div().t_xs().text_color(t.muted_foreground).child(tr!("Gilt für diesen Chat", "Applies to this chat")))
                     .child(
                         div()
                             .id("picker-providers")
@@ -1273,7 +1281,7 @@ impl Workspace {
                             .text_color(t.muted_foreground)
                             .hover(move |s| s.bg(hover).text_color(t.foreground))
                             .child(lucide("settings-2").size_3p5())
-                            .child("Provider verwalten")
+                            .child(tr!("Provider verwalten", "Manage providers"))
                             .on_click(cx.listener(move |state, _, window, cx| {
                                 state.dismiss(window, cx);
                                 let p = open_provider.clone();
@@ -1434,7 +1442,7 @@ impl Workspace {
                         clicks.push((start..s.len(), Ok(id.clone())));
                     }
                     None => {
-                        s.push_str("gelöschter Eintrag");
+                        s.push_str(tr!("gelöschter Eintrag", "deleted entry"));
                         hl.push((start..s.len(), HighlightStyle { color: Some(t.muted_foreground), strikethrough: Some(StrikethroughStyle { thickness: px(1.), color: None }), ..Default::default() }));
                     }
                 }

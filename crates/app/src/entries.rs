@@ -182,8 +182,8 @@ impl Workspace {
                     .child(
                         button("toggle-all", BtnVariant::GhostMuted, BtnSize::Xs, cx)
                             .child(lucide(if any_open { "chevrons-down-up" } else { "chevrons-up-down" }).size_3p5())
-                            .when(toggle_label, |b| b.child(if any_open { "Alle zuklappen" } else { "Alle aufklappen" }))
-                            .when(!toggle_label, |b| b.tip(if any_open { "Alle zuklappen" } else { "Alle aufklappen" }))
+                            .when(toggle_label, |b| b.child(if any_open { tr!("Alle zuklappen", "Collapse all") } else { tr!("Alle aufklappen", "Expand all") }))
+                            .when(!toggle_label, |b| b.tip(if any_open { tr!("Alle zuklappen", "Collapse all") } else { tr!("Alle aufklappen", "Expand all") }))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if any_open {
                                     this.expanded.clear();
@@ -207,8 +207,8 @@ impl Workspace {
                                 let label = crate::state::sort_label(if thoughts_only { &self.ui.thought_sort } else { &self.ui.task_sort });
                                 let mut items = vec![];
                                 if !matches!(self.filter, Filter::Thoughts | Filter::Done) {
-                                    items.push(crate::select::MenuEntry::Label("Aufgaben".into()));
-                                    for (k, l) in std::iter::once(("due", "Fälligkeit")).chain(crate::state::THOUGHT_SORTS) {
+                                    items.push(crate::select::MenuEntry::Label(tr!("Aufgaben", "Tasks").into()));
+                                    for (k, l) in std::iter::once(("due", tr!("Fälligkeit", "Due date"))).chain(crate::state::thought_sorts()) {
                                         let on = self.ui.task_sort == k;
                                         items.push(crate::select::MenuEntry::item("dot", l, move |ws, cx| {
                                             ws.ui.task_sort = k.to_string();
@@ -218,8 +218,8 @@ impl Workspace {
                                     }
                                 }
                                 if matches!(self.filter, Filter::All | Filter::Thoughts) {
-                                    items.push(crate::select::MenuEntry::Label("Gedanken".into()));
-                                    for (k, l) in crate::state::THOUGHT_SORTS {
+                                    items.push(crate::select::MenuEntry::Label(tr!("Gedanken", "Thoughts").into()));
+                                    for (k, l) in crate::state::thought_sorts() {
                                         let on = self.ui.thought_sort == k;
                                         items.push(crate::select::MenuEntry::item("dot", l, move |ws, cx| {
                                             ws.ui.thought_sort = k.to_string();
@@ -228,22 +228,22 @@ impl Workspace {
                                         }).checked(on).no_icon());
                                     }
                                 }
-                                let trigger = button("sort", BtnVariant::GhostMuted, BtnSize::Xs, cx).tip("Sortierung").child(lucide("arrow-up-down").size_3p5()).when(sort_label, |b| b.child(label));
+                                let trigger = button("sort", BtnVariant::GhostMuted, BtnSize::Xs, cx).tip(tr!("Sortierung", "Sorting")).child(lucide("arrow-up-down").size_3p5()).when(sort_label, |b| b.child(label));
                                 crate::select::menu("sort-menu", trigger, items, rems(13.), cx)
                             })
                             // a filter picked in the details card that has no segment: shown here, a click takes it off
                             .children({
                                 let picked = match self.filter {
-                                    Filter::Urgent => Some((priority_icon(4, 14., cx), "Dringend")),
-                                    Filter::DueSoon => Some((lucide("calendar-clock").size_3p5().into_any_element(), "Fällig in 7 Tagen")),
-                                    Filter::Overdue => Some((lucide("calendar-clock").size_3p5().into_any_element(), "Überfällig")),
+                                    Filter::Urgent => Some((priority_icon(4, 14., cx), tr!("Dringend", "Urgent"))),
+                                    Filter::DueSoon => Some((lucide("calendar-clock").size_3p5().into_any_element(), tr!("Fällig in 7 Tagen", "Due within 7 days"))),
+                                    Filter::Overdue => Some((lucide("calendar-clock").size_3p5().into_any_element(), tr!("Überfällig", "Overdue"))),
                                     _ => None,
                                 };
                                 let border = cx.tokens().border;
                                 picked.map(|(icon, label)| {
                                     button("f-picked", BtnVariant::Secondary, BtnSize::Xs, cx)
                                         .border_color(border)
-                                        .tip("Filter aufheben")
+                                        .tip(tr!("Filter aufheben", "Clear filter"))
                                         .child(icon)
                                         .when(toggle_label, |b| b.child(label))
                                         .child(lucide("x").size_3())
@@ -258,10 +258,10 @@ impl Workspace {
                                     .flex()
                                     .items_center()
                                     .gap_1()
-                                    .child(segment("f-all", "Alle", Filter::All, cx))
-                                    .child(segment("f-thoughts", "Gedanken", Filter::Thoughts, cx))
-                                    .child(segment("f-open", "Offen", Filter::Open, cx))
-                                    .child(segment("f-done", "Erledigt", Filter::Done, cx)),
+                                    .child(segment("f-all", tr!("Alle", "All"), Filter::All, cx))
+                                    .child(segment("f-thoughts", tr!("Gedanken", "Thoughts"), Filter::Thoughts, cx))
+                                    .child(segment("f-open", tr!("Offen", "Open"), Filter::Open, cx))
+                                    .child(segment("f-done", tr!("Erledigt", "Done"), Filter::Done, cx)),
                             ),
                     ),
             )
@@ -300,16 +300,16 @@ impl Workspace {
         let (tasks, open) = count(None);
         let none_on = current.as_deref() == Some("__none");
         if !items.is_empty() && (tasks > 0 || none_on) {
-            items.push(MenuEntry::item("user-round-x", "Ohne Bearbeiter", pick(Some("__none".into()))).detail(open.to_string()).checked(none_on));
+            items.push(MenuEntry::item("user-round-x", tr!("Ohne Bearbeiter", "Unassigned"), pick(Some("__none".into()))).detail(open.to_string()).checked(none_on));
         }
         if items.is_empty() {
             return None;
         }
-        items.insert(0, MenuEntry::item("users-round", "Alle Bearbeiter", pick(None)).checked(current.is_none()));
+        items.insert(0, MenuEntry::item("users-round", tr!("Alle Bearbeiter", "All assignees"), pick(None)).checked(current.is_none()));
         items.insert(1, MenuEntry::Separator);
-        let trigger = button("assignee-filter", if current.is_some() { BtnVariant::Secondary } else { BtnVariant::GhostMuted }, BtnSize::Xs, cx).when(!show_label, |b| b.tip("Nach Bearbeiter filtern")).map(|b| match current.as_deref() {
-            None => b.child(lucide("user-round").size_3p5()).when(show_label, |b| b.child("Bearbeiter")),
-            Some("__none") => b.border_color(t.border).child(lucide("user-round-x").size_3p5()).when(show_label, |b| b.child("Ohne")),
+        let trigger = button("assignee-filter", if current.is_some() { BtnVariant::Secondary } else { BtnVariant::GhostMuted }, BtnSize::Xs, cx).when(!show_label, |b| b.tip(tr!("Nach Bearbeiter filtern", "Filter by assignee"))).map(|b| match current.as_deref() {
+            None => b.child(lucide("user-round").size_3p5()).when(show_label, |b| b.child(tr!("Bearbeiter", "Assignee"))),
+            Some("__none") => b.border_color(t.border).child(lucide("user-round-x").size_3p5()).when(show_label, |b| b.child(tr!("Ohne", "None"))),
             Some(code) => b
                 .border_color(t.border)
                 .child(assignee_pill(code, &self.data, &t).ml(px(-4.)).h(rems(1.125)).px_1())
@@ -323,7 +323,7 @@ impl Workspace {
                 .items_center()
                 .child(crate::select::menu("assignee-menu", trigger, items, rems(14.), cx))
                 .when(filtered, |d| {
-                    d.child(button("assignee-clear", BtnVariant::GhostMuted, BtnSize::IconXs, cx).tip("Filter aufheben").child(lucide("x").size_3p5()).on_click(cx.listener(|ws, _, _, cx| {
+                    d.child(button("assignee-clear", BtnVariant::GhostMuted, BtnSize::IconXs, cx).tip(tr!("Filter aufheben", "Clear filter")).child(lucide("x").size_3p5()).on_click(cx.listener(|ws, _, _, cx| {
                         ws.assignee_filter = None;
                         cx.notify();
                     })))
@@ -342,11 +342,11 @@ impl Workspace {
         let searching = !self.search.trim().is_empty();
         if base.is_empty() {
             let (title, hint) = if searching {
-                ("Keine Treffer", "")
+                (tr!("Keine Treffer", "No matches"), "")
             } else if matches!(self.selection, Selection::Archive(_)) {
-                ("Archiv ist leer", "")
+                (tr!("Archiv ist leer", "The archive is empty"), "")
             } else {
-                ("Noch nichts erfasst", "")
+                (tr!("Noch nichts erfasst", "Nothing captured yet"), "")
             };
             return div()
                 .child(
@@ -362,7 +362,7 @@ impl Workspace {
                 .into_any_element();
         }
 
-        let no_match = || group(&t).items_center().gap_1().px_6().py_10().child(div().t_sm().medium().child("Nichts passt zum Filter"));
+        let no_match = || group(&t).items_center().gap_1().px_6().py_10().child(div().t_sm().medium().child(tr!("Nichts passt zum Filter", "Nothing matches the filter")));
 
         // Archive / unsorted: one card per folder under a path label.
         if searching || matches!(self.selection, Selection::Archive(_) | Selection::Unsorted) {
@@ -375,7 +375,7 @@ impl Workspace {
                     None => groups.push((k, vec![e])),
                 }
             }
-            let label = |k: &str| if k.is_empty() { "Unsortiert".to_string() } else { self.data.topic_path(k) };
+            let label = |k: &str| if k.is_empty() { tr!("Unsortiert", "Unsorted").to_string() } else { self.data.topic_path(k) };
             groups.sort_by_key(|(k, _)| label(k).to_lowercase());
             let mut col = div().flex().flex_col().gap_4().when(list.is_empty(), |d| d.child(no_match()));
             for (k, items) in &groups {
@@ -422,9 +422,9 @@ impl Workspace {
             col = col.when(done.is_empty(), |d| d.child(no_match()));
         } else {
             let (head, sub) = if !done.is_empty() {
-                ("Alles erledigt", "")
+                (tr!("Alles erledigt", "All done"), "")
             } else {
-                ("Noch nichts erfasst", "")
+                (tr!("Noch nichts erfasst", "Nothing captured yet"), "")
             };
             col = col.child(
                 group(&t)
@@ -528,12 +528,12 @@ impl Workspace {
                         d.child(
                             div()
                                 .id(SharedString::from(format!("folder-progress-{}", f.topic.id)))
-                                .tip(format!("{} von {} Aufgaben erledigt", f.done_count, f.task_count))
+                                .tip(trf!("{} von {} Aufgaben erledigt", "{} of {} tasks done", f.done_count, f.task_count))
                                 .child(progress_count(format!("folder-{}", f.topic.id), f.done_count, f.task_count, rems(3.5), &t)),
                         )
                     })
-                    .when(f.thoughts > 0, |d| d.child(format!("{} {}", f.thoughts, if f.thoughts == 1 { "Gedanke" } else { "Gedanken" })))
-                    .when(f.task_count == 0 && f.thoughts == 0, |d| d.child("leer")),
+                    .when(f.thoughts > 0, |d| d.child(format!("{} {}", f.thoughts, if f.thoughts == 1 { tr!("Gedanke", "thought") } else { tr!("Gedanken", "thoughts") })))
+                    .when(f.task_count == 0 && f.thoughts == 0, |d| d.child(tr!("leer", "empty"))),
             );
 
         // while an entry is dragged the section gets a soft tint, only under the pointer
@@ -684,19 +684,19 @@ impl Workspace {
         let id = e.id.clone();
         let copy_text = format!("{}{}", e.title, if e.body.is_empty() { String::new() } else { format!("\n{}", e.body) });
         let mut items = vec![
-            MenuEntry::item("copy", "Kopieren", move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()))).detail("für Teams"),
+            MenuEntry::item("copy", tr!("Kopieren", "Copy"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()))).detail(tr!("für Teams", "for Teams")),
             MenuEntry::Separator,
         ];
         // Priorität and Erinnerung open as submenus (Electron), so the menu fits small windows
         if is_task && !e.done {
-            let label = ["Keine Priorität", "Niedrig", "Mittel", "Hoch", "Dringend"][e.priority.min(4) as usize];
+            let label = [tr!("Keine Priorität", "No priority"), tr!("Niedrig", "Low"), tr!("Mittel", "Medium"), tr!("Hoch", "High"), tr!("Dringend", "Urgent")][e.priority.min(4) as usize];
             let mut prio = vec![];
             const PRIO_ICON: [&str; 5] = ["prio:0", "prio:1", "prio:2", "prio:3", "prio:4"];
-            for (p, name) in [(4u8, "Dringend"), (3, "Hoch"), (2, "Mittel"), (1, "Niedrig"), (0, "Keine Priorität")] {
+            for (p, name) in [(4u8, tr!("Dringend", "Urgent")), (3, tr!("Hoch", "High")), (2, tr!("Mittel", "Medium")), (1, tr!("Niedrig", "Low")), (0, tr!("Keine Priorität", "No priority"))] {
                 let id = id.clone();
                 prio.push(MenuEntry::item(PRIO_ICON[p as usize], name, move |ws, cx| ws.set_priority(&id, p, cx)).checked(name == label));
             }
-            items.push(MenuEntry::sub(PRIO_ICON[e.priority.min(4) as usize], "Priorität", prio).detail(label));
+            items.push(MenuEntry::sub(PRIO_ICON[e.priority.min(4) as usize], tr!("Priorität", "Priority"), prio).detail(label));
         }
         let mut remind = self.reminder_menu(e);
         if !remind.is_empty() {
@@ -706,7 +706,7 @@ impl Workspace {
             }
             let now = mindpalace_core::time::now_ms();
             let current = e.remind_at.filter(|r| *r > now).map(|r| mindpalace_core::reminders::format_reminder(r, now));
-            let sub = MenuEntry::sub("bell", "Erinnerung", remind);
+            let sub = MenuEntry::sub("bell", tr!("Erinnerung", "Reminder"), remind);
             items.push(match current {
                 Some(c) => sub.detail(c),
                 None => sub,
@@ -717,30 +717,30 @@ impl Workspace {
         }
         if is_task && !e.done {
             let eid = e.id.clone();
-            items.push(MenuEntry::item_win("corner-down-right", "Unteraufgabe", move |ws, w, cx| ws.open_palette(crate::palette::Palette::AddSubtask(eid.clone()), w, cx)));
+            items.push(MenuEntry::item_win("corner-down-right", tr!("Unteraufgabe", "Subtask"), move |ws, w, cx| ws.open_palette(crate::palette::Palette::AddSubtask(eid.clone()), w, cx)));
         }
         let busy = self.hints.busy.contains_key(&e.id);
         if is_task && !e.done && self.ai_on() && !busy {
             let eid = e.id.clone();
-            items.push(MenuEntry::item("list-plus", "Unteraufgaben vorschlagen", move |ws, cx| ws.suggest_steps(&eid, cx)));
+            items.push(MenuEntry::item("list-plus", tr!("Unteraufgaben vorschlagen", "Suggest subtasks"), move |ws, cx| ws.suggest_steps(&eid, cx)));
         }
         if !is_task && self.ai_on() && !busy && (e.body.chars().count() > 60 || !e.bullets.is_empty()) {
             let eid = e.id.clone();
-            items.push(MenuEntry::item("list-tree", "Strukturieren", move |ws, cx| ws.structure_entry(&eid, cx)));
+            items.push(MenuEntry::item("list-tree", tr!("Strukturieren", "Outline"), move |ws, cx| ws.structure_entry(&eid, cx)));
         }
         let eid = e.id.clone();
-        items.push(MenuEntry::item_win("pencil", "Bearbeiten", move |ws, w, cx| ws.start_edit(&eid, w, cx)));
+        items.push(MenuEntry::item_win("pencil", tr!("Bearbeiten", "Edit"), move |ws, w, cx| ws.start_edit(&eid, w, cx)));
         let eid = e.id.clone();
-        items.push(MenuEntry::item_win("arrow-right-left", "Thema ändern …", move |ws, w, cx| ws.open_palette(crate::palette::Palette::MoveEntry(eid.clone()), w, cx)));
+        items.push(MenuEntry::item_win("arrow-right-left", tr!("Thema ändern …", "Change topic …"), move |ws, w, cx| ws.open_palette(crate::palette::Palette::MoveEntry(eid.clone()), w, cx)));
         let eid = e.id.clone();
-        items.push(MenuEntry::item_win("link-2", "Verknüpfen …", move |ws, w, cx| ws.open_palette(crate::palette::Palette::LinkEntry(eid.clone()), w, cx)));
+        items.push(MenuEntry::item_win("link-2", tr!("Verknüpfen …", "Link to …"), move |ws, w, cx| ws.open_palette(crate::palette::Palette::LinkEntry(eid.clone()), w, cx)));
         items.push(MenuEntry::Separator);
         if !is_task || e.done {
             let id = id.clone();
-            items.push(MenuEntry::item("archive", "Archivieren", move |ws, cx| ws.archive_entries(vec![id.clone()], cx)));
+            items.push(MenuEntry::item("archive", tr!("Archivieren", "Archive"), move |ws, cx| ws.archive_entries(vec![id.clone()], cx)));
         }
         let tid = id.clone();
-        items.push(MenuEntry::item("trash", "In den Papierkorb", move |ws, cx| ws.trash_entry(&tid, cx)).destructive());
+        items.push(MenuEntry::item("trash", tr!("In den Papierkorb", "Move to trash"), move |ws, cx| ws.trash_entry(&tid, cx)).destructive());
         items
     }
 
@@ -750,8 +750,8 @@ impl Workspace {
         let t = cx.tokens().clone();
         let name = self.data.assignee_info.get(code).map(|i| i.name.clone()).filter(|n| !n.is_empty());
         let label = match name {
-            Some(n) => format!("{n} ({code}) – auf der Bearbeiter-Seite öffnen"),
-            None => format!("{code} – auf der Bearbeiter-Seite öffnen"),
+            Some(n) => trf!("{n} ({code}) – auf der Bearbeiter-Seite öffnen", "Open {n} ({code}) under Assignees"),
+            None => trf!("{code} – auf der Bearbeiter-Seite öffnen", "Open {code} under Assignees"),
         };
         let lit = a(t.foreground, if t.dark { 0.18 } else { 0.12 });
         let c = code.to_string();
@@ -812,7 +812,7 @@ impl Workspace {
             None
         } else if e.topic_id.as_deref() != group_topic {
             match &e.topic_id {
-                None => Some("Unsortiert".to_string()),
+                None => Some(tr!("Unsortiert", "Unsorted").to_string()),
                 Some(tid) => {
                     let depth = group_topic.map(|g| self.data.topic_path(g).split(" › ").count()).unwrap_or(0);
                     Some(self.data.topic_path(tid).split(" › ").skip(depth).collect::<Vec<_>>().join(" › "))
@@ -821,7 +821,7 @@ impl Workspace {
         } else {
             None
         };
-        let full_path = e.topic_id.as_deref().map(|x| self.data.topic_path(x)).unwrap_or_else(|| "Unsortiert".into());
+        let full_path = e.topic_id.as_deref().map(|x| self.data.topic_path(x)).unwrap_or_else(|| tr!("Unsortiert", "Unsorted").into());
         let tint = e.topic_id.as_deref().map(|tid| tile_tint(topic_hue(Derived::root_of(&self.data, tid)), &t));
         let sub_done = e.subtasks_done();
         let overdue = e.due.as_deref().and_then(time::days_until).is_some_and(|d| d < 0) && !e.done;
@@ -849,18 +849,18 @@ impl Workspace {
                     .t_xs()
                     .text_color(t.muted_foreground)
                     .child(crate::dotscope::working(format!("busy-{}", e.id), &t))
-                    .when(lg, |d| d.child(if job == crate::hints_ui::EntryJob::Steps { "Schritte" } else { "Strukturiere" })),
+                    .when(lg, |d| d.child(if job == crate::hints_ui::EntryJob::Steps { tr!("Schritte", "Steps") } else { tr!("Strukturiere", "Outlining") })),
             );
         }
         // narrow rows keep only "Mehr"
         if md && is_task && !e.done && e.assignee.is_none() {
             count += 1.;
-            actions = actions.child(act(format!("assign-{}", e.id), "user-round-plus", cx).tip("Bearbeiter zuweisen"));
+            actions = actions.child(act(format!("assign-{}", e.id), "user-round-plus", cx).tip(tr!("Bearbeiter zuweisen", "Assign someone")));
         }
         if md && is_task && !e.done {
             let eid = e.id.clone();
             count += 1.;
-            actions = actions.child(act(format!("addsub-{}", e.id), "corner-down-right", cx).tip("Unteraufgabe").on_click(cx.listener(move |ws, _, w, cx| {
+            actions = actions.child(act(format!("addsub-{}", e.id), "corner-down-right", cx).tip(tr!("Unteraufgabe", "Subtask")).on_click(cx.listener(move |ws, _, w, cx| {
                 cx.stop_propagation();
                 ws.open_palette(crate::palette::Palette::AddSubtask(eid.clone()), w, cx);
             })));
@@ -870,7 +870,7 @@ impl Workspace {
             count += 1.;
             actions = actions.child(
                 act(format!("pin-{}", e.id), "pin", cx)
-                    .tip(if e.pinned { "Loslösen" } else { "Anheften" })
+                    .tip(if e.pinned { tr!("Loslösen", "Unpin") } else { tr!("Anheften", "Pin") })
                     .when(e.pinned, |b| b.text_color(t.primary))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_pinned(&id, !pinned, cx))),
             );
@@ -878,7 +878,7 @@ impl Workspace {
         if md {
             let eid = e.id.clone();
             count += 1.;
-            actions = actions.child(act(format!("edit-{}", e.id), "pencil", cx).tip("Bearbeiten").on_click(cx.listener(move |ws, _, w, cx| {
+            actions = actions.child(act(format!("edit-{}", e.id), "pencil", cx).tip(tr!("Bearbeiten", "Edit")).on_click(cx.listener(move |ws, _, w, cx| {
                 cx.stop_propagation();
                 ws.start_edit(&eid, w, cx);
             })));
@@ -942,9 +942,9 @@ impl Workspace {
                                         .items_center()
                                         .gap_1()
                                         .id(SharedString::from(format!("prio-{}", e.id)))
-                                        .tip(format!("Priorität: {}", ["Keine Priorität", "Niedrig", "Mittel", "Hoch", "Dringend"][e.priority.min(4) as usize]))
+                                        .tip(trf!("Priorität: {}", "Priority: {}", [tr!("Keine Priorität", "No priority"), tr!("Niedrig", "Low"), tr!("Mittel", "Medium"), tr!("Hoch", "High"), tr!("Dringend", "Urgent")][e.priority.min(4) as usize]))
                                         .child(priority_icon(e.priority, 14.875, cx))
-                                        .when(e.priority == 4 && xxl, |d| d.child(div().t_xs().medium().text_color(t.destructive).child("Dringend"))),
+                                        .when(e.priority == 4 && xxl, |d| d.child(div().t_xs().medium().text_color(t.destructive).child(tr!("Dringend", "Urgent")))),
                                 )
                             })
                             .child(
@@ -963,7 +963,7 @@ impl Workspace {
                                         &toggle_key,
                                         expanded,
                                         2.,
-                                        div().when(!whole, |d| d.line_clamp(2).text_ellipsis()).child(if e.title.is_empty() { "Ohne Titel".to_string() } else { e.title.clone() }),
+                                        div().when(!whole, |d| d.line_clamp(2).text_ellipsis()).child(if e.title.is_empty() { tr!("Ohne Titel", "Untitled").to_string() } else { e.title.clone() }),
                                     ))
                                     .on_click(cx.listener(move |this, ev: &ClickEvent, w, cx| {
                                         if !this.expanded.remove(&id) {
@@ -1011,7 +1011,7 @@ impl Workspace {
                                                 .child(div().truncate().cap_lift().child(p)),
                                         )
                                     })
-                                    .when(!e.subtasks.is_empty(), |d| d.child(div().id(SharedString::from(format!("meter-{}", e.id))).tip(format!("{sub_done} von {} Unteraufgaben erledigt", e.subtasks.len())).flex().h_5().items_center().px_1().rounded_sm().child(progress_count(format!("subtasks-{}", e.id), sub_done, e.subtasks.len(), if lg { rems(3.) } else { rems(1.75) }, &t))))
+                                    .when(!e.subtasks.is_empty(), |d| d.child(div().id(SharedString::from(format!("meter-{}", e.id))).tip(trf!("{sub_done} von {} Unteraufgaben erledigt", "{sub_done} of {} subtasks done", e.subtasks.len())).flex().h_5().items_center().px_1().rounded_sm().child(progress_count(format!("subtasks-{}", e.id), sub_done, e.subtasks.len(), if lg { rems(3.) } else { rems(1.75) }, &t))))
                                     .children(self.reminder_marks(e, cx))
                                     .when_some(e.due.clone().filter(|_| !e.done), |d, due| {
                                         d.child(
@@ -1061,7 +1061,7 @@ impl Workspace {
                                 .items_center()
                                 .gap_2()
                                 .child(div().truncate().child(text))
-                                .when(!e.bullets.is_empty(), |d| d.child(div().flex_shrink_0().mono().t_px(11.5, 15.).text_color(t.faint).child(format!("{} Punkte ▸", e.bullets.len()))))
+                                .when(!e.bullets.is_empty(), |d| d.child(div().flex_shrink_0().mono().t_px(11.5, 15.).text_color(t.faint).child(trf!("{} Punkte ▸", "{} points ▸", e.bullets.len()))))
                         };
                         d.child(
                             div()
@@ -1103,7 +1103,7 @@ impl Workspace {
                                 .gap_1p5()
                                 .hover(move |s| s.text_color(fg))
                                 .child(lucide("chevron-down").size_3p5().when(!open, |i| i.rotate(radians(-std::f32::consts::FRAC_PI_2))))
-                                .child("Erledigt")
+                                .child(tr!("Erledigt", "Done"))
                                 .child(done.len().to_string())
                                 .on_click(cx.listener(|this, _, _, cx| this.update_ui(|u| u.done_open = !u.done_open, cx))),
                         )
@@ -1111,11 +1111,11 @@ impl Workspace {
                             button("archive-done", BtnVariant::GhostMuted, BtnSize::Micro, cx)
                                 .ml_auto()
                                 .child(lucide("archive").size_3())
-                                .child("Archivieren")
-                                .tip("Alle erledigten Aufgaben der Ansicht archivieren")
+                                .child(tr!("Archivieren", "Archive"))
+                                .tip(tr!("Alle erledigten Aufgaben der Ansicht archivieren", "Archive all completed tasks in this view"))
                                 .on_click(cx.listener(move |ws, _, _, cx| {
                                     let n = done_ids.len();
-                                    ws.archive_entries_labeled(done_ids.clone(), format!("{n} erledigte Aufgaben archiviert"), cx);
+                                    ws.archive_entries_labeled(done_ids.clone(), trf!("{n} erledigte Aufgaben archiviert", "{n} completed tasks archived"), cx);
                                 })),
                         ),
                 )

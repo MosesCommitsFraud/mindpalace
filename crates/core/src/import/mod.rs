@@ -44,7 +44,7 @@ impl Source {
     pub fn label(self) -> &'static str {
         match self {
             Source::Outlook => "Outlook",
-            Source::Mail => "E-Mail",
+            Source::Mail => tr!("E-Mail", "Email"),
             Source::Teams => "Teams",
             Source::Text => "Text",
             Source::Web => "Link",
@@ -53,9 +53,9 @@ impl Source {
     /// ai.ts IMPORT_LABEL.
     fn prompt_label(self) -> &'static str {
         match self {
-            Source::Outlook => "Outlook-Mail",
-            Source::Mail => "E-Mail",
-            Source::Teams => "Teams-Nachricht",
+            Source::Outlook => tr!("Outlook-Mail", "Outlook email"),
+            Source::Mail => tr!("E-Mail", "Email"),
+            Source::Teams => tr!("Teams-Nachricht", "Teams message"),
             Source::Text => "Text",
             Source::Web => "Link",
         }
@@ -95,7 +95,7 @@ pub fn source_line(m: &ImportedMessage) -> String {
     };
     let date = m.date.as_deref().and_then(local_date).map(|d| de_date_time(&d)).unwrap_or_default();
     let file = if m.subject.is_empty() { m.file_name.clone().unwrap_or_default() } else { String::new() };
-    [m.source.label().to_string(), if name.is_empty() { String::new() } else { format!("Von {name}") }, subject, date, file]
+    [m.source.label().to_string(), if name.is_empty() { String::new() } else { trf!("Von {name}", "From {name}") }, subject, date, file]
         .into_iter()
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
@@ -153,11 +153,11 @@ pub fn parse_import_file(name: &str, bytes: &[u8]) -> Result<ImportedMessage, (S
     } else if matches!(ext.as_str(), "eml" | "mht" | "mhtml") {
         mime::parse_eml(bytes)
     } else if matches!(ext.as_str(), "txt" | "md") {
-        parse_text_import(&mime::decode_charset(bytes, Some("utf-8")), None).ok_or_else(|| "Datei ist leer".to_string())
+        parse_text_import(&mime::decode_charset(bytes, Some("utf-8")), None).ok_or_else(|| tr!("Datei ist leer", "The file is empty").to_string())
     } else if matches!(ext.as_str(), "html" | "htm") {
-        parse_text_import("", Some(&mime::decode_charset(bytes, Some("utf-8")))).ok_or_else(|| "Datei ist leer".to_string())
+        parse_text_import("", Some(&mime::decode_charset(bytes, Some("utf-8")))).ok_or_else(|| tr!("Datei ist leer", "The file is empty").to_string())
     } else {
-        Err("Nur .msg, .eml, .txt und .html werden unterstützt".into())
+        Err(tr!("Nur .msg, .eml, .txt und .html werden unterstützt", "Only .msg, .eml, .txt and .html are supported").into())
     };
     match parsed {
         Ok(mut m) => {
@@ -191,11 +191,11 @@ pub struct Backup {
 /// storage.importJson + ImportDialog.importBackup: a picked .zip / .json → the recognised data.
 pub fn parse_backup(bytes: &[u8]) -> Result<Backup, String> {
     let text = if zip::is_zip(bytes) {
-        zip::backup_json_from_zip(bytes)?.ok_or("In der ZIP-Datei liegt keine mindpalace.json oder gedankenbuch.json.")?
+        zip::backup_json_from_zip(bytes)?.ok_or(tr!("In der ZIP-Datei liegt keine mindpalace.json oder gedankenbuch.json.", "The ZIP file contains no mindpalace.json or gedankenbuch.json."))?
     } else {
         String::from_utf8_lossy(bytes).trim_start_matches('\u{feff}').to_string()
     };
-    let invalid = "Die Datei ist keine gültige Sicherung (Mindpalace oder Gedankenbuch, als ZIP oder JSON).";
+    let invalid = tr!("Die Datei ist keine gültige Sicherung (Mindpalace oder Gedankenbuch, als ZIP oder JSON).", "The file is not a valid backup (Mindpalace or Gedankenbuch, as ZIP or JSON).");
     let raw: Value = serde_json::from_str(&text).map_err(|_| invalid.to_string())?;
     let (source, data) = if gedankenbuch::is_gedankenbuch_backup(&raw) {
         (BackupSource::Gedankenbuch, gedankenbuch::from_gedankenbuch(&raw, &[]))
@@ -203,7 +203,7 @@ pub fn parse_backup(bytes: &[u8]) -> Result<Backup, String> {
         (BackupSource::Mindpalace, MindpalaceData::from_json(&text).map_err(|_| invalid.to_string())?)
     };
     if data.topics.is_empty() && data.entries.is_empty() {
-        return Err("In der Datei wurden keine Themen oder Einträge gefunden.".into());
+        return Err(tr!("In der Datei wurden keine Themen oder Einträge gefunden.", "No topics or entries were found in the file.").into());
     }
     Ok(Backup { source, data })
 }
@@ -225,11 +225,10 @@ pub fn merge_backup(cur: &mut MindpalaceData, inc: &MindpalaceData) {
 
 /// The undo label / toast of a backup import.
 pub fn backup_label(b: &Backup) -> String {
-    format!(
-        "{} Einträge und {} Themen {}",
+    trf!("{} Einträge und {} Themen {}", "{} entries and {} topics {}",
         b.data.entries.len(),
         b.data.topics.len(),
-        if b.source == BackupSource::Gedankenbuch { "aus dem Gedankenbuch übernommen" } else { "importiert" }
+        if b.source == BackupSource::Gedankenbuch { tr!("aus dem Gedankenbuch übernommen", "imported from Gedankenbuch") } else { tr!("importiert", "imported") }
     )
 }
 
