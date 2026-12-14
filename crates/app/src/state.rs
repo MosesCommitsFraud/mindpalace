@@ -158,8 +158,9 @@ impl Default for UiPrefs {
     }
 }
 
-/// Narrowest sidebar (Sidebar.tsx Resizer); the widest is 60 % of the window.
-pub const MIN_SIDEBAR: f32 = 220.;
+/// Narrowest sidebar in rem (it grows with the interface size): the footer with "Fragen" and its three buttons
+/// just fits. The widest is 60 % of the window.
+pub const MIN_SIDEBAR: f32 = 14.;
 
 /// DEFAULT_SIDEBAR (264) scaled with the interface size 17/16, as the Electron app does for an untouched width.
 pub const DEFAULT_SIDEBAR: f32 = 280.5;

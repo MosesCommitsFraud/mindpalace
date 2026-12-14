@@ -1,5 +1,6 @@
 //! Sidebar (port of Sidebar.tsx + SidebarFooter.tsx).
 
+use crate::dnd::{DraggedSubtask, SubtaskPlace};
 use crate::state::{DEFAULT_SIDEBAR, Derived, MIN_SIDEBAR, Selection, is_open_task};
 use crate::theme::ActiveTokens as _;
 use crate::ui::*;
@@ -60,6 +61,12 @@ fn count(n: usize, cx: &App) -> Div {
     div().ml_auto().flex_shrink_0().mono().t_px(12., 16.).text_color(cx.tokens().faint).child(n.to_string())
 }
 
+/// The clickable area around a task's checkbox: the full height of the row and a little to its sides, without
+/// moving the checkbox.
+fn tick_area(id: String) -> Stateful<Div> {
+    div().id(SharedString::from(id)).flex().h_full().flex_shrink_0().items_center().mx(px(-5.)).px(px(5.)).cursor_pointer()
+}
+
 /// Disclosure chevron of a tree row; `key` is the row's `tree_open` key (it turns when just toggled).
 fn chevron(open: bool, key: &str, cx: &App) -> Div {
     let t = cx.tokens();
@@ -88,7 +95,9 @@ impl Workspace {
 
     /// The sidebar's width as shown: the saved one, within what the docked layout allows in this window.
     pub fn sidebar_w(&self) -> f32 {
-        if self.narrow { self.ui.sidebar_width } else { self.ui.sidebar_width.clamp(MIN_SIDEBAR, (self.viewport.0 * 0.6).max(MIN_SIDEBAR)) }
+        let min = (MIN_SIDEBAR * self.rem_px).ceil();
+        let max = if self.narrow { f32::MAX } else { (self.viewport.0 * 0.6).max(min) };
+        self.ui.sidebar_width.clamp(min, max)
     }
 
     /// Sidebar.tsx Resizer: a grip over the edge of the docked sidebar. Dragging changes the width, a double click
@@ -487,12 +496,20 @@ impl Workspace {
         let pad = |n: usize| row_inset() + px(n as f32 * LEVEL);
         let done = e.subtasks_done();
         let toggle_key = key.clone();
+        let done_id = e.id.clone();
         let r = row(SharedString::from(format!("task-{}", e.id)), false, cx)
             .h_7()
             .t_sm()
             .text_color(a(t.sidebar_foreground, 0.86))
             .pl(pad(depth))
-            .child(checkbox_anim(false, e.priority == 4, 0.875, &format!("done:{}", e.id), cx))
+            .child(
+                tick_area(format!("tcheck-{}", e.id))
+                    .child(checkbox_anim(false, e.priority == 4, 0.875, &format!("done:{}", e.id), cx))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_done(&done_id, cx);
+                    })),
+            )
             .when(e.priority > 0, |r| r.child(priority_icon(e.priority, 12., cx)))
             .child(div().min_w_0().flex_1().truncate().child(e.title.clone()))
             .when(!e.subtasks.is_empty(), |r| {
@@ -514,18 +531,26 @@ impl Workspace {
         let mut out = vec![r.into_any_element()];
         if open {
             let mut subs: Vec<AnyElement> = vec![];
+            let movable = e.subtasks.len() > 1;
             for s in &e.subtasks {
-                subs.push(
-                    row(SharedString::from(format!("sub-{}", s.id)), false, cx)
-                        .h_7()
-                        .cursor_default()
-                        .t_sm()
-                        .text_color(a(t.sidebar_foreground, 0.86))
-                        .pl(pad(depth + 1))
-                        .child(checkbox_anim(s.done, false, 0.75, &format!("sub:{}", s.id), cx))
-                        .child(div().min_w_0().flex_1().truncate().when(s.done, |d| d.line_through()).child(s.text.clone()))
-                        .into_any_element(),
-                );
+                // like in the list: a click anywhere on the row ticks, dragging it changes the order
+                let (eid, sid) = (e.id.clone(), s.id.clone());
+                let r = row(SharedString::from(format!("sub-{}", s.id)), false, cx)
+                    .h_7()
+                    .t_sm()
+                    .text_color(a(t.sidebar_foreground, 0.86))
+                    .pl(pad(depth + 1))
+                    .child(checkbox_anim(s.done, false, 0.75, &format!("sub:{}", s.id), cx))
+                    .child(div().min_w_0().flex_1().truncate().when(s.done, |d| d.line_through()).child(s.text.clone()))
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_subtask(&eid, &sid, cx)));
+                let r = if movable {
+                    let place = SubtaskPlace::Sidebar;
+                    let r = self.subtask_target(r, &e.id, &s.id, place, pad(depth + 1), cx);
+                    crate::dnd::drag_subtask(r, DraggedSubtask { entry: e.id.clone(), id: s.id.clone(), text: s.text.clone(), place })
+                } else {
+                    r
+                };
+                subs.push(r.into_any_element());
             }
             out.push(reveal(div().children(subs), &format!("tree:{key}")));
         }

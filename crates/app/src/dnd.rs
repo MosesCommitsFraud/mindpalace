@@ -20,10 +20,11 @@ pub struct DraggedTopic {
     pub name: String,
 }
 
-/// Where a subtask row is shown. The same subtask can be in the list and in the palette over it.
+/// Where a subtask row is shown. The same subtask can be in the list, in the sidebar and in the palette.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SubtaskPlace {
     List,
+    Sidebar,
     Editor,
     Palette,
 }
