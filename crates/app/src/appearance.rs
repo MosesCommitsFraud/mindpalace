@@ -229,7 +229,7 @@ impl Workspace {
         let (lc, dc) = (mono(&pick(light_owner, false)), mono(&pick(dark_owner, true)));
 
         // Tile width: modal content (min(window - 5rem, 80rem) - border - 15rem nav), page max 56rem, px-6, 3 columns.
-        let vw = self.main_width + self.ui.sidebar_width;
+        let vw = self.main_width + self.sidebar_w();
         // modal: min(window - 5rem, 72rem), nav 13.5rem, page max 48rem with px-8
         let rem = self.ui_size() as f32;
         let modal = (vw - 5. * rem).min(72. * rem);

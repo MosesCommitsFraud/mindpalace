@@ -5,7 +5,7 @@ use mindpalace_core::settings::user_data_dir;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-/// The list filter (segmented control in the toolbar).
+/// The list filter (segmented control in the toolbar, rows of the details card).
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum Filter {
     #[default]
@@ -13,6 +13,27 @@ pub enum Filter {
     Thoughts,
     Open,
     Done,
+    /// Only from the details card; the toolbar shows them as a chip of their own.
+    Urgent,
+    DueSoon,
+    Overdue,
+}
+
+impl Filter {
+    /// The details card counts with this too, so a number there is exactly what a click on it lists.
+    pub fn matches(self, e: &Entry) -> bool {
+        let open = e.is_task() && !e.done;
+        let due = || e.due.as_deref().and_then(mindpalace_core::time::days_until);
+        match self {
+            Filter::All => true,
+            Filter::Thoughts => !e.is_task(),
+            Filter::Open => open,
+            Filter::Done => e.is_task() && e.done,
+            Filter::Urgent => open && (e.urgent || e.priority == 4),
+            Filter::DueSoon => open && due().is_some_and(|d| (0..7).contains(&d)),
+            Filter::Overdue => open && due().is_some_and(|d| d < 0),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -126,6 +147,9 @@ impl Default for UiPrefs {
         Self { tree_open: BTreeSet::new(), archive_open: false, sidebar_width: DEFAULT_SIDEBAR, folder_pick: BTreeMap::new(), group_open: BTreeSet::new(), done_open: false, sidebar_collapsed: false, task_sort: default_task_sort(), thought_sort: default_thought_sort(), stale_days: default_stale_days(), hidden_models: BTreeMap::new(), ui_size: default_ui_size(), usage_hidden: vec![], usage_metric: default_usage_metric(), usage_days: default_usage_days(), dot_style: false }
     }
 }
+
+/// Narrowest sidebar (Sidebar.tsx Resizer); the widest is 60 % of the window.
+pub const MIN_SIDEBAR: f32 = 220.;
 
 /// DEFAULT_SIDEBAR (264) scaled with the interface size 17/16, as the Electron app does for an untouched width.
 pub const DEFAULT_SIDEBAR: f32 = 280.5;

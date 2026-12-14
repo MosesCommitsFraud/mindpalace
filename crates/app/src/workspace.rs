@@ -59,6 +59,8 @@ pub struct Workspace {
     pub narrow: bool,
     /// Overlay sidebar shown (narrow windows).
     pub sidebar_open: bool,
+    /// The sidebar's edge is being dragged: distance from the pointer to the edge when it was grabbed.
+    pub sidebar_drag: Option<f32>,
     /// Width of the entry rows being rendered (their `@container/entry` breakpoints).
     pub row_width: std::cell::Cell<f32>,
     /// Width of the page column (the `@container/page`, toolbar, stats and composer breakpoints).
@@ -236,6 +238,7 @@ impl Workspace {
             rem_px: crate::REM,
             narrow: false,
             sidebar_open: false,
+            sidebar_drag: None,
             row_width: std::cell::Cell::new(800.),
             page_width: std::cell::Cell::new(800.),
             chat_open: false,
@@ -722,7 +725,7 @@ impl Render for Workspace {
             self.sidebar_open = false;
         }
         let docked = !self.narrow && !self.ui.sidebar_collapsed;
-        self.main_width = vw - if docked { self.ui.sidebar_width } else { 0. };
+        self.main_width = vw - if docked { self.sidebar_w() } else { 0. };
         if std::mem::take(&mut self.search_reset) {
             self.search_input.update(cx, |s, cx| s.set_value("", window, cx));
         }
@@ -800,7 +803,7 @@ impl Render for Workspace {
             .when(!self.narrow && !self.needs_onboarding(), |d| {
                 // folding the docked sidebar (Ctrl+B, the toggle) slides it in or out over 200ms: a clip whose width
                 // runs between 0 and the sidebar's, the sidebar itself keeps its width
-                let w = self.ui.sidebar_width;
+                let w = self.sidebar_w();
                 if crate::ui::just_toggled("sidebar") {
                     let opening = docked;
                     d.child(div().h_full().flex_shrink_0().overflow_hidden().child(self.render_sidebar(cx)).with_animation(
@@ -823,6 +826,7 @@ impl Render for Workspace {
                     d.child(div().flex().flex_col().min_w_0().flex_1().bg(t.background).child(self.top_bar(cx)).child(self.render_main(window, cx)))
                 }
             })
+            .when(docked && !self.needs_onboarding(), |d| d.children(self.sidebar_resizer(cx)))
             .when(self.sidebar_open, |d| {
                 // narrow window: the sidebar slides over the page, a dim layer closes it
                 d.child(

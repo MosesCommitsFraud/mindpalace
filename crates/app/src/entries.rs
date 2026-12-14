@@ -105,18 +105,12 @@ pub(crate) struct FolderInfo<'a> {
 
 impl Workspace {
     fn list_filter(&self, e: &Entry) -> bool {
-        let f = match self.filter {
-            Filter::All => true,
-            Filter::Thoughts => !e.is_task(),
-            Filter::Open => is_open_task(e),
-            Filter::Done => e.is_task() && e.done,
-        };
         let a = match self.assignee_filter.as_deref() {
             None => true,
             Some("__none") => e.is_task() && e.assignee.is_none(),
             Some(code) => e.assignee.as_deref() == Some(code),
         };
-        f && a
+        self.filter.matches(e) && a
     }
 
     fn folder_info<'a>(&'a self, c: &'a Topic, entries: &[&'a Entry], all: &[&'a Entry], d: &Derived, filter_active: bool) -> Option<FolderInfo<'a>> {
@@ -162,7 +156,7 @@ impl Workspace {
                             Filter::All => "layers",
                             Filter::Thoughts => "lightbulb",
                             Filter::Open => "circle",
-                            Filter::Done => "circle-check",
+                            _ => "circle-check",
                         };
                         d.child(lucide(icon).size_4().opacity(0.8))
                     }
@@ -236,6 +230,28 @@ impl Workspace {
                                 }
                                 let trigger = button("sort", BtnVariant::GhostMuted, BtnSize::Xs, cx).tip("Sortierung").child(lucide("arrow-up-down").size_3p5()).when(sort_label, |b| b.child(label));
                                 crate::select::menu("sort-menu", trigger, items, rems(13.), cx)
+                            })
+                            // a filter picked in the details card that has no segment: shown here, a click takes it off
+                            .children({
+                                let picked = match self.filter {
+                                    Filter::Urgent => Some((priority_icon(4, 14., cx), "Dringend")),
+                                    Filter::DueSoon => Some((lucide("calendar-clock").size_3p5().into_any_element(), "Fällig in 7 Tagen")),
+                                    Filter::Overdue => Some((lucide("calendar-clock").size_3p5().into_any_element(), "Überfällig")),
+                                    _ => None,
+                                };
+                                let border = cx.tokens().border;
+                                picked.map(|(icon, label)| {
+                                    button("f-picked", BtnVariant::Secondary, BtnSize::Xs, cx)
+                                        .border_color(border)
+                                        .tip("Filter aufheben")
+                                        .child(icon)
+                                        .when(toggle_label, |b| b.child(label))
+                                        .child(lucide("x").size_3())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.filter = Filter::All;
+                                            cx.notify();
+                                        }))
+                                })
                             })
                             .child(
                                 div()
@@ -346,6 +362,8 @@ impl Workspace {
                 .into_any_element();
         }
 
+        let no_match = || group(&t).items_center().gap_1().px_6().py_10().child(div().t_sm().medium().child("Nichts passt zum Filter"));
+
         // Archive / unsorted: one card per folder under a path label.
         if searching || matches!(self.selection, Selection::Archive(_) | Selection::Unsorted) {
             let mut groups: Vec<(String, Vec<&Entry>)> = vec![];
@@ -359,7 +377,7 @@ impl Workspace {
             }
             let label = |k: &str| if k.is_empty() { "Unsortiert".to_string() } else { self.data.topic_path(k) };
             groups.sort_by_key(|(k, _)| label(k).to_lowercase());
-            let mut col = div().flex().flex_col().gap_4();
+            let mut col = div().flex().flex_col().gap_4().when(list.is_empty(), |d| d.child(no_match()));
             for (k, items) in &groups {
                 col = col.child(
                     div()
@@ -399,10 +417,11 @@ impl Workspace {
             for f in &infos {
                 col = col.child(self.folder_section(f, &open, &list, d, filter_active, cx));
             }
+        } else if filter_active {
+            // "Erledigt" and a person's finished tasks have their rows below
+            col = col.when(done.is_empty(), |d| d.child(no_match()));
         } else {
-            let (head, sub) = if filter_active {
-                ("Nichts passt zum Filter", "")
-            } else if !done.is_empty() {
+            let (head, sub) = if !done.is_empty() {
                 ("Alles erledigt", "")
             } else {
                 ("Noch nichts erfasst", "")

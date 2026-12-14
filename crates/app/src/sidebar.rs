@@ -1,6 +1,6 @@
 //! Sidebar (port of Sidebar.tsx + SidebarFooter.tsx).
 
-use crate::state::{Derived, Selection, is_open_task};
+use crate::state::{DEFAULT_SIDEBAR, Derived, MIN_SIDEBAR, Selection, is_open_task};
 use crate::theme::ActiveTokens as _;
 use crate::ui::*;
 use crate::workspace::Workspace;
@@ -86,6 +86,72 @@ impl Workspace {
             .on_click(cx.listener(move |this, _, _, cx| this.select(sel.clone(), cx)))
     }
 
+    /// The sidebar's width as shown: the saved one, within what the docked layout allows in this window.
+    pub fn sidebar_w(&self) -> f32 {
+        if self.narrow { self.ui.sidebar_width } else { self.ui.sidebar_width.clamp(MIN_SIDEBAR, (self.viewport.0 * 0.6).max(MIN_SIDEBAR)) }
+    }
+
+    /// Sidebar.tsx Resizer: a grip over the edge of the docked sidebar. Dragging changes the width, a double click
+    /// resets it. While dragging, a layer over the window keeps the resize cursor and takes the mouse.
+    pub fn sidebar_resizer(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        const GRIP: f32 = 8.;
+        let t = cx.tokens().clone();
+        let dragging = self.sidebar_drag.is_some();
+        let line = a(t.foreground, if dragging { 0.35 } else { 0.22 });
+        // occlude: the right half lies over the title bar's drag area (see window_controls)
+        let grip = div()
+            .id("sidebar-resizer")
+            .group("sidebar-resizer")
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(px(self.sidebar_w() - GRIP / 2.))
+            .w(px(GRIP))
+            .occlude()
+            .cursor_col_resize()
+            .child(div().absolute().top_0().bottom_0().left(px(GRIP / 2. - 1.)).w(px(1.)).when(dragging, |d| d.bg(line)).group_hover("sidebar-resizer", move |s| s.bg(line)))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                if ev.click_count == 2 {
+                    this.update_ui(|u| u.sidebar_width = DEFAULT_SIDEBAR, cx);
+                } else {
+                    this.sidebar_drag = Some(this.sidebar_w() - f32::from(ev.position.x));
+                    cx.notify();
+                }
+            }));
+        let mut out = vec![grip.into_any_element()];
+        if dragging {
+            out.push(
+                div()
+                    .id("sidebar-resizing")
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    .cursor_col_resize()
+                    .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                        // released where the window did not see it
+                        if ev.pressed_button != Some(MouseButton::Left) {
+                            return this.end_sidebar_drag(cx);
+                        }
+                        let Some(grab) = this.sidebar_drag else { return };
+                        this.ui.sidebar_width = f32::from(ev.position.x) + grab;
+                        this.ui.sidebar_width = this.sidebar_w().round();
+                        cx.notify();
+                    }))
+                    .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| this.end_sidebar_drag(cx)))
+                    .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| this.end_sidebar_drag(cx)))
+                    .into_any_element(),
+            );
+        }
+        out
+    }
+
+    fn end_sidebar_drag(&mut self, cx: &mut Context<Self>) {
+        if self.sidebar_drag.take().is_some() {
+            self.ui.save();
+            cx.notify();
+        }
+    }
+
     pub fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
         let d = Derived::new(&self.data);
@@ -130,7 +196,7 @@ impl Workspace {
             .flex_col()
             .h_full()
             .flex_shrink_0()
-            .w(px(self.ui.sidebar_width))
+            .w(px(self.sidebar_w()))
             .border_r_1()
             .border_color(t.sidebar_border)
             .bg(t.sidebar)

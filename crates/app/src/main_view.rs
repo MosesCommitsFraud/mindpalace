@@ -1,6 +1,6 @@
 //! Main view (port of MainView.tsx): page header, composer (Capture.tsx), details card, entry list.
 
-use crate::state::{Derived, Selection};
+use crate::state::{Derived, Filter, Selection};
 use crate::theme::ActiveTokens as _;
 use crate::ui::*;
 use crate::workspace::{Formulating, Workspace};
@@ -23,27 +23,15 @@ pub struct Stats {
 }
 
 pub fn stats(list: &[&Entry]) -> Stats {
-    let mut s = Stats::default();
-    for e in list {
-        if !e.is_task() {
-            s.thoughts += 1;
-        } else if e.done {
-            s.done += 1;
-        } else {
-            s.open += 1;
-            if e.urgent || e.priority == 4 {
-                s.urgent += 1;
-            }
-            if let Some(d) = e.due.as_deref().and_then(time::days_until) {
-                if d < 0 {
-                    s.overdue += 1;
-                } else if d < 7 {
-                    s.due_soon += 1;
-                }
-            }
-        }
+    let count = |f: Filter| list.iter().filter(|e| f.matches(e)).count();
+    Stats {
+        open: count(Filter::Open),
+        urgent: count(Filter::Urgent),
+        thoughts: count(Filter::Thoughts),
+        done: count(Filter::Done),
+        due_soon: count(Filter::DueSoon),
+        overdue: count(Filter::Overdue),
     }
-    s
 }
 
 /// The composer's send arrow (db/composer.tsx), optically centered.
@@ -483,15 +471,26 @@ impl Workspace {
         }
     }
 
-    /// Stat rows of the details card: (icon, value, label, red).
-    fn stat_rows(st: Stats) -> [(&'static str, usize, &'static str, bool); 5] {
-        [
-            ("circle-dot", st.open, "Offene Aufgaben", false),
-            ("!urgent", st.urgent, "Dringend", st.urgent > 0),
-            if st.overdue > 0 { ("calendar-clock", st.overdue, "Überfällig", true) } else { ("calendar-clock", st.due_soon, "Fällig in 7 Tagen", false) },
-            ("lightbulb", st.thoughts, "Gedanken", false),
-            ("circle-check", st.done, "Erledigt", false),
-        ]
+    /// Stat rows of the details card: (icon, value, label, red, the filter a click sets).
+    /// "Überfällig" is only there when something is.
+    fn stat_rows(st: Stats) -> Vec<(&'static str, usize, &'static str, bool, Filter)> {
+        let mut rows = vec![
+            ("circle-dot", st.open, "Offene Aufgaben", false, Filter::Open),
+            ("!urgent", st.urgent, "Dringend", st.urgent > 0, Filter::Urgent),
+            ("calendar-clock", st.due_soon, "Fällig in 7 Tagen", false, Filter::DueSoon),
+            ("lightbulb", st.thoughts, "Gedanken", false, Filter::Thoughts),
+            ("circle-check", st.done, "Erledigt", false, Filter::Done),
+        ];
+        if st.overdue > 0 {
+            rows.insert(2, ("calendar-clock", st.overdue, "Überfällig", true, Filter::Overdue));
+        }
+        rows
+    }
+
+    /// A click on a stat row lists what it counts; a click on the active one shows everything again.
+    fn toggle_filter(&mut self, f: Filter, cx: &mut Context<Self>) {
+        self.filter = if self.filter == f { Filter::All } else { f };
+        cx.notify();
     }
 
     fn stat_icon(icon: &str, red: bool, t: &crate::theme::Tokens, cx: &App) -> AnyElement {
@@ -660,14 +659,20 @@ impl Workspace {
         let cells: Vec<AnyElement> = Self::stat_rows(st)
             .into_iter()
             .enumerate()
-            .map(|(i, (icon, value, label, red))| {
+            .map(|(i, (icon, value, label, red, filter))| {
+                let on = self.filter == filter;
                 let hover = a(t.foreground, if t.dark { 0.03 } else { 0.025 });
-                let cell = div().id(("stat", i)).flex().flex_1().min_w_0().cursor_pointer().hover(move |s| s.bg(hover)).when(i > 0, |d| d.border_l_1().border_color(line));
+                let lit = a(t.foreground, if t.dark { 0.07 } else { 0.05 });
+                let cell = div().id(("stat", i)).flex().flex_1().min_w_0().cursor_pointer().hover(move |s| s.bg(hover)).when(i > 0, |d| d.border_l_1().border_color(line))
+                    .when(on, |d| d.bg(lit))
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_filter(filter, cx)));
                 if wide {
-                    cell.flex_col()
+                    // shares of the width by label length, so six cells fit without cutting one
+                    cell.flex_auto()
+                        .flex_col()
                         .items_start()
                         .gap_0p5()
-                        .px_4()
+                        .px_3()
                         .py_3()
                         .gap_1()
                         .child(div().mono().t_px(22., 26.).text_color(if red { t.destructive } else if value == 0 { t.faint } else { t.foreground }).child(value.to_string()))
@@ -700,7 +705,8 @@ impl Workspace {
         let summary = self.summary_row(cx);
         surface_card(&t)
             .when(tasks > 0, |el| el.child(div().border_b_1().border_color(line).px_4().pt(r(0.875)).pb_3().child(Self::progress_block(st, &t))))
-            .child(div().flex().flex_col().p_1p5().children(Self::stat_rows(st).into_iter().enumerate().map(|(i, (icon, value, label, red))| {
+            .child(div().flex().flex_col().p_1p5().children(Self::stat_rows(st).into_iter().enumerate().map(|(i, (icon, value, label, red, filter))| {
+                let on = self.filter == filter;
                 div()
                     .id(("stat-row", i))
                     .flex()
@@ -712,9 +718,11 @@ impl Workspace {
                     .rounded_lg()
                     .px(r(0.625))
                     .t_px(13., 19.5)
-                    .text_color(t.muted_foreground)
+                    .text_color(if on { t.foreground } else { t.muted_foreground })
                     .cursor_pointer()
                     .hover(move |s| s.bg(row_hover))
+                    .when(on, |d| d.bg(row_hover))
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_filter(filter, cx)))
                     .child(Self::stat_icon(icon, red, &t, cx))
                     .child(div().min_w_0().flex_1().truncate().child(label))
                     .child(div().mono().text_color(if red { t.destructive } else if value == 0 { t.faint } else { t.foreground }).child(value.to_string()))
