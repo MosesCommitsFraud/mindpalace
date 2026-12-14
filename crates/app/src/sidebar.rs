@@ -154,6 +154,7 @@ impl Workspace {
 
     pub fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.tokens().clone();
+        self.side_rows.begin("", self.viewport.1);
         let d = Derived::new(&self.data);
         let total = self.data.entries.iter().filter(|e| is_open_task(e) && d.is_active(e)).count();
         let unsorted = self.data.entries.iter().filter(|e| e.topic_id.is_none() && is_open_task(e)).count();
@@ -313,7 +314,7 @@ impl Workspace {
                     ),
             )
             // Scrolling part: topics, then the fixed views.
-            .child(
+            .child(self.side_rows.scroll(
                 div()
                     .id("sidebar-scroll")
                     .flex()
@@ -359,7 +360,7 @@ impl Workspace {
                             .child(self.nav_row("nav-archive", "archive", tr!("Archiv", "Archive"), Selection::Archive(None), archived, cx))
                             .child(self.nav_row("nav-trash", "trash", tr!("Papierkorb", "Trash"), Selection::Trash, trash, cx)),
                     ),
-            )
+            ))
             .child(self.sidebar_footer(cx))
     }
 
@@ -367,9 +368,9 @@ impl Workspace {
         let t = cx.tokens().clone();
         let children: Vec<Topic> = self.data.child_topics(Some(&topic.id)).into_iter().cloned().collect();
         // the same order as the main list (urgent first, then the chosen sort), so dragging here matches there
-        let open_tasks: Vec<&Entry> = self.data.entries.iter().filter(|e| e.topic_id.as_deref() == Some(topic.id.as_str()) && is_open_task(e)).collect();
+        let open_tasks: Vec<&Entry> = d.open_tasks.get(&topic.id).into_iter().flatten().map(|i| &self.data.entries[*i]).collect();
         let sorted = crate::entries::sort_tasks(open_tasks, &self.ui.task_sort);
-        let tasks: Vec<Entry> = sorted.iter().filter(|e| e.urgent).chain(sorted.iter().filter(|e| !e.urgent)).map(|e| (*e).clone()).collect();
+        let tasks: Vec<&Entry> = sorted.iter().filter(|e| e.urgent).chain(sorted.iter().filter(|e| !e.urgent)).copied().collect();
         let has_kids = !children.is_empty() || !tasks.is_empty();
         let open = self.ui.tree_open.contains(&topic.id);
         let selected = self.selection == Selection::Topic(topic.id.clone());
@@ -462,8 +463,16 @@ impl Workspace {
             for c in &children {
                 kids.extend(self.topic_node(c, depth + 1, d, cx));
             }
-            for e in &tasks {
-                kids.extend(self.task_node(e, depth + 1, cx));
+            if !tasks.is_empty() {
+                // only the rows near the visible part are built
+                let rows: Vec<crate::lazy_rows::Row> = tasks
+                    .iter()
+                    .map(|e| {
+                        let subs = if self.ui.tree_open.contains(&format!("e:{}", e.id)) { e.subtasks.len() } else { 0 };
+                        crate::lazy_rows::Row { key: e.id.clone(), estimate: f32::from(crate::ui::r(1.75 * (1 + subs) as f32)), keep: crate::dnd::is_row_target("side", &e.id) }
+                    })
+                    .collect();
+                kids.push(self.side_rows.column(&topic.id, &rows, |i| div().children(self.task_node(tasks[i], depth + 1, cx)).into_any_element()).into_any_element());
             }
             // the children fade in below their row when it was just unfolded
             out.push(reveal(div().children(kids), &format!("tree:{}", topic.id)));

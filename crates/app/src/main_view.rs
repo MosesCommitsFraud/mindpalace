@@ -90,18 +90,14 @@ impl Workspace {
         let page_w = if two_col { (inner - gap - aside_w).min(if wide { 84. } else { 64. } * rem) } else { inner.min(80. * rem) };
         self.page_width.set(page_w);
         self.row_width.set(page_w - 2.);
-        let show_capture = !searching && !matches!(self.selection, Selection::Trash | Selection::Archive(_));
-        if !searching && matches!(self.selection, Selection::People) {
-            return div()
-                .id("main-scroll")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .child(crate::ui::enter(div().w_full().px_6().pt_4().pb_16().child(self.render_people(cx)), "page-people", 260, 10.))
-                .into_any_element();
-        }
         // each page glides in when the selection changes
         let page_key = SharedString::from(format!("page-{:?}-{}", self.selection, searching));
+        self.main_rows.begin(&page_key, self.viewport.1);
+        let show_capture = !searching && !matches!(self.selection, Selection::Trash | Selection::Archive(_));
+        if !searching && matches!(self.selection, Selection::People) {
+            let people = crate::ui::enter(div().w_full().px_6().pt_4().pb_16().child(self.render_people(cx)), "page-people", 260, 10.);
+            return self.main_rows.scroll(div().id("main-scroll").flex_1().min_h_0().overflow_y_scroll().child(people));
+        }
         let column = div()
             .flex()
             .flex_col()
@@ -140,6 +136,7 @@ impl Workspace {
                         ))
                     }),
             );
+        let scroll = self.main_rows.scroll(scroll);
         // MINDPALACE_DEBUG_SCOPE=1: Hex's recording plate floating over the main view (the dictation bubble to be).
         if std::env::var_os("MINDPALACE_DEBUG_SCOPE").is_some() {
             return div()
@@ -152,7 +149,7 @@ impl Workspace {
                 .child(div().absolute().left_0().right_0().bottom_6().flex().justify_center().child(crate::dotscope::bubble(1.5)))
                 .into_any_element();
         }
-        scroll.into_any_element()
+        scroll
     }
 
     fn page_header(&self, d: &Derived, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -355,7 +352,7 @@ impl Workspace {
                                         .gap_0p5()
                                         .child({
                                             let mut topics: Vec<(String, String)> = self.data.topics.iter().filter(|t| !t.archived).map(|t| (t.id.clone(), self.data.topic_path(&t.id))).collect();
-                                            topics.sort_by_key(|(_, p)| mindpalace_core::markdown::de_key(p));
+                                            topics.sort_by_cached_key(|(_, p)| mindpalace_core::markdown::de_key(p));
                                             let label = self.topic_choice.as_deref().map(|id| self.data.topic_path(id)).unwrap_or_else(|| tr!("Thema automatisch", "Automatic topic").into());
                                             let mut opts = vec![crate::select::SelectOption::new("auto", tr!("Thema automatisch", "Automatic topic")).icon(|| lucide("folder-search"))];
                                             opts.extend(topics.into_iter().map(|(id, p)| crate::select::SelectOption::new(id, p).icon(|| lucide("folder"))));

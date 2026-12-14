@@ -80,13 +80,31 @@ fn progress_count(key: String, done: usize, total: usize, line_w: Rems, t: &Toke
         .child(div().flex().child(done.to_string()).child(div().text_color(t.faint).child(format!("/{total}"))))
 }
 
+/// Height of a row before it is shown for the first time: padding and a one-line title, a line of text, the subtasks.
+fn row_estimate(e: &Entry) -> f32 {
+    let text = !e.body.is_empty() || !e.bullets.is_empty();
+    let subtasks = if e.is_task() { e.subtasks.len() } else { 0 };
+    f32::from(r(2.5)) + if text { f32::from(r(0.25)) + 13. * 1.625 } else { 0. } + if subtasks > 0 { f32::from(r(0.375 + 1.5 * subtasks as f32)) } else { 0. }
+}
+
 pub(crate) fn sort_tasks<'a>(mut v: Vec<&'a Entry>, sort: &str) -> Vec<&'a Entry> {
+    if sort == "alpha" {
+        // the sort key of a title is costly: made once per entry, not per comparison
+        v.sort_by_cached_key(|e| mindpalace_core::markdown::de_key(&e.title));
+        v.sort_by_key(|e| std::cmp::Reverse(e.priority));
+        return v;
+    }
     // "Eigene Reihenfolge" is exactly the dragged order; every other sort puts higher priority first
     v.sort_by(|a, b| if sort == "custom" { std::cmp::Ordering::Equal } else { b.priority.cmp(&a.priority) }.then_with(|| crate::state::base_compare(sort, a, b)));
     v
 }
 
 fn sort_thoughts<'a>(mut v: Vec<&'a Entry>, sort: &str) -> Vec<&'a Entry> {
+    if sort == "alpha" {
+        v.sort_by_cached_key(|e| mindpalace_core::markdown::de_key(&e.title));
+        v.sort_by_key(|e| !e.pinned);
+        return v;
+    }
     v.sort_by(|a, b| b.pinned.cmp(&a.pinned).then_with(|| crate::state::base_compare(sort, a, b)));
     v
 }
@@ -385,7 +403,7 @@ impl Workspace {
                         .flex_col()
                         .gap_1p5()
                         .child(section_label(&t).child(lucide("folder").size_3p5()).child(div().cap_lift().child(label(k))))
-                        .child(group(&t).child(self.entry_section(items, (!k.is_empty()).then_some(k.as_str()), cx))),
+                        .child(group(&t).child(self.entry_section(&format!("group-{k}"), items, (!k.is_empty()).then_some(k.as_str()), cx))),
                 );
             }
             if !matches!(self.selection, Selection::Archive(_)) && self.filter != Filter::Done {
@@ -408,10 +426,10 @@ impl Workspace {
             match root_id.as_deref() {
                 // a topic page: its own entries take drops into the topic itself
                 Some(root) => {
-                    let body = (!direct.is_empty()).then(|| group(&t).child(self.entry_section(&direct, Some(root), cx)).into_any_element());
+                    let body = (!direct.is_empty()).then(|| group(&t).child(self.entry_section("direct", &direct, Some(root), cx)).into_any_element());
                     col = col.children(self.direct_drop(root, body, cx));
                 }
-                None if !direct.is_empty() => col = col.child(group(&t).child(self.entry_section(&direct, None, cx))),
+                None if !direct.is_empty() => col = col.child(group(&t).child(self.entry_section("direct", &direct, None, cx))),
                 None => {}
             }
             for f in &infos {
@@ -439,7 +457,7 @@ impl Workspace {
         if self.filter != Filter::Done {
             col = col.when_some(self.done_section(&done, root_id.as_deref(), cx), |c, s| c.child(s));
         } else if !done.is_empty() {
-            col = col.child(group(&t).child(self.entry_section(&done, root_id.as_deref(), cx)));
+            col = col.child(group(&t).child(self.entry_section("done", &done, root_id.as_deref(), cx)));
         }
         col.into_any_element()
     }
@@ -568,7 +586,7 @@ impl Workspace {
             body = if focus.sub.is_empty() {
                 body
             } else {
-                body.child(group(&t).child(self.entry_section(&focus.sub, Some(&focus_id), cx)))
+                body.child(group(&t).child(self.entry_section(&format!("folder-{}", topic.id), &focus.sub, Some(&focus_id), cx)))
             };
             section = section.child(reveal(body, &format!("group:{}", topic.id)));
         } else if !f.sub.is_empty() {
@@ -648,14 +666,21 @@ impl Workspace {
     }
 
     /// EntrySection: urgent tasks, other tasks, thoughts, done tasks; rows divided by hairlines.
-    fn entry_section(&self, entries: &[&Entry], group_topic: Option<&str>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let t = cx.tokens().clone();
+    fn entry_section(&self, key: &str, entries: &[&Entry], group_topic: Option<&str>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let tasks = sort_tasks(entries.iter().copied().filter(|e| e.is_task() && !e.done).collect(), &self.ui.task_sort);
         let thoughts = sort_thoughts(entries.iter().copied().filter(|e| !e.is_task()).collect(), &self.ui.thought_sort);
         let done: Vec<&Entry> = entries.iter().copied().filter(|e| e.is_task() && e.done).collect();
         let ordered: Vec<&Entry> =
             tasks.iter().copied().filter(|e| e.urgent).chain(tasks.iter().copied().filter(|e| !e.urgent)).chain(thoughts).chain(done).collect();
-        div().flex().flex_col().children(ordered.into_iter().enumerate().map(|(i, e)| {
+        self.entry_rows(key, &ordered, group_topic, cx)
+    }
+
+    /// Entry rows divided by hairlines; only those near the visible part are built. `key` names the list on its page.
+    pub fn entry_rows(&self, key: &str, entries: &[&Entry], group_topic: Option<&str>, cx: &mut Context<Self>) -> Div {
+        let t = cx.tokens().clone();
+        let rows: Vec<crate::lazy_rows::Row> = entries.iter().map(|e| crate::lazy_rows::Row { key: e.id.clone(), estimate: row_estimate(e), keep: self.keep_row(e) }).collect();
+        self.main_rows.column(key, &rows, |i| {
+            let e = entries[i];
             // only a just-created entry glides in (pages glide as a whole); other rows stay plain elements
             let row = self.entry_row(e, group_topic, cx).when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.5)));
             if time::now_ms() - e.created_at < 1500 {
@@ -668,7 +693,16 @@ impl Workspace {
             } else {
                 row.into_any_element()
             }
-        }))
+        })
+    }
+
+    /// Rows that stay built while they are scrolled out of sight: open in the editor, under the pointer, or the place
+    /// a dragged entry would go to.
+    fn keep_row(&self, e: &Entry) -> bool {
+        self.edit.as_ref().is_some_and(|ed| ed.id == e.id)
+            || self.subtask_edit.as_ref().is_some_and(|ed| ed.entry == e.id)
+            || [&self.hovered, &self.menu_open].into_iter().flatten().any(|k| k.strip_prefix("entry:") == Some(e.id.as_str()))
+            || crate::dnd::is_row_target("main", &e.id)
     }
 
     /// EntryRow.tsx "Mehr" menu.
@@ -771,10 +805,6 @@ impl Workspace {
                 this.open_person(&c, cx);
             }))
             .child(assignee_pill(code, &self.data, &t))
-    }
-
-    pub fn entry_row_public(&self, e: &Entry, group_topic: Option<&str>, cx: &mut Context<Self>) -> Stateful<Div> {
-        self.entry_row(e, group_topic, cx)
     }
 
     fn entry_row(&self, e: &Entry, group_topic: Option<&str>, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -1119,7 +1149,7 @@ impl Workspace {
                                 })),
                         ),
                 )
-                .when(open, |d| d.child(group(&t).child(self.entry_section(&sorted, group_topic, cx))))
+                .when(open, |d| d.child(group(&t).child(self.entry_section("done", &sorted, group_topic, cx))))
                 .into_any_element(),
         )
     }

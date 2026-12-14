@@ -7,6 +7,7 @@ use crate::markdown::TopicIndex;
 use crate::model::{Entry, EntryKind, MindpalaceData, Subtask, uid};
 use crate::search::{fold, tokenize};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 const DAY_MS: i64 = 86_400_000;
 
@@ -48,10 +49,16 @@ pub fn adoptable_assignees(d: &MindpalaceData) -> Vec<(String, String)> {
     if d.assignee_adoption_dismissed {
         return vec![];
     }
+    // this runs on every frame: one index for all, and each topic is looked up once
+    let idx = TopicIndex::new(&d.topics);
+    let mut by_topic: HashMap<Option<&str>, Option<String>> = HashMap::new();
     d.entries
         .iter()
         .filter(|e| e.is_task() && e.assignee.is_none() && !e.archived)
-        .filter_map(|e| crate::capture::inherited_assignee(d, e.topic_id.as_deref()).map(|c| (e.id.clone(), c)))
+        .filter_map(|e| {
+            let topic = e.topic_id.as_deref();
+            by_topic.entry(topic).or_insert_with(|| crate::capture::inherited_assignee_in(&idx, d, topic)).clone().map(|c| (e.id.clone(), c))
+        })
         .collect()
 }
 
@@ -189,12 +196,51 @@ impl DuplicatePair {
 /// search.ts findDuplicatePairs: likely duplicate pairs within a list (the current view), ignored and linked pairs
 /// excluded, best first, at most `limit`.
 pub fn find_duplicate_pairs(entries: &[&Entry], d: &MindpalaceData, limit: usize) -> Vec<DuplicatePair> {
-    let ignored: HashSet<&str> = d.ignored_duplicates.iter().map(String::as_str).collect();
-    let idx = TopicIndex::new(&d.topics);
-    let root = |id: Option<&str>| idx.path(id).first().map(|t| t.id.clone());
+    compare_pairs(&pair_entries(entries), d, limit)
+}
+
+/// `find_duplicate_pairs` for a view that asks on every frame: compares the entries again only when something the
+/// result depends on has changed.
+#[derive(Default)]
+pub struct DuplicateCache(Option<(u64, Vec<DuplicatePair>)>);
+
+impl DuplicateCache {
+    pub fn pairs(&mut self, entries: &[&Entry], d: &MindpalaceData, limit: usize) -> Vec<DuplicatePair> {
+        let list = pair_entries(entries);
+        let mut h = DefaultHasher::new();
+        limit.hash(&mut h);
+        d.ignored_duplicates.hash(&mut h);
+        for t in &d.topics {
+            (&t.id, &t.parent_id).hash(&mut h);
+        }
+        for e in &list {
+            (&e.id, &e.title, &e.body, &e.bullets, &e.topic_id, &e.links, e.subtasks.len()).hash(&mut h);
+            e.subtasks.iter().for_each(|s| s.text.hash(&mut h));
+        }
+        let key = h.finish();
+        match &self.0 {
+            Some((k, pairs)) if *k == key => pairs.clone(),
+            _ => {
+                let pairs = compare_pairs(&list, d, limit);
+                self.0 = Some((key, pairs.clone()));
+                pairs
+            }
+        }
+    }
+}
+
+/// The entries that are compared with each other: open ones, the most recently changed first.
+fn pair_entries<'a>(entries: &[&'a Entry]) -> Vec<&'a Entry> {
     let mut list: Vec<&Entry> = entries.iter().copied().filter(|e| !e.archived && !(e.is_task() && e.done)).collect();
     list.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
     list.truncate(MAX_PAIR_ENTRIES);
+    list
+}
+
+fn compare_pairs(list: &[&Entry], d: &MindpalaceData, limit: usize) -> Vec<DuplicatePair> {
+    let ignored: HashSet<&str> = d.ignored_duplicates.iter().map(String::as_str).collect();
+    let idx = TopicIndex::new(&d.topics);
+    let root = |id: Option<&str>| idx.path(id).first().map(|t| t.id.clone());
     let mut corpus = Corpus::default();
     let fs: Vec<Features> = list.iter().map(|e| features(e)).collect();
     for f in &fs {
@@ -473,6 +519,10 @@ mod tests {
         d.entries.push(e("x", EntryKind::Aufgabe, "Angebot an Schulz schicken"));
         let list: Vec<&Entry> = d.entries.iter().collect();
         let pairs = find_duplicate_pairs(&list, &d, 10);
+        let mut cache = DuplicateCache::default();
+        for _ in 0..2 {
+            assert_eq!(cache.pairs(&list, &d, 10).iter().map(DuplicatePair::key).collect::<Vec<_>>(), pairs.iter().map(DuplicatePair::key).collect::<Vec<_>>());
+        }
         assert!(pairs.iter().any(|p| p.key() == pair_key("a", "b")), "{pairs:?}");
         assert!(!pairs.iter().any(|p| p.a == "c" || p.b == "c"));
         ignore_duplicates(&mut d, &[pair_key("b", "a")]);

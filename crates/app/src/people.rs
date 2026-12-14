@@ -130,11 +130,7 @@ impl Workspace {
         let urgent = tasks.iter().filter(|e| e.urgent).count();
         let name = code.and_then(|c| self.data.assignee_info.get(c)).map(|i| i.name.clone()).filter(|n| !n.is_empty());
         let toggle_key = key.clone();
-        let rows: Vec<AnyElement> = if open {
-            tasks.iter().enumerate().map(|(i, e)| self.entry_row_public(e, None, cx).when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.5))).into_any_element()).collect()
-        } else {
-            vec![]
-        };
+        let rows = (open && !tasks.is_empty()).then(|| self.entry_rows(&format!("person-{key}"), &tasks, None, cx));
         div()
             .flex()
             .min_w_0()
@@ -231,7 +227,7 @@ impl Workspace {
                             }),
                     ),
             )
-            .when(!rows.is_empty(), |d| d.child(card(&t).children(rows)))
+            .when_some(rows, |d, rows| d.child(card(&t).child(rows)))
     }
 
     pub fn render_trash(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {

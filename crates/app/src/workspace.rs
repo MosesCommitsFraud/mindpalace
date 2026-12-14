@@ -65,6 +65,9 @@ pub struct Workspace {
     pub row_width: std::cell::Cell<f32>,
     /// Width of the page column (the `@container/page`, toolbar, stats and composer breakpoints).
     pub page_width: std::cell::Cell<f32>,
+    /// The rows of the main view and of the sidebar that are in sight.
+    pub main_rows: crate::lazy_rows::LazyArea,
+    pub side_rows: crate::lazy_rows::LazyArea,
     /// "Fragen" is open instead of the entry view.
     pub chat_open: bool,
     pub chats: ChatsFile,
@@ -249,6 +252,8 @@ impl Workspace {
             sidebar_drag: None,
             row_width: std::cell::Cell::new(800.),
             page_width: std::cell::Cell::new(800.),
+            main_rows: Default::default(),
+            side_rows: Default::default(),
             chat_open: false,
             chats,
             current_chat: None,

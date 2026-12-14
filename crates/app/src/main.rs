@@ -25,6 +25,7 @@ mod history;
 mod hotkey;
 mod icon_picker;
 mod instance;
+mod lazy_rows;
 mod main_view;
 mod mention;
 mod notify;

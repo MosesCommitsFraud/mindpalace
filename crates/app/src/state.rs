@@ -194,6 +194,8 @@ pub struct Derived {
     pub agg: HashMap<String, Agg>,
     /// Active entries: not archived, not in an archived topic.
     pub archived_topics: BTreeSet<String>,
+    /// Per topic: its own open tasks, as positions in `data.entries`.
+    pub open_tasks: HashMap<String, Vec<usize>>,
 }
 
 impl Derived {
@@ -215,24 +217,27 @@ impl Derived {
                 }
             }
         }
-        let mut agg: HashMap<String, Agg> = HashMap::new();
-        for e in &data.entries {
-            if !is_open_task(e) {
-                continue;
-            }
+        let mut open_tasks: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, e) in data.entries.iter().enumerate().filter(|(_, e)| is_open_task(e)) {
             let Some(tid) = e.topic_id.as_deref() else { continue };
+            match open_tasks.get_mut(tid) {
+                Some(v) => v.push(i),
+                None => _ = open_tasks.insert(tid.to_string(), vec![i]),
+            }
+        }
+        let mut agg: HashMap<String, Agg> = HashMap::new();
+        for (tid, tasks) in &open_tasks {
             if archived_topics.contains(tid) {
                 continue;
             }
+            let urgent = tasks.iter().filter(|i| data.entries[**i].priority == 4).count();
             // count for the topic and all its ancestors
             let mut cur = data.topic(tid);
             let mut guard = 0;
             while let Some(t) = cur {
                 let a = agg.entry(t.id.clone()).or_default();
-                a.open += 1;
-                if e.priority == 4 {
-                    a.urgent += 1;
-                }
+                a.open += tasks.len();
+                a.urgent += urgent;
                 cur = t.parent_id.as_deref().and_then(|p| data.topic(p));
                 guard += 1;
                 if guard > 64 {
@@ -240,7 +245,7 @@ impl Derived {
                 }
             }
         }
-        Self { agg, archived_topics }
+        Self { agg, archived_topics, open_tasks }
     }
 
     pub fn is_active(&self, e: &Entry) -> bool {

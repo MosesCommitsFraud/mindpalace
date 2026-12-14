@@ -23,12 +23,34 @@ fn month_short(month0: u32) -> &'static str {
 }
 
 fn parse_iso(iso: &str) -> Option<chrono::NaiveDate> {
+    // the stored form without the general parser: lists ask for every entry on every frame
+    if let [y1, y2, y3, y4, b'-', m1, m2, b'-', d1, d2] = *iso.as_bytes()
+        && [y1, y2, y3, y4, m1, m2, d1, d2].iter().all(u8::is_ascii_digit)
+    {
+        let n = |digits: &[u8]| digits.iter().fold(0, |n, c| n * 10 + (c - b'0') as u32);
+        return chrono::NaiveDate::from_ymd_opt(n(&[y1, y2, y3, y4]) as i32, n(&[m1, m2]), n(&[d1, d2]));
+    }
     chrono::NaiveDate::parse_from_str(iso, "%Y-%m-%d").ok()
+}
+
+/// Today's local date, asked from Windows at most twice a second (the time zone lookup is slow).
+fn today() -> chrono::NaiveDate {
+    thread_local! {
+        static TODAY: std::cell::Cell<Option<(std::time::Instant, chrono::NaiveDate)>> = const { std::cell::Cell::new(None) };
+    }
+    if let Some((at, day)) = TODAY.get()
+        && at.elapsed() < std::time::Duration::from_millis(500)
+    {
+        return day;
+    }
+    let day = Local::now().date_naive();
+    TODAY.set(Some((std::time::Instant::now(), day)));
+    day
 }
 
 /// Days from today to an ISO date (negative = past).
 pub fn days_until(iso: &str) -> Option<i64> {
-    Some((parse_iso(iso)? - Local::now().date_naive()).num_days())
+    Some((parse_iso(iso)? - today()).num_days())
 }
 
 /// `toLocaleString("de-DE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })` = "7. Dez., 23:13".

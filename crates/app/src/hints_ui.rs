@@ -31,6 +31,7 @@ pub struct HintsUi {
     pub dups_open: bool,
     /// Pair key being merged.
     pub merging: Option<String>,
+    pub duplicates: std::cell::RefCell<hints::DuplicateCache>,
 }
 
 /// HintBar: rounded-xl hairline card, icon, text, actions at the end. `info` is the slightly lifted tone.
@@ -92,11 +93,11 @@ impl Workspace {
         let t = cx.tokens().clone();
         let now = time::now_ms();
         let ai_on = self.ai_on();
-        let stale: Vec<String> = base.iter().filter(|e| self.is_stale(e)).map(|e| e.id.clone()).collect();
+        let stale: Vec<String> = base.iter().filter(|e| hints::is_stale(e, self.ui.stale_days, now)).map(|e| e.id.clone()).collect();
         let snoozed = hints::stale_snoozed(&self.data, &key, now);
         let longs: Vec<String> = base.iter().filter(|e| hints::is_long_thought(e)).map(|e| e.id.clone()).collect();
         let adopt = hints::adoptable_assignees(&self.data);
-        let dups = hints::find_duplicate_pairs(base, &self.data, 10);
+        let dups = self.hints.duplicates.borrow_mut().pairs(base, &self.data, 10);
         let only_archived = match &self.selection {
             Selection::Topic(id) => hints::folder_only_archived(&self.data, id).then(|| id.clone()),
             _ => None,

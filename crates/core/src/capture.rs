@@ -120,7 +120,11 @@ pub fn find_topic_by_path<'a>(data: &'a MindpalaceData, path: &str) -> Option<&'
 
 /// model.ts inheritedAssignee: nearest default assignee on the path, or a folder named like a known code.
 pub fn inherited_assignee(data: &MindpalaceData, topic_id: Option<&str>) -> Option<String> {
-    let idx = TopicIndex::new(&data.topics);
+    inherited_assignee_in(&TopicIndex::new(&data.topics), data, topic_id)
+}
+
+/// `inherited_assignee` for many topics: the caller builds the index once.
+pub fn inherited_assignee_in(idx: &TopicIndex, data: &MindpalaceData, topic_id: Option<&str>) -> Option<String> {
     for t in idx.path(topic_id).into_iter().rev() {
         if let Some(a) = &t.default_assignee {
             return Some(a.clone());

@@ -135,6 +135,11 @@ fn drop_line(id: &str, cx: &App) -> Option<bool> {
     with_state(|s| s.row.as_ref().filter(|r| r.0 == id).map(|r| r.1))
 }
 
+/// The pointer is over this entry's row (in the main list, "main", or the sidebar, "side") while an entry is dragged.
+pub fn is_row_target(place: &str, id: &str) -> bool {
+    with_state(|s| s.row_dest.as_ref().is_some_and(|d| d.0.strip_prefix(place).and_then(|r| r.strip_prefix(':')) == Some(id)))
+}
+
 /// The folder the dragged entry would land in, when it is not its current one.
 fn destination() -> Option<String> {
     with_state(|s| {
