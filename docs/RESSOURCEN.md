@@ -22,16 +22,15 @@ Unter **Hinzufügen → Online auswählen** wählst du den Dienst. Klicke mit le
 
 ## Anmeldung
 
-Starte die Verbindung unter **Einstellungen → Allgemein → Integrationen** oder direkt bei der Online-Auswahl mit **Anmelden**. Das Windows-Setup bringt die Hilfsprogramme für Microsoft, Google, GitHub und GitLab mit. Bei einer unvollständigen Installation bietet die App bei Bedarf **Installieren & anmelden** an. Bestätige die Freigabe im Windows-Kontofenster oder im Browser. MindPalace speichert keine Passwörter. Die Werkzeuge verwalten die Anmeldungen. Die Statusanzeige bezieht sich auf den letzten Versuch in der laufenden App.
+Starte die Verbindung unter **Einstellungen → Allgemein → Integrationen** oder direkt bei der Online-Auswahl mit **Anmelden**. Das Windows-Setup bringt die Hilfsprogramme für Microsoft, GitHub und GitLab mit. Bei einer unvollständigen Installation bietet die App bei Bedarf **Installieren & anmelden** an. Bestätige die Freigabe im Browser. MindPalace speichert keine Passwörter. Die Werkzeuge verwalten die Anmeldungen. Die Statusanzeige bezieht sich auf den letzten Versuch in der laufenden App.
 
-- **OneDrive und SharePoint** verwenden Microsoft.Graph.Authentication mit Files.Read.All. **Outlook** verwendet Mail.Read zum Lesen von Nachrichten. Windows kann ein vorhandenes Konto übernehmen. Deine Organisation kann eine zusätzliche Zustimmung verlangen.
-- **Google Drive und Gmail** benötigen gws und einen eingerichteten Google Desktop-OAuth-Client. Fehlt dieser, wähle über **OAuth-JSON wählen** die Konfigurationsdatei des Desktop-Clients aus. Lege sie nicht in der Ressourcenablage ab. Die jeweilige Google-API muss für das Projekt freigeschaltet sein.
+- **OneDrive und SharePoint** verwenden Microsoft.Graph.Authentication mit Files.Read.All. **Outlook** verwendet Mail.Read zum Lesen von Nachrichten. Die Anmeldung läuft über die Gerätefreigabe: Der Browser öffnet die Microsoft-Seite, und die App kopiert den Einmalcode in die Zwischenablage. Deine Organisation kann eine zusätzliche Zustimmung verlangen.
 - **GitHub** verwendet eine vorhandene Anmeldung der GitHub CLI oder startet die Gerätefreigabe. Dabei kopiert die CLI den Einmalcode in die Zwischenablage. **GitLab** verwendet die GitLab CLI.
-- **Dropbox, Nextcloud und iCloud** lassen sich über Synchronisierungsordner und Weblinks einbinden.
+- **Google Drive, Dropbox, Nextcloud und iCloud** lassen sich über Synchronisierungsordner und Weblinks einbinden.
 
 ## Vorschau
 
-Klicke auf den Namen einer Ressource. Erst dann fragt die App externe Inhalte ab. Bei unterstützten Links liest sie beispielsweise die README eines GitHub-Projekts, eine einzelne Datei, den Text einer Nachricht oder ein Google-Dokument. Die Vorschau zeigt bis zu 4.000 Zeichen. Für öffentliche HTTPS-Seiten versucht sie, den Text ohne Browser-Anmeldung zu laden. Bei Weiterleitungen, geschützten Seiten und unbekannten Formaten kann nur die Adresse oder eine Dateiinformation erscheinen.
+Klicke auf den Namen einer Ressource. Erst dann fragt die App externe Inhalte ab. Bei unterstützten Links liest sie beispielsweise die README eines GitHub-Projekts, eine einzelne Datei, den Text einer Outlook-Nachricht oder eine OneDrive-Datei. Die Vorschau zeigt bis zu 4.000 Zeichen. Für öffentliche HTTPS-Seiten versucht sie, den Text ohne Browser-Anmeldung zu laden. Bei Weiterleitungen, geschützten Seiten und unbekannten Formaten kann nur die Adresse oder eine Dateiinformation erscheinen.
 
 Lokale Textdateien, Code, DOCX und gespeicherte Mails lassen sich direkt lesen. Die eingebaute PDF-Vorschau liest Text aus den ersten drei Seiten. Bildbasierte PDFs ohne Textebene werden nicht erkannt.
 

@@ -5,7 +5,7 @@ $mail = $env:MP_MAIL -eq 'true'
 $scope = if ($mail) { 'Mail.Read' } else { 'Files.Read.All' }
 $account = Get-MgContext
 if (!$account -or $scope -notin $account.Scopes) {
-    Connect-MgGraph -Scopes $scope -NoWelcome | Out-Null
+    Connect-MgGraph -Scopes $scope -ContextScope CurrentUser -UseDeviceCode -NoWelcome | Out-Null
 }
 if ($mail) {
     $query = [Uri]::EscapeDataString('"' + $env:MP_QUERY.Replace('"','') + '"')

@@ -136,7 +136,7 @@ Zählen). Screenshots in einer Sprache: `MINDPALACE_DEBUG_LANG=en`.
 
 ## Mitgelieferte Hilfsprogramme
 
-Beim Windows-Build lädt `installer/helpers.ps1` die festgelegten x64-Pakete von GitHub CLI, GitLab CLI, Google Workspace CLI und Microsoft Graph Authentication in den Cache unter `installer/out/helper-cache`. Jeder Build prüft vor dem Entpacken die SHA-256-Werte. Bei Versionswechseln die Downloadadresse, Herstellerprüfsumme, Lizenz und benötigten Befehlsoptionen gemeinsam prüfen. Die Werkzeuge und ihre Lizenzen liegen nach der Installation in `mindpalace-tools` neben der App. Kontodaten gehören nicht in diesen Ordner.
+Beim Windows-Build lädt `installer/helpers.ps1` die festgelegten x64-Pakete von GitHub CLI, GitLab CLI und Microsoft Graph Authentication in den Cache unter `installer/out/helper-cache`. Jeder Build prüft vor dem Entpacken die SHA-256-Werte. Bei Versionswechseln die Downloadadresse, Herstellerprüfsumme, Lizenz und benötigten Befehlsoptionen gemeinsam prüfen. Die Werkzeuge und ihre Lizenzen liegen nach der Installation in `mindpalace-tools` neben der App. Kontodaten gehören nicht in diesen Ordner.
 
 Für einen lokalen Debug-Build die Hilfsprogramme nach dem Kompilieren bei Bedarf so bereitstellen:
 

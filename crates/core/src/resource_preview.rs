@@ -1,11 +1,11 @@
 // Previews are fetched only on demand. Public pages never receive provider credentials.
 use crate::{cloud::Service, import::mime::html_to_text, resources::provider};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use base64::{
     Engine,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::io::{Cursor, Read};
 use url::Url;
 
@@ -104,55 +104,6 @@ fn graph(link: &str, url: &Url, mail: bool) -> Result<String> {
     }
     Ok(format!("{name}\n{} Bytes\n{}", item["size"], link))
 }
-fn drive(id: &str) -> Result<String> {
-    ensure!(valid_id(id), "Google Drive · ID");
-    let file = Service::Drive.execute(
-        &[
-            "drive",
-            "files",
-            "get",
-            "--params",
-            &json!({"fileId":id,"fields":"name,mimeType,size,description","supportsAllDrives":true}).to_string(),
-        ],
-        "",
-    )?;
-    let name = file["name"].as_str().unwrap_or("Google Drive");
-    let mime = file["mimeType"].as_str().unwrap_or("");
-    let (action, params) = match mime {
-        "application/vnd.google-apps.document" => ("export", json!({"fileId":id,"mimeType":"text/plain"})),
-        "application/vnd.google-apps.spreadsheet" => ("export", json!({"fileId":id,"mimeType":"text/csv"})),
-        _ if file["size"]
-            .as_str()
-            .and_then(|s| s.parse::<u64>().ok())
-            .is_some_and(|n| n <= LIMIT) =>
-        {
-            ("get", json!({"fileId":id,"alt":"media","supportsAllDrives":true}))
-        }
-        _ => return Ok(format!("{name}\n{mime}\n{}", file["description"].as_str().unwrap_or(""))),
-    };
-    let temp = std::env::temp_dir().join(crate::model::uid());
-    let result = Service::Drive.execute(
-        &[
-            "drive",
-            "files",
-            action,
-            "--params",
-            &params.to_string(),
-            "--output",
-            &temp.to_string_lossy(),
-        ],
-        "",
-    );
-    let bytes = crate::resources::read_file(&temp);
-    let _ = std::fs::remove_file(temp);
-    match bytes {
-        Ok(b) => text(name, &b),
-        Err(e) => {
-            result?;
-            Err(e)
-        }
-    }
-}
 fn public_address(ip: std::net::IpAddr) -> bool {
     // Use only public IPv4 destinations, checked on the actual socket resolver.
     let std::net::IpAddr::V4(v) = ip else { return false };
@@ -222,33 +173,6 @@ pub fn web(link: &str) -> Result<String> {
                     file["file_name"].as_str().unwrap_or("GitLab"),
                     &STANDARD.decode(file["content"].as_str().context("GitLab")?)?,
                 );
-            }
-        }
-        "mail.google.com" => {
-            let id = url.fragment().unwrap_or("").rsplit('/').next().unwrap_or("");
-            ensure!(valid_id(id), "Gmail · ID");
-            let item = Service::Gmail.execute(
-                &[
-                    "gmail",
-                    "users",
-                    "messages",
-                    "get",
-                    "--params",
-                    &json!({"userId":"me","id":id,"format":"raw"}).to_string(),
-                ],
-                "",
-            )?;
-            let bytes = URL_SAFE_NO_PAD.decode(item["raw"].as_str().context("Gmail")?.trim_end_matches('='))?;
-            ensure!(bytes.len() as u64 <= LIMIT, "Gmail · 8 MiB");
-            let m = crate::import::parse_import_file("mail.eml", &bytes).map_err(|e| anyhow::anyhow!(e.0))?;
-            return Ok(format!("{}\n{}\n\n{}", m.subject, m.from, m.body));
-        }
-        "drive.google.com" | "docs.google.com" => {
-            if let Some(pair) = parts.windows(2).find(|p| p[0] == "d" || p[0] == "folders") {
-                return drive(pair[1]);
-            }
-            if let Some((_, id)) = url.query_pairs().find(|(k, _)| k == "id") {
-                return drive(&id);
             }
         }
         "outlook.office.com" | "outlook.office365.com" | "outlook.live.com" | "outlook.cloud.microsoft" => return graph(link, &url, true),
