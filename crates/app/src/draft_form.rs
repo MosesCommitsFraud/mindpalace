@@ -21,7 +21,7 @@ pub struct DraftForm {
     pub topic_path: String,
     pub due: String,
     pub priority: u8,
-    pub assignee: String,
+    pub assignees: Vec<String>,
     pub recurrence: String,
     pub title: Entity<InputState>,
     pub body: Entity<TextareaState>,
@@ -47,7 +47,7 @@ impl DraftForm {
             topic_path: d.topic_path,
             due: d.due,
             priority: if d.priority > 0 { d.priority.min(4) } else if d.urgent { 4 } else { 0 },
-            assignee: d.assignee,
+            assignees: d.assignees,
             recurrence: reminders::recurrence_to_string(d.recurrence.as_ref()),
             title,
             body,
@@ -75,7 +75,7 @@ impl DraftForm {
             due: if task { self.due.clone() } else { String::new() },
             urgent: task && self.priority == 4,
             subtasks: if task { Self::lines(&self.subtasks, cx) } else { vec![] },
-            assignee: if task { self.assignee.clone() } else { String::new() },
+            assignees: if task { self.assignees.clone() } else { vec![] },
             recurrence: if task { capture::parse_recurrence(&self.recurrence) } else { None },
             priority: if task { self.priority } else { 0 },
         }
@@ -166,6 +166,7 @@ impl Workspace {
                         .child(div().t_sm().medium().child(trf!("Vorschlag {page} von {n}", "Suggestion {page} of {n}")))
                         .child(nav("chevron-right", tr!("Nächster Vorschlag", "Next suggestion"), true, cx))
                 ))
+                .when(n > 1, |d| d.child(self.render_draft_list(forms, *active, cx)))
                 .child(self.render_draft_form(form, &topics, cx))
                 .child(
                     div()
@@ -178,6 +179,16 @@ impl Workspace {
                         .border_t_1()
                         .border_color(a(t.border, 0.5))
                         .child(div().flex_1().mono().t_px(11.5, 16.).text_color(t.faint).child(meta))
+                        .when(n > 1, |d| {
+                            let key = form.key;
+                            d.child(
+                                button("drafts-save-one", BtnVariant::Outline, BtnSize::Sm, cx)
+                                    .tip(tr!("Nur diesen Vorschlag speichern, die anderen bleiben offen", "Save only this suggestion, the others stay open"))
+                                    .child(lucide("check").size_3p5())
+                                    .child(tr!("Diesen speichern", "Save this one"))
+                                    .on_click(cx.listener(move |this, _, window, cx| this.accept_draft(key, window, cx))),
+                            )
+                        })
                         .child(button("drafts-discard", BtnVariant::Ghost, BtnSize::Sm, cx).child(if n > 1 { tr!("Alle verwerfen", "Discard all") } else { tr!("Verwerfen", "Discard") }).on_click(cx.listener(|this, _, _, cx| this.discard_drafts(cx))))
                         .when(self.import_source.is_none(), |d| {
                             d.child(
@@ -199,6 +210,75 @@ impl Workspace {
                 )
                 .into_any_element(),
         )
+    }
+
+    /// All proposals at a glance: click one to check it in the form below, save or drop each on its own.
+    fn render_draft_list(&self, forms: &[DraftForm], active: usize, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.tokens().clone();
+        let mut list = div().flex().flex_col().gap_0p5().px_2().py_1p5().border_b_1().border_color(a(t.border, 0.5));
+        for (i, f) in forms.iter().enumerate() {
+            let key = f.key;
+            let on = i == active;
+            let title = f.title.read(cx).value().trim().to_string();
+            let task = f.kind == EntryKind::Aufgabe;
+            let path = f.topic_path.trim().to_string();
+            let hover = t.accent;
+            list = list.child(
+                div()
+                    .id(("dr-row", key))
+                    .flex()
+                    .min_w_0()
+                    .h_8()
+                    .items_center()
+                    .gap_2()
+                    .pl_2()
+                    .pr_1()
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .when(on, |d| d.bg(t.accent))
+                    .when(!on, |d| d.hover(move |s| s.bg(hover)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Formulating::Done { active, forms, .. } = &mut this.formulating
+                            && let Some(i) = forms.iter().position(|f| f.key == key)
+                        {
+                            *active = i;
+                            cx.notify();
+                        }
+                    }))
+                    .child(lucide(if task { "square-check" } else { "lightbulb" }).size_3p5().flex_shrink_0().text_color(t.muted_foreground))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .t_sm()
+                            .when(on, |d| d.medium())
+                            .when(title.is_empty(), |d| d.text_color(t.faint))
+                            .child(if title.is_empty() { tr!("(ohne Titel)", "(no title)").to_string() } else { title }),
+                    )
+                    .when(task && !f.assignees.is_empty(), |d| d.child(div().flex().flex_shrink_0().gap_1().children(f.assignees.iter().map(|c| crate::entries::assignee_pill(c, &self.data, &t)))))
+                    .when(!path.is_empty(), |d| d.child(div().max_w(rems(12.)).flex_shrink_0().truncate().t_xs().text_color(t.muted_foreground).child(path)))
+                    .child(
+                        button(("dr-row-save", key), BtnVariant::GhostMuted, BtnSize::IconXs, cx)
+                            .tip(tr!("Diesen Vorschlag speichern", "Save this suggestion"))
+                            .child(lucide("check").size_3p5())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.accept_draft(key, window, cx);
+                            })),
+                    )
+                    .child(
+                        button(("dr-row-drop", key), BtnVariant::GhostMuted, BtnSize::IconXs, cx)
+                            .tip(tr!("Diesen Vorschlag verwerfen", "Discard this suggestion"))
+                            .child(lucide("x").size_3p5())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.remove_draft(key, cx);
+                            })),
+                    ),
+            );
+        }
+        list.into_any_element()
     }
 
     pub(crate) fn render_draft_form(&self, f: &DraftForm, topics: &[String], cx: &mut Context<Self>) -> AnyElement {
@@ -290,9 +370,9 @@ impl Workspace {
             },
             cx,
         );
-        let chips = self.assignee_chips(format!("dr-as-{key}"), &f.assignee, move |ws, code| {
+        let chips = self.assignee_chips(format!("dr-as-{key}"), &f.assignees, move |ws, codes| {
             if let Some(f) = ws.draft_mut(key) {
-                f.assignee = code;
+                f.assignees = codes;
             }
         }, cx);
 

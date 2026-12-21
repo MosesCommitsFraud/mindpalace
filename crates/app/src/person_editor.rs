@@ -16,6 +16,8 @@ pub struct PersonEdit {
     pub code_input: Entity<InputState>,
     pub name_input: Entity<InputState>,
     pub alias_input: Entity<InputState>,
+    /// "Das bin ich": "ich", "mir", "@ich" in notes mean this person.
+    pub is_me: bool,
     pub error: Option<String>,
 }
 
@@ -31,7 +33,8 @@ impl Workspace {
         });
         name_input.update(cx, |s, cx| s.set_value(info.name.clone(), window, cx));
         alias_input.update(cx, |s, cx| s.set_value(info.aliases.join(", "), window, cx));
-        self.person_edit = Some(PersonEdit { code: code.map(str::to_string), code_input, name_input, alias_input, error: None });
+        let is_me = code.is_some() && self.data.me.as_deref() == code;
+        self.person_edit = Some(PersonEdit { code: code.map(str::to_string), code_input, name_input, alias_input, is_me, error: None });
         cx.notify();
     }
 
@@ -49,6 +52,7 @@ impl Workspace {
         let name = pe.name_input.read(cx).value().to_string();
         let aliases = pe.alias_input.read(cx).value().to_string();
         let old = pe.code.clone();
+        let is_me = pe.is_me;
         let code = match people::clean_code(&raw) {
             Ok(c) => c,
             Err(e) => {
@@ -101,7 +105,20 @@ impl Workspace {
             let c = code.clone();
             self.commit(label, move |d| { people::set_assignee_info(d, &c, &name, &aliases); }, cx);
         }
+        let me_now = self.data.me.as_deref() == Some(code.as_str());
+        if is_me != me_now {
+            self.set_me(is_me.then_some(code), cx);
+        }
         self.close_person_editor(window, cx);
+    }
+
+    /// The user's own code: "ich" in notes and "@ich" assign this person.
+    pub fn set_me(&mut self, code: Option<String>, cx: &mut Context<Self>) {
+        let label = match &code {
+            Some(c) => trf!("{c} bist du: „ich“ in Notizen weist {c} zu", "{c} is you: “I” in notes assigns {c}"),
+            None => tr!("Eigenes Kürzel entfernt", "Your own initials removed").to_string(),
+        };
+        self.commit_toast(label, move |d| d.me = code, cx);
     }
 
     pub fn remove_person(&mut self, code: &str, unassign: bool, cx: &mut Context<Self>) {
@@ -155,6 +172,32 @@ impl Workspace {
             .child(field(tr!("Kürzel", "Initials"), &pe.code_input))
             .child(field(tr!("Voller Name", "Full name"), &pe.name_input))
             .child(field(tr!("Weitere Namen", "Other names"), &pe.alias_input))
+            .child(
+                div()
+                    .id("pe-me")
+                    .flex()
+                    .items_start()
+                    .gap_2p5()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|ws, _, _, cx| {
+                        if let Some(pe) = ws.person_edit.as_mut() {
+                            pe.is_me = !pe.is_me;
+                        }
+                        cx.notify();
+                    }))
+                    .child(crate::settings_view::switch("pe-me-switch", pe.is_me, cx).mt(px(1.)))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .child(div().t_sm().child(tr!("Das bin ich", "This is me")))
+                            .child(div().t_xs().text_color(t.muted_foreground).child(tr!(
+                                "Sagst du „ich muss …“ oder schreibst @ich, bekommt die Aufgabe dieses Kürzel.",
+                                "When you say “I need to …” or write @ich, the task gets these initials."
+                            ))),
+                    ),
+            )
             .when_some(pe.error.clone(), |d, e| d.child(div().t_xs().text_color(t.destructive_foreground).child(e)))
             .child(
                 div()

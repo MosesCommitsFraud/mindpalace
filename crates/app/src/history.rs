@@ -39,8 +39,9 @@ pub struct Location {
 
 /// derive.ts matchesSearch: every word occurs in title, body, original, assignee, bullets or subtasks.
 pub fn matches_search(e: &Entry, q: &str) -> bool {
-    let hay = [e.title.as_str(), e.body.as_str(), e.original.as_str(), e.assignee.as_deref().unwrap_or("")]
+    let hay = [e.title.as_str(), e.body.as_str(), e.original.as_str()]
         .into_iter()
+        .chain(e.who().iter().map(String::as_str))
         .chain(e.bullets.iter().map(String::as_str))
         .chain(e.subtasks.iter().map(|s| s.text.as_str()))
         .collect::<Vec<_>>()

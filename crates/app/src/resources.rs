@@ -25,6 +25,10 @@ pub struct Panel {
     entry: Option<String>,
     preview: Option<(String, std::sync::Arc<str>)>,
     pending_preview: Option<String>,
+    /// The resource whose preview opens in the large viewer once loaded.
+    pending_large: bool,
+    /// Large viewer: (file name, text, wrap lines).
+    viewer: Option<(String, std::sync::Arc<str>, bool)>,
     matches: std::cell::RefCell<std::collections::HashMap<String, (String, std::sync::Weak<str>, bool)>>,
 }
 #[derive(Clone)]
@@ -445,6 +449,10 @@ impl Workspace {
                 )
             }
         };
+        if !matches!(r.content, Content::Web(_) | Content::Path { folder: true, .. }) {
+            let file = r.clone();
+            actions.insert(0, MenuEntry::item("maximize-2", tr!("Groß öffnen", "Open large"), move |ws, cx| ws.open_resource_large(file.clone(), cx)));
+        }
         let id = r.id.clone();
         actions.push(
             MenuEntry::item("trash", tr!("Entfernen", "Remove"), move |ws, cx| {
@@ -501,6 +509,7 @@ impl Workspace {
         {
             let copy = text.clone();
             let chat = text.clone();
+            let large = (r.name.clone(), text.clone());
             if text.chars().nth(4000).is_some() {
                 row = row.child(div().t_xs().child(tr!(
                     "Vorschau gekürzt · Chat übernimmt bis zu 16.000 Zeichen",
@@ -518,12 +527,22 @@ impl Workspace {
                         .p_2()
                         .rounded_md()
                         .bg(t.muted)
-                        .child(highlight(text, &t)),
+                        .child(highlight(text, 4000, &t)),
                 )
                 .child(
                     div()
                         .flex()
                         .gap_2()
+                        .child(
+                            button(key("large"), BtnVariant::Outline, BtnSize::Xs, cx)
+                                .tip(tr!("In einem großen Fenster lesen", "Read in a large window"))
+                                .child(lucide("maximize-2").size_3p5())
+                                .child(tr!("Groß öffnen", "Open large"))
+                                .on_click(cx.listener(move |ws, _, _, cx| {
+                                    ws.resources.viewer = Some((large.0.clone(), large.1.clone(), true));
+                                    cx.notify()
+                                })),
+                        )
                         .child(
                             button(key("copy"), BtnVariant::Outline, BtnSize::Xs, cx)
                                 .child(tr!("Kopieren", "Copy"))
@@ -550,6 +569,127 @@ impl Workspace {
         }
         row
     }
+    /// Loads the preview (if it is not there yet) and shows it in the large viewer.
+    fn open_resource_large(&mut self, r: Resource, cx: &mut Context<Self>) {
+        if let Some((id, text)) = &self.resources.preview
+            && *id == r.id
+        {
+            self.resources.viewer = Some((r.name.clone(), text.clone(), true));
+            cx.notify();
+            return;
+        }
+        self.resources.preview = None;
+        self.load_preview(r, true, cx);
+    }
+
+    pub fn close_resource_viewer(&mut self, cx: &mut Context<Self>) {
+        if self.resources.viewer.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub fn resource_viewer_open(&self) -> bool {
+        self.resources.viewer.is_some()
+    }
+
+    /// The large viewer: the whole text (up to 200,000 characters) in a window-sized card, wrap on or off.
+    pub fn render_resource_viewer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (name, text, wrap) = self.resources.viewer.clone()?;
+        let t = cx.tokens().clone();
+        const MAX: usize = 200_000;
+        let cut = text.chars().nth(MAX).is_some();
+        let lines = text.lines().count();
+        let copy = text.clone();
+        let body = div()
+            .mono()
+            .t_px(13., 20.)
+            .p_4()
+            .map(|d| if wrap { d.flex_1().min_w_0() } else { d.whitespace_nowrap().flex_none() })
+            .child(highlight(&text, MAX, &t));
+        let card = div()
+            .id("res-viewer")
+            .occlude()
+            .flex()
+            .flex_col()
+            .h(relative(0.88))
+            .rounded(px(12.))
+            .border_1()
+            .border_color(modal_border(&t))
+            .bg(t.popover)
+            .shadow(modal_shadow(&t))
+            .overflow_hidden()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_2()
+                    .px_4()
+                    .py_2p5()
+                    .border_b_1()
+                    .border_color(t.border)
+                    .child(lucide("file-text").size_4().flex_shrink_0().text_color(t.muted_foreground))
+                    .child(div().min_w_0().flex_1().truncate().t_sm().medium().child(name))
+                    .child(div().flex_shrink_0().mono().t_xs().text_color(t.faint).child(if cut {
+                        trf!("{lines} Zeilen · gekürzt", "{lines} lines · shortened")
+                    } else {
+                        trf!("{lines} Zeilen", "{lines} lines")
+                    }))
+                    .child(
+                        button("res-viewer-wrap", if wrap { BtnVariant::Secondary } else { BtnVariant::GhostMuted }, BtnSize::Xs, cx)
+                            .tip(tr!("Lange Zeilen umbrechen", "Wrap long lines"))
+                            .child(lucide("wrap-text").size_3p5())
+                            .child(tr!("Umbruch", "Wrap"))
+                            .on_click(cx.listener(|ws, _, _, cx| {
+                                if let Some(v) = ws.resources.viewer.as_mut() {
+                                    v.2 = !v.2;
+                                }
+                                cx.notify()
+                            })),
+                    )
+                    .child(
+                        button("res-viewer-copy", BtnVariant::GhostMuted, BtnSize::Xs, cx)
+                            .child(lucide("copy").size_3p5())
+                            .child(tr!("Kopieren", "Copy"))
+                            .on_click(cx.listener(move |ws, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(copy.to_string()));
+                                ws.show_toast(tr!("Kopiert", "Copied"), ToastKind::Plain, cx)
+                            })),
+                    )
+                    .child(
+                        button("res-viewer-close", BtnVariant::GhostMuted, BtnSize::IconXs, cx)
+                            .tip(tr!("Schließen (Esc)", "Close (Esc)"))
+                            .child(lucide("x").size_4())
+                            .on_click(cx.listener(|ws, _, _, cx| ws.close_resource_viewer(cx))),
+                    ),
+            )
+            .child(
+                div()
+                    .id("res-viewer-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .items_start()
+                    .bg(t.muted)
+                    .map(|d| if wrap { d.overflow_y_scroll() } else { d.overflow_scroll() })
+                    .child(body),
+            );
+        Some(
+            div()
+                .id("res-viewer-dim")
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(hsla(0., 0., 0., if t.dark { 0.5 } else { 0.22 }))
+                .on_mouse_down(MouseButton::Left, cx.listener(|ws, _, _, cx| ws.close_resource_viewer(cx)))
+                .child(pop_in(card, "res-viewer-pop", 64., 0.94))
+                .into_any_element(),
+        )
+    }
+
     fn preview_resource(&mut self, r: Resource, cx: &mut Context<Self>) {
         if let Content::Path { folder: true, path, .. } = &r.content {
             cx.reveal_path(Path::new(path));
@@ -560,10 +700,16 @@ impl Workspace {
             cx.notify();
             return;
         }
+        self.load_preview(r, false, cx);
+    }
+
+    fn load_preview(&mut self, r: Resource, large: bool, cx: &mut Context<Self>) {
+        self.resources.pending_large = large;
         self.resources.pending_preview = Some(r.id.clone());
         cx.notify();
         cx.spawn(async move |this, cx| {
             let id = r.id.clone();
+            let r_name = r.name.clone();
             let (result, changed) = cx
                 .background_spawn(async move {
                     let changed = matches!(&r.content,Content::Path{path,modified:Some(old),..} if modified(Path::new(path))!=Some(*old));
@@ -577,7 +723,11 @@ impl Workspace {
                 ws.resources.pending_preview = None;
                 match result {
                     Ok(text) => {
-                        ws.resources.preview = Some((id, text.into()));
+                        let text: std::sync::Arc<str> = text.into();
+                        if std::mem::take(&mut ws.resources.pending_large) {
+                            ws.resources.viewer = Some((r_name, text.clone(), true));
+                        }
+                        ws.resources.preview = Some((id, text));
                         if changed {
                             ws.show_toast(tr!("Seit Verknüpfung geändert", "Changed since linking"), ToastKind::Plain, cx)
                         }
@@ -596,8 +746,8 @@ fn file_is_mail(name: &str) -> bool {
     let s = name.to_lowercase();
     s.ends_with(".msg") || s.ends_with(".eml")
 }
-fn highlight(text: &str, t: &crate::theme::Tokens) -> StyledText {
-    let text: String = text.chars().take(4000).collect();
+fn highlight(text: &str, max_chars: usize, t: &crate::theme::Tokens) -> StyledText {
+    let text: String = text.chars().take(max_chars).collect();
     let mut styles = vec![];
     let mut offset = 0;
     for line in text.split_inclusive('\n') {
@@ -868,13 +1018,10 @@ impl Workspace {
             .find(|(service, _)| *service == s)
             .map(|(_, msg)| msg);
         let install = matches!(status, Some(Ok(Login::Install)));
-        let config = matches!(status, Some(Ok(Login::Client)));
         let title = if self.connections.busy == Some(s) {
             "…"
         } else if install {
             tr!("Installieren & anmelden", "Install & sign in")
-        } else if config {
-            tr!("OAuth-JSON wählen", "Choose OAuth JSON")
         } else if matches!(status, Some(Ok(Login::Account(_)))) {
             tr!("Prüfen", "Check")
         } else {
@@ -886,36 +1033,33 @@ impl Workspace {
                 if ws.connections.busy.is_some() {
                     return;
                 }
-                let pick = config.then(|| {
-                    cx.prompt_for_paths(PathPromptOptions {
-                        files: true,
-                        directories: false,
-                        multiple: false,
-                        prompt: Some(tr!("Google Desktop-OAuth-Client auswählen", "Choose Google desktop OAuth client").into()),
-                    })
-                });
                 ws.connections.busy = Some(s);
                 cx.notify();
                 cx.spawn(async move |this, cx| {
-                    let client = if let Some(pick) = pick {
-                        let Ok(Ok(Some(mut files))) = pick.await else {
-                            this.update(cx, |ws, cx| {
-                                ws.connections.busy = None;
-                                cx.notify()
-                            })
-                            .ok();
-                            return;
-                        };
-                        files.pop()
-                    } else {
-                        None
-                    };
                     let (send, recv) = std::sync::mpsc::channel();
-                    let job = cx.background_spawn(async move { s.connect(install, client, send) });
+                    let job = cx.background_spawn(async move { s.connect(install, send) });
                     loop {
                         match recv.try_recv() {
-                            Ok(url) => {
-                                this.update(cx, |_, cx| cx.open_url(&url)).ok();
+                            Ok(prompt) => {
+                                this.update(cx, |ws, cx| {
+                                    if let Some(code) = &prompt.code {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
+                                        ws.show_toast(
+                                            format!(
+                                                "{} {code} · {}",
+                                                tr!("Code", "Code"),
+                                                tr!(
+                                                    "in die Zwischenablage kopiert – im Browser einfügen",
+                                                    "copied to clipboard – paste it in the browser"
+                                                )
+                                            ),
+                                            ToastKind::Plain,
+                                            cx,
+                                        );
+                                    }
+                                    cx.open_url(&prompt.url)
+                                })
+                                .ok();
                                 break;
                             }
                             Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
@@ -939,7 +1083,6 @@ impl Workspace {
     fn connection_label(&self, s: Service) -> String {
         match self.connections.status.iter().find(|(svc, _)| *svc == s).map(|(_, msg)| msg) {
             Some(Ok(Login::Install)) => format!("{} · {}", s.tool(), tr!("Installation erforderlich", "Installation required")),
-            Some(Ok(Login::Client)) => tr!("Desktop-OAuth-Client von Google auswählen", "Choose a Google desktop OAuth client").into(),
             Some(Ok(Login::Account(account))) => format!("✓ {account}"),
             Some(Err(e)) => e.clone(),
             None => s.tool().into(),

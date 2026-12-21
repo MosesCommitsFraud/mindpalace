@@ -21,7 +21,12 @@ pub fn chat_schema() -> Value {
 }
 
 fn people_legend(data: &MindpalaceData) -> String {
-    data.assignees.iter().filter(|c| data.assignee_info.contains_key(*c)).map(|c| format!("- {}", crate::ai::person_label(data, c))).collect::<Vec<_>>().join("\n")
+    data.assignees
+        .iter()
+        .filter(|c| data.assignee_info.contains_key(*c) || data.me.as_ref() == Some(*c))
+        .map(|c| format!("- {}{}", crate::ai::person_label(data, c), if data.me.as_ref() == Some(c) { " – das ist der Nutzer selbst („ich“, „meine Aufgaben“)" } else { "" }))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// ai.ts buildChatPrompt: `history` are earlier (role, text) turns of the chat.

@@ -93,6 +93,9 @@ impl Workspace {
                 k.push(i.name.to_lowercase());
                 k.extend(i.aliases.iter().map(|a| a.to_lowercase()));
             }
+            if self.data.me.as_deref() == Some(c) {
+                k.push("ich".into());
+            }
             k
         };
         let mut people: Vec<&String> = self.data.assignees.iter().filter(|c| q.is_empty() || keys(c).iter().any(|k| k.contains(&q))).collect();

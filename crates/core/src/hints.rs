@@ -67,7 +67,7 @@ pub fn adopt_assignees(d: &mut MindpalaceData) -> usize {
     let list = adoptable_assignees(d);
     for (id, code) in &list {
         if let Some(e) = d.entries.iter_mut().find(|e| &e.id == id) {
-            e.assignee = Some(code.clone());
+            e.set_who([code.clone()]);
         }
     }
     d.assignee_adoption_dismissed = true;
@@ -369,7 +369,8 @@ pub fn merge_patch(target: &Entry, source: &Entry, ai: Option<&MergeAiResult>, n
     let prio = |e: &Entry| if e.priority > 0 { e.priority } else if e.urgent { 4 } else { 0 };
     out.priority = if task { prio(target).max(prio(source)) } else { 0 };
     out.urgent = out.priority == 4;
-    out.assignee = if task { target.assignee.clone().or_else(|| source.assignee.clone()) } else { None };
+    let who: Vec<String> = if task { target.who().iter().chain(source.who()).cloned().collect() } else { vec![] };
+    out.set_who(who);
     out.original = unique_texts([target.original.as_str(), source.original.as_str()]).join("\n---\n");
     out.updated_at = now;
     out
@@ -378,10 +379,10 @@ pub fn merge_patch(target: &Entry, source: &Entry, ai: Option<&MergeAiResult>, n
 /// actions.ts applyMerge: writes the merged entry, trashes the source and moves links pointing at it to the target.
 pub fn apply_merge(d: &mut MindpalaceData, merged: Entry, source_id: &str, now: i64) {
     let target_id = merged.id.clone();
-    if let Some(a) = &merged.assignee
-        && !d.assignees.contains(a)
-    {
-        d.assignees.push(a.clone());
+    for a in merged.who() {
+        if !d.assignees.contains(a) {
+            d.assignees.push(a.clone());
+        }
     }
     let Some(ti) = d.entries.iter().position(|e| e.id == target_id) else { return };
     d.entries[ti] = merged;

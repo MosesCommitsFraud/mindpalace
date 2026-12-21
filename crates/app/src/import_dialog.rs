@@ -67,9 +67,9 @@ impl Workspace {
         let updates = data.topics.iter().filter(|t| cur_t.contains(t.id.as_str())).count() + data.entries.iter().filter(|e| cur_e.contains(e.id.as_str())).count();
         let new_people: Vec<&String> = data.assignees.iter().filter(|a| !self.data.assignees.contains(a)).collect();
         let mut people: Vec<String> = vec![];
-        for a in data.entries.iter().filter_map(|e| e.assignee.clone()) {
-            if !people.contains(&a) {
-                people.push(a);
+        for a in data.entries.iter().flat_map(|e| e.who()) {
+            if !people.contains(a) {
+                people.push(a.clone());
             }
         }
         let join = |parts: Vec<String>| parts.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");

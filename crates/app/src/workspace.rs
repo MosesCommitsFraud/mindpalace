@@ -170,6 +170,7 @@ fn chat_placeholder() -> &'static str {
 enum KeyScope {
     Settings,
     Menu,
+    Viewer,
     Import,
     Person,
     Palette,
@@ -183,6 +184,7 @@ enum KeyAction {
     SearchSettings,
     CloseMenu,
     CloseImport,
+    CloseViewer,
     ClosePerson,
     SavePerson,
     ClosePalette,
@@ -202,6 +204,7 @@ impl KeyScope {
             (Self::Settings, "f") if ctrl => SearchSettings,
             (Self::Menu, "escape") => CloseMenu,
             (Self::Import, "escape") => CloseImport,
+            (Self::Viewer, "escape") => CloseViewer,
             (Self::Person, "escape") => ClosePerson,
             (Self::Person, "enter") => SavePerson,
             (Self::Palette, "escape") => ClosePalette,
@@ -220,6 +223,8 @@ impl Workspace {
             KeyScope::Settings
         } else if self.ctx_menu.is_some() {
             KeyScope::Menu
+        } else if self.resource_viewer_open() {
+            KeyScope::Viewer
         } else if self.shared.is_some() || self.import.is_some() {
             KeyScope::Import
         } else if self.person_edit.is_some() {
@@ -682,6 +687,34 @@ impl Workspace {
         self.composer.update(cx, |s, cx| s.set_value("", window, cx));
     }
 
+    /// Saves one proposal on its own; the others stay open. The last one closes the card like "Speichern".
+    pub fn accept_draft(&mut self, key: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Formulating::Done { forms, active, note, .. } = &mut self.formulating else { return };
+        let Some(i) = forms.iter().position(|f| f.key == key) else { return };
+        if !forms[i].title_ok(cx) {
+            *active = i;
+            self.drafts_invalid = true;
+            cx.notify();
+            return;
+        }
+        if forms.len() == 1 {
+            self.accept_drafts(window, cx);
+            return;
+        }
+        let draft = forms.remove(i).to_draft(cx);
+        *active = (*active).min(forms.len() - 1);
+        let note = note.clone();
+        let time = self.settings.default_reminder_time().to_string();
+        let source = self.import_source.clone();
+        let label = trf!("„{}“ angelegt", "Added “{}”", draft.title);
+        self.commit_toast(label, move |d| {
+            let ids = mindpalace_core::capture::add_drafts(d, &[draft], &note, &time);
+            for e in d.entries.iter_mut().filter(|e| source.is_some() && ids.contains(&e.id)) {
+                e.source = source.clone();
+            }
+        }, cx);
+    }
+
     pub fn discard_drafts(&mut self, cx: &mut Context<Self>) {
         self.import_source = None;
         self.drafts_invalid = false;
@@ -893,6 +926,7 @@ impl Render for Workspace {
                         cx.notify();
                     }
                     KeyAction::ClosePerson => this.close_person_editor(window, cx),
+                    KeyAction::CloseViewer => this.close_resource_viewer(cx),
                     KeyAction::SavePerson => this.save_person(window, cx),
                     KeyAction::ClosePalette => this.close_palette(window, cx),
                     KeyAction::MovePalette(delta) => this.palette_move(delta, cx),
@@ -1002,6 +1036,7 @@ impl Render for Workspace {
             .children(self.render_person_editor(cx))
             .children(self.render_import_dialog(cx))
             .children(self.render_shared(cx))
+            .children(self.render_resource_viewer(cx))
             .children(self.render_toast(cx))
             .children(self.render_ctx_menu(cx))
             .when(self.settings_open, |d| {
@@ -1022,7 +1057,7 @@ mod shortcut_tests {
         for (key, ctrl) in keys {
             assert_eq!(Main.route(key, ctrl, false, false), None, "{key}");
             assert_eq!(Main.route(key, ctrl, true, false), Some(Workspace), "{key}");
-            for scope in [Menu, Import, Person, Palette, Onboarding] {
+            for scope in [Menu, Viewer, Import, Person, Palette, Onboarding] {
                 assert_eq!(scope.route(key, ctrl, true, false), None, "{scope:?} {key}");
             }
         }
@@ -1035,7 +1070,7 @@ mod shortcut_tests {
         assert_eq!(Settings.route("k", true, true, false), None);
         assert_eq!(Palette.route("down", false, false, true), Some(MovePalette(1)));
         assert_eq!(Person.route("enter", false, false, false), Some(SavePerson));
-        let actions = [(Settings, CloseSettings), (Menu, CloseMenu), (Import, CloseImport),
+        let actions = [(Settings, CloseSettings), (Menu, CloseMenu), (Viewer, CloseViewer), (Import, CloseImport),
             (Person, ClosePerson), (Palette, ClosePalette), (Main, Workspace)];
         for (scope, action) in actions {
             assert_eq!(scope.route("escape", false, false, false), Some(action));

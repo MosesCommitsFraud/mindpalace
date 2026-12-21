@@ -164,7 +164,7 @@ pub fn build_formulate_prompt_with(note: &str, data: &MindpalaceData, topic_id: 
         .map(|code| {
             let mut count: HashMap<&str, usize> = HashMap::new();
             for e in &data.entries {
-                if e.assignee.as_deref() == Some(code.as_str())
+                if e.has_assignee(code)
                     && let Some(t) = e.topic_id.as_deref()
                     && live_ids.contains(t)
                     && is_open_task(e)
@@ -193,9 +193,9 @@ pub fn build_formulate_prompt_with(note: &str, data: &MindpalaceData, topic_id: 
             .iter()
             .filter(|e| e.topic_id.as_ref().is_some_and(|t| ids.contains(t)) && is_open_task(e))
             .take(30)
-            .map(|e| match &e.assignee {
-                Some(a) => format!("- {} [{a}]", e.title),
-                None => format!("- {}", e.title),
+            .map(|e| match e.who_label() {
+                a if !a.is_empty() => format!("- {} [{a}]", e.title),
+                _ => format!("- {}", e.title),
             })
             .collect();
         let name = data.topic(tid).map(|t| t.name.as_str()).unwrap_or("");
@@ -208,6 +208,10 @@ pub fn build_formulate_prompt_with(note: &str, data: &MindpalaceData, topic_id: 
 
     let list = |v: &[String], empty: &str| if v.is_empty() { format!("- {empty}") } else { v.iter().map(|x| format!("- {x}")).collect::<Vec<_>>().join("\n") };
 
+    let me_rule = match data.me.as_deref().filter(|m| !m.is_empty()) {
+        Some(me) => format!("\n- Der Nutzer selbst hat das Kürzel {me}. Spricht die Notiz von „ich“, „mir“, „mich“ als Zuständigem („ich muss …“, „ich soll …“, „erinnere mich an …“, „@ich“), ist {me} der Bearbeiter (auch zusammen mit anderen)."),
+        None => String::new(),
+    };
     let style_rules = style_rules();
     format!(
         "{intro}
@@ -224,7 +228,7 @@ Regeln für die Einträge:
 - topicPath: passendes vorhandenes Thema als vollständiger Pfad mit „ › “ als Trenner. Passt keines, schlage ein neues vor (auch als Unterthema eines vorhandenen, z. B. „Vertrieb › Angebote“). Leer lassen nur, wenn wirklich nichts passt.
 - due: Fälligkeitsdatum als YYYY-MM-DD, wenn ein Termin genannt wird (relative Angaben wie „freitag“, „morgen“, „nächste woche“ in echtes Datum umrechnen; „freitag“ = der nächste kommende Freitag). Sonst leerer String.
 - urgent: true bei „dringend“, „asap“, „sofort“, „heute noch“, „!!“ o. ä. Nur für Aufgaben.
-- assignee: Nur bei Aufgaben. Kürzel des Bearbeiters, wenn die Notiz eine Person aus „Bekannte Personen“ nennt – per Kürzel („@MF“, „MF soll …“, „von MF“) oder per Name („Lena muss noch …“, „Krüger kümmert sich“, „bei Leni nachfragen“). Gib immer das Kürzel aus, GENAU so wie in der Liste, nie den Namen. Sonst leer.
+- assignee: Nur bei Aufgaben. Kürzel des Bearbeiters, wenn die Notiz eine Person aus „Bekannte Personen“ nennt – per Kürzel („@MF“, „MF soll …“, „von MF“) oder per Name („Lena muss noch …“, „Krüger kümmert sich“, „bei Leni nachfragen“). Gib immer das Kürzel aus, GENAU so wie in der Liste, nie den Namen. Sind mehrere Personen gemeinsam zuständig („MF und Lena sollen …“), alle Kürzel mit Komma getrennt („MF, LK“). Sonst leer.{me_rule}
 - Termine, Vorstellungen, Besuche, Präsentationen und Meetings, die jemand vorbereiten oder wahrnehmen muss, sind Aufgaben (z. B. „Produktvorstellung bei Kunde X“).
 - subtasks: nur bei Aufgaben, sonst leer.
 {RECURRENCE_RULE}
@@ -294,8 +298,8 @@ pub fn build_entries_summary_prompt(data: &MindpalaceData, what: &str, list: &[&
     let fmt = |e: &crate::model::Entry| {
         let state = if e.is_task() { if e.done { "erledigt" } else if e.urgent { "offen, dringend" } else { "offen" } } else { "Gedanke" };
         let mut s = format!("- [{state}] {}", e.title);
-        if let Some(a) = &e.assignee {
-            s += &format!(" [{a}]");
+        if e.has_any_assignee() {
+            s += &format!(" [{}]", e.who_label());
         }
         if let Some(d) = &e.due {
             s += &format!(" (fällig {d})");

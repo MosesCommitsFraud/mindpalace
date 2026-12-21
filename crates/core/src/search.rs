@@ -147,7 +147,7 @@ impl Bm25 {
 pub fn entry_tokens(e: &Entry, idx: &TopicIndex) -> Vec<String> {
     let title = tokenize(&e.title);
     let path = e.topic_id.as_deref().map(|t| tokenize(&idx.path_label(Some(t)))).unwrap_or_default();
-    let who: Vec<String> = e.assignee.as_deref().map(|a| vec![fold(a)]).unwrap_or_default();
+    let who: Vec<String> = e.who().iter().map(|a| fold(a)).collect();
     let mut out = vec![];
     for _ in 0..3 {
         out.extend(title.iter().cloned());
@@ -239,7 +239,7 @@ fn fact_line(e: &Entry, idx: &TopicIndex, today: NaiveDate) -> String {
         Some(if task { if e.done { "erledigt" } else { "offen" } } else { "Gedanke" }.to_string()),
         (e.urgent && !e.done).then(|| "dringend".to_string()),
         e.due.as_deref().filter(|d| !d.is_empty()).map(|d| format!("fällig {}", due_label(d, today))),
-        e.assignee.as_deref().filter(|a| !a.is_empty()).map(|a| format!("@{a}")),
+        (!e.who().is_empty()).then(|| e.who().iter().map(|a| format!("@{a}")).collect::<Vec<_>>().join(" ")),
         e.archived.then(|| "archiviert".to_string()),
     ]
     .into_iter()
@@ -347,7 +347,10 @@ pub fn build_chat_context(question: &str, data: &MindpalaceData, opts: &ContextO
     let fq = fold(question);
     let qwords: HashSet<&str> = words(&fq).collect();
 
-    let assignee_hits: Vec<&String> = data.assignees.iter().filter(|a| qwords.contains(fold(a).as_str())).collect();
+    // "was muss ich …", "meine Aufgaben": the user's own code
+    let me_asked = ["ich", "mir", "mich", "meine", "meinen", "mein"].iter().any(|w| qwords.contains(*w));
+    let assignee_hits: Vec<&String> =
+        data.assignees.iter().filter(|a| qwords.contains(fold(a).as_str()) || (me_asked && data.me.as_ref() == Some(*a))).collect();
     let topic_hits: Vec<&crate::model::Topic> = data
         .topics
         .iter()
@@ -390,7 +393,7 @@ pub fn build_chat_context(question: &str, data: &MindpalaceData, opts: &ContextO
         score.add(id, 1.);
     }
     for e in &pool {
-        if e.assignee.as_ref().is_some_and(|a| assignee_hits.contains(&a)) {
+        if e.who().iter().any(|a| assignee_hits.contains(&a)) {
             score.add(&e.id, 0.8);
         }
         if since.is_some_and(|s| e.created_at.max(e.updated_at) >= s) {
@@ -441,7 +444,7 @@ pub fn build_chat_context(question: &str, data: &MindpalaceData, opts: &ContextO
     if date_q || open_q || !assignee_hits.is_empty() || since.is_some() {
         let open: Vec<&Entry> = pool.iter().copied().filter(|e| e.is_task() && !e.done).collect();
         let in_scope = |e: &Entry| -> bool {
-            (topic_entry_ids.is_empty() || topic_entry_ids.contains(&e.id)) && (assignee_hits.is_empty() || e.assignee.as_ref().is_some_and(|a| assignee_hits.contains(&a)))
+            (topic_entry_ids.is_empty() || topic_entry_ids.contains(&e.id)) && (assignee_hits.is_empty() || e.who().iter().any(|a| assignee_hits.contains(&a)))
         };
         fn scoped<'a>(list: Vec<&'a Entry>, f: &dyn Fn(&Entry) -> bool) -> Vec<&'a Entry> {
             list.into_iter().filter(|e| f(e)).collect()
@@ -473,11 +476,11 @@ pub fn build_chat_context(question: &str, data: &MindpalaceData, opts: &ContextO
                 facts.extend(recent.iter().take(40).map(|e| fact_line(e, &idx, today)));
             }
         }
-        let counts = data.assignees.iter().map(|a| format!("{a}: {}", open.iter().filter(|e| e.assignee.as_ref() == Some(a)).count())).collect::<Vec<_>>().join(", ");
+        let counts = data.assignees.iter().map(|a| format!("{a}: {}", open.iter().filter(|e| e.has_assignee(a)).count())).collect::<Vec<_>>().join(", ");
         facts.push(format!(
             "Offene Aufgaben insgesamt je Bearbeiter (alle Themen): {}; ohne Bearbeiter: {}.",
             if counts.is_empty() { "–".to_string() } else { counts },
-            open.iter().filter(|e| e.assignee.as_deref().is_none_or(str::is_empty)).count()
+            open.iter().filter(|e| e.who().is_empty()).count()
         ));
         // Facts can be long: add line by line until their budget (40 %) is used.
         let budget = max_tokens * 2 / 5;

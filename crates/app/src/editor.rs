@@ -19,7 +19,7 @@ pub struct EditDraft {
     pub topic: Option<String>,
     pub due: String,
     pub priority: u8,
-    pub assignee: String,
+    pub assignees: Vec<String>,
     pub remind: String,
     pub recurrence: String,
     pub title: Entity<InputState>,
@@ -30,41 +30,30 @@ pub struct EditDraft {
     pub known_subtasks: Vec<String>,
 }
 
-/// "@MS Titel": a leading or trailing @-tag sets the assignee (Assignee.tsx parseAssigneeTag).
-fn parse_assignee_tag(title: &str) -> (String, Option<String>) {
-    let mut code = None;
-    let words: Vec<&str> = title
-        .split_whitespace()
-        .filter(|w| {
-            if code.is_none()
-                && let Some(c) = w.strip_prefix('@')
-            {
-                let c = c.trim_matches(|ch: char| !ch.is_alphanumeric()).to_uppercase();
-                if !c.is_empty() && c.len() <= 8 {
-                    code = Some(c);
-                    return false;
-                }
-            }
-            true
-        })
-        .collect();
-    (words.join(" "), code)
-}
-
 impl Workspace {
-    /// AssigneeChips: "Ohne" plus every person as a clickable pill, the picked one in the person's colour.
-    pub fn assignee_chips(&self, prefix: String, current: &str, on_pick: impl Fn(&mut Workspace, String) + Clone + 'static, cx: &mut Context<Self>) -> Div {
+    /// AssigneeChips: "Ohne" plus every person as a pill that toggles them (several at once), picked ones in
+    /// the person's colour. `on_pick` gets the new list.
+    pub fn assignee_chips(&self, prefix: String, current: &[String], on_pick: impl Fn(&mut Workspace, Vec<String>) + Clone + 'static, cx: &mut Context<Self>) -> Div {
         let t = cx.tokens().clone();
         let mut codes = self.data.assignees.clone();
-        if !current.is_empty() && !codes.contains(&current.to_string()) {
-            codes.push(current.to_string());
+        for c in current {
+            if !codes.contains(c) {
+                codes.push(c.clone());
+            }
         }
         let mut row = div().flex().flex_wrap().items_center().gap_1();
         for (i, code) in std::iter::once(String::new()).chain(codes).enumerate() {
-            let on = current == code;
+            let on = if code.is_empty() { current.is_empty() } else { current.contains(&code) };
             let hover = t.accent;
-            let c = code.clone();
+            let next: Vec<String> = if code.is_empty() {
+                vec![]
+            } else if on {
+                current.iter().filter(|c| **c != code).cloned().collect()
+            } else {
+                current.iter().cloned().chain(std::iter::once(code.clone())).collect()
+            };
             let pick = on_pick.clone();
+            let me = !code.is_empty() && self.data.me.as_ref() == Some(&code);
             row = row.child(
                 div()
                     .id(SharedString::from(format!("{prefix}-{i}")))
@@ -88,9 +77,10 @@ impl Workspace {
                             d.bg(bg).text_color(fg).border_color(a(fg, 0.5))
                         }
                     })
+                    .when(me, |d| d.tip(tr!("Das bist du", "That's you")))
                     .child(if code.is_empty() { tr!("Ohne", "None").to_string() } else { code.clone() })
                     .on_click(cx.listener(move |ws, _, _, cx| {
-                        pick(ws, c.clone());
+                        pick(ws, next.clone());
                         cx.notify();
                     })),
             );
@@ -118,7 +108,7 @@ impl Workspace {
             topic: e.topic_id.clone(),
             due: e.due.clone().unwrap_or_default(),
             priority: e.priority,
-            assignee: e.assignee.clone().unwrap_or_default(),
+            assignees: e.who().to_vec(),
             remind: e.remind_at.map(time::to_local_input).unwrap_or_default(),
             recurrence: reminders::recurrence_to_string(e.recurrence.as_ref()),
             title,
@@ -139,7 +129,7 @@ impl Workspace {
 
     pub fn save_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ed) = self.edit.as_ref() else { return };
-        let (title, tag) = parse_assignee_tag(&ed.title.read(cx).value());
+        let (title, tags) = capture::strip_tags(&self.data, &ed.title.read(cx).value());
         if title.trim().is_empty() {
             return;
         }
@@ -152,8 +142,9 @@ impl Workspace {
             .map(|b| b.trim().trim_start_matches(['-', '•', '*']).trim().to_string())
             .filter(|b| !b.is_empty())
             .collect();
-        let (id, kind, topic, due, priority, assignee, remind, recurrence) =
-            (ed.id.clone(), ed.kind, ed.topic.clone(), ed.due.clone(), ed.priority, ed.assignee.clone(), ed.remind.clone(), ed.recurrence.clone());
+        let (id, kind, topic, due, priority, mut who, remind, recurrence) =
+            (ed.id.clone(), ed.kind, ed.topic.clone(), ed.due.clone(), ed.priority, ed.assignees.clone(), ed.remind.clone(), ed.recurrence.clone());
+        who.extend(tags);
         let subtasks: Vec<Subtask> = ed.subtasks.iter().map(|s| Subtask { id: s.id.clone(), text: s.input.read(cx).value().trim().to_string(), done: s.done }).collect();
         let known = ed.known_subtasks.clone();
         let task = kind == EntryKind::Aufgabe;
@@ -161,11 +152,11 @@ impl Workspace {
         self.commit(
             trf!("„{title}“ bearbeitet", "Edited “{title}”"),
             move |d| {
-                let a = if task { tag.or((!assignee.is_empty()).then_some(assignee)) } else { None };
-                if let Some(a) = &a
-                    && !d.assignees.contains(a)
-                {
-                    d.assignees.push(a.clone());
+                let who = if task { who } else { vec![] };
+                for a in &who {
+                    if !d.assignees.contains(a) {
+                        d.assignees.push(a.clone());
+                    }
                 }
                 let Some(e) = d.entries.iter_mut().find(|e| e.id == id) else { return };
                 e.kind = kind;
@@ -177,7 +168,7 @@ impl Workspace {
                 let p = if task { priority } else { 0 };
                 e.priority = p;
                 e.urgent = p == 4;
-                e.assignee = a;
+                e.set_who(who);
                 e.topic_id = topic;
                 e.remind_at = time::from_local_input(&remind);
                 e.recurrence = if task { capture::parse_recurrence(&recurrence) } else { None };
@@ -195,7 +186,7 @@ impl Workspace {
         let t = cx.tokens().clone();
         let task = ed.kind == EntryKind::Aufgabe;
         let entry = self.data.entries.iter().find(|e| e.id == ed.id);
-        let title_ok = !parse_assignee_tag(&ed.title.read(cx).value()).0.trim().is_empty();
+        let title_ok = !capture::strip_tags(&self.data, &ed.title.read(cx).value()).0.trim().is_empty();
 
         let kind_sel = select(
             "ed-kind",
@@ -262,9 +253,9 @@ impl Workspace {
             },
             cx,
         );
-        let chips = self.assignee_chips("ed-as".into(), &ed.assignee, |ws, code| {
+        let chips = self.assignee_chips("ed-as".into(), &ed.assignees, |ws, codes| {
             if let Some(ed) = ws.edit.as_mut() {
-                ed.assignee = code;
+                ed.assignees = codes;
             }
         }, cx);
         let remind_picker = date_picker(

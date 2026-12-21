@@ -313,44 +313,23 @@ impl Render for QuickCapture {
     }
 }
 
-/// Assignee.tsx parseAssigneeTag: the first "@CODE" sets the assignee and is removed from the text.
-fn parse_tag(text: &str) -> (String, Option<String>) {
-    let mut code = None;
-    let words: Vec<&str> = text
-        .split(' ')
-        .filter(|w| {
-            if code.is_none()
-                && let Some(c) = w.strip_prefix('@')
-            {
-                let c = c.trim_matches(|ch: char| !ch.is_alphanumeric()).to_uppercase();
-                if !c.is_empty() && c.chars().count() <= 8 {
-                    code = Some(c);
-                    return false;
-                }
-            }
-            true
-        })
-        .collect();
-    (words.join(" ").trim().to_string(), code)
-}
-
 impl Workspace {
     /// lib/quickCapture.ts handleQuickCapture.
     pub fn quick_capture(&mut self, note: String, topic: Option<String>, cx: &mut Context<Self>) {
         let topic = topic.filter(|id| self.data.topics.iter().any(|t| &t.id == id));
         // raw entry like "Direkt speichern": an @-tag makes it a task, otherwise a thought
-        let (clean, assignee) = parse_tag(&note);
+        let (clean, assignees) = capture::strip_tags(&self.data, &note);
         let mut lines = clean.lines();
         let first = lines.next().unwrap_or("").trim().to_string();
         let long = first.chars().count() > 90;
-        let kind = if assignee.is_some() { EntryKind::Aufgabe } else { EntryKind::Gedanke };
+        let kind = if !assignees.is_empty() { EntryKind::Aufgabe } else { EntryKind::Gedanke };
         let draft = Draft {
             kind,
             title: if long { format!("{} …", first.chars().take(87).collect::<String>()) } else { first },
             body: if lines.next().is_some() || long { clean.clone() } else { String::new() },
             topic_path: topic.as_deref().map(|id| self.data.topic_path(id)).unwrap_or_default(),
             urgent: kind == EntryKind::Aufgabe && capture::looks_urgent(&note),
-            assignee: assignee.unwrap_or_default(),
+            assignees,
             ..Default::default()
         };
         if draft.title.trim().is_empty() {
@@ -405,11 +384,17 @@ impl Workspace {
                     d.entries.iter().find(|e| e.id == id).and_then(|e| e.topic_id.clone())
                 };
                 let task = first.kind == EntryKind::Aufgabe;
-                let assignee = if task { (!first.assignee.is_empty()).then(|| first.assignee.clone()).or_else(|| capture::inherited_assignee(d, topic_id.as_deref())) } else { None };
-                if let Some(a) = &assignee
-                    && !d.assignees.contains(a)
-                {
-                    d.assignees.push(a.clone());
+                let who: Vec<String> = if !task {
+                    vec![]
+                } else if !first.assignees.is_empty() {
+                    first.assignees.clone()
+                } else {
+                    capture::inherited_assignee(d, topic_id.as_deref()).into_iter().collect()
+                };
+                for a in &who {
+                    if !d.assignees.contains(a) {
+                        d.assignees.push(a.clone());
+                    }
                 }
                 let now = time::now_ms();
                 let Some(e) = d.entries.iter_mut().find(|e| e.id == id) else { return };
@@ -423,7 +408,7 @@ impl Workspace {
                 e.priority = if urgent { 4 } else { 0 };
                 e.urgent = urgent;
                 e.subtasks = if task { first.subtasks.iter().filter(|s| !s.trim().is_empty()).map(|s| mindpalace_core::model::Subtask { id: mindpalace_core::model::uid(), text: s.trim().to_string(), done: false }).collect() } else { vec![] };
-                e.assignee = assignee;
+                e.set_who(who);
                 e.recurrence = if task { first.recurrence.clone() } else { None };
                 if task && e.remind_at.is_none() {
                     e.remind_at = mindpalace_core::reminders::default_remind_at(e.due.as_deref(), &time_s, now);

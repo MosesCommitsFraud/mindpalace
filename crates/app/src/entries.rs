@@ -125,8 +125,8 @@ impl Workspace {
     fn list_filter(&self, e: &Entry) -> bool {
         let a = match self.assignee_filter.as_deref() {
             None => true,
-            Some("__none") => e.is_task() && e.assignee.is_none(),
-            Some(code) => e.assignee.as_deref() == Some(code),
+            Some("__none") => e.is_task() && !e.has_any_assignee(),
+            Some(code) => e.has_assignee(code),
         };
         self.filter.matches(e) && a
     }
@@ -294,7 +294,7 @@ impl Workspace {
         // (tasks, open tasks) of a person in this view
         let count = |code: Option<&str>| {
             let mut n = (0, 0);
-            for e in base.iter().filter(|e| e.is_task() && e.assignee.as_deref() == code) {
+            for e in base.iter().filter(|e| e.is_task() && code.map_or(!e.has_any_assignee(), |c| e.has_assignee(c))) {
                 n.0 += 1;
                 n.1 += is_open_task(e) as usize;
             }
@@ -794,7 +794,7 @@ impl Workspace {
         let lit = a(t.foreground, if t.dark { 0.18 } else { 0.12 });
         let c = code.to_string();
         div()
-            .id(SharedString::from(format!("assignee-{entry_id}")))
+            .id(SharedString::from(format!("assignee-{entry_id}-{code}")))
             .flex()
             .h_5()
             .flex_shrink_0()
@@ -887,7 +887,7 @@ impl Workspace {
             );
         }
         // narrow rows keep only "Mehr"
-        if md && is_task && !e.done && e.assignee.is_none() {
+        if md && is_task && !e.done && !e.has_any_assignee() {
             count += 1.;
             actions = actions.child(act(format!("assign-{}", e.id), "user-round-plus", cx).tip(tr!("Bearbeiter zuweisen", "Assign someone")));
         }
@@ -1057,7 +1057,7 @@ impl Workspace {
                                                 .child(time::format_due(&due)),
                                         )
                                     })
-                                    .when_some(e.assignee.clone().filter(|_| is_task), |d, code| d.child(self.assignee_tag(&e.id, &code, cx)))
+                                    .when(is_task, |d| d.children(e.who().iter().map(|code| self.assignee_tag(&e.id, code, cx))))
                                     // the marks move aside for the actions, into the room the title left
                                     .relative()
                                     .map(|d| match in_out.clone().filter(|_| busy.is_none()) {

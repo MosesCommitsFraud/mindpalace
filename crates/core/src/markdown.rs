@@ -83,7 +83,7 @@ fn entry_md(e: &Entry) -> String {
     if let Some(d) = &e.due {
         meta.push(trf!("fällig {d}", "due {d}"));
     }
-    let assignee = e.assignee.as_deref().map(|a| format!(" [{a}]")).unwrap_or_default();
+    let assignee = if e.has_any_assignee() { format!(" [{}]", e.who_label()) } else { String::new() };
     if e.is_task() {
         let m = if meta.is_empty() { String::new() } else { format!(" — {}", meta.join(", ")) };
         lines.push(format!("- [{}] {}{assignee}{m}", if e.done { "x" } else { " " }, e.title));

@@ -91,7 +91,7 @@ fn decode(link: &str) -> Option<Draft> {
         due: data.due,
         priority: data.priority,
         urgent: data.priority == 4,
-        assignee: String::new(),
+        assignees: vec![],
         recurrence: None,
     })
 }
@@ -257,7 +257,7 @@ mod tests {
         let link = encode(&entry).unwrap();
         let mut clean = entry.clone();
         clean.original.clear();
-        clean.assignee = None;
+        clean.set_who(Vec::<String>::new());
         clean.topic_id = None;
         clean.id.clear();
         assert_eq!(encode(&clean).unwrap(), link);

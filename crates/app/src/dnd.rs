@@ -231,7 +231,7 @@ impl Render for EntryGhost {
 /// Makes `el` draggable as an entry; the drag shows a compact card of the entry.
 pub fn drag_entry(el: Stateful<Div>, e: &mindpalace_core::model::Entry) -> Stateful<Div> {
     let due = e.due.as_deref().filter(|_| !e.done).map(mindpalace_core::time::format_due);
-    let ghost = (e.title.clone(), e.is_task(), e.done, e.priority, due, e.assignee.clone().filter(|_| e.is_task()));
+    let ghost = (e.title.clone(), e.is_task(), e.done, e.priority, due, e.assignee.clone().filter(|_| e.is_task()).map(|c| if e.who().len() > 1 { format!("{c} +{}", e.who().len() - 1) } else { c }));
     let meta = (e.id.clone(), e.topic_id.clone(), e.is_task(), e.done);
     el.on_drag(DraggedEntry { id: e.id.clone() }, move |_, _, _, cx| {
         ENTRY_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -239,7 +239,7 @@ pub fn drag_entry(el: Stateful<Div>, e: &mindpalace_core::model::Entry) -> State
         let (title, task, done, priority, due, code) = ghost.clone();
         let t = cx.tokens().clone();
         let assignee = code.map(|c| {
-            let (bg, fg) = crate::entries::assignee_tint(&c, &mindpalace_core::model::MindpalaceData::default(), &t);
+            let (bg, fg) = crate::entries::assignee_tint(c.split(' ').next().unwrap_or(&c), &mindpalace_core::model::MindpalaceData::default(), &t);
             (c, bg, fg)
         });
         cx.new(|_| EntryGhost { title, task, done, priority, due, assignee })

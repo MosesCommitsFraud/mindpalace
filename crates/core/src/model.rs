@@ -80,7 +80,12 @@ pub struct Entry {
     pub done: bool,
     pub done_at: Option<i64>,
     pub subtasks: Vec<Subtask>,
+    /// The first assignee (the field older versions read and write); all of them are in `assignees`.
+    /// Read through `who()`, change through `set_who()`.
     pub assignee: Option<String>,
+    /// Every assignee when there are several (first = `assignee`); empty with zero or one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub assignees: Vec<String>,
     pub pinned: bool,
     pub archived: bool,
     pub archived_at: Option<i64>,
@@ -100,6 +105,33 @@ pub struct Entry {
 impl Entry {
     pub fn is_task(&self) -> bool {
         self.kind == EntryKind::Aufgabe
+    }
+    /// All assignees, first one first. A list another version left behind (first no longer matching
+    /// `assignee`) is ignored.
+    pub fn who(&self) -> &[String] {
+        if self.assignees.len() > 1 && self.assignees.first() == self.assignee.as_ref() { &self.assignees } else { self.assignee.as_slice() }
+    }
+    pub fn has_assignee(&self, code: &str) -> bool {
+        self.who().iter().any(|c| c == code)
+    }
+    pub fn has_any_assignee(&self) -> bool {
+        self.assignee.is_some()
+    }
+    /// Sets the assignees (empty codes and repeats dropped, order kept).
+    pub fn set_who(&mut self, codes: impl IntoIterator<Item = String>) {
+        let mut v: Vec<String> = vec![];
+        for c in codes {
+            let c = c.trim().to_string();
+            if !c.is_empty() && !v.contains(&c) {
+                v.push(c);
+            }
+        }
+        self.assignee = v.first().cloned();
+        self.assignees = if v.len() > 1 { v } else { vec![] };
+    }
+    /// "MS, LK" for display and text exports.
+    pub fn who_label(&self) -> String {
+        self.who().join(", ")
     }
     pub fn subtasks_done(&self) -> usize {
         self.subtasks.iter().filter(|s| s.done).count()
@@ -166,6 +198,9 @@ pub struct MindpalaceData {
     pub assignee_info: BTreeMap<String, AssigneeInfo>,
     pub snoozed_stale_hint: BTreeMap<String, i64>,
     pub assignee_adoption_dismissed: bool,
+    /// The user's own code: "ich", "mir", "@ich" in a note mean this person.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub me: Option<String>,
     pub view_summaries: BTreeMap<String, TopicSummary>,
     pub ignored_duplicates: Vec<String>,
     #[serde(flatten)]
@@ -184,6 +219,7 @@ impl Default for MindpalaceData {
             assignee_info: BTreeMap::new(),
             snoozed_stale_hint: BTreeMap::new(),
             assignee_adoption_dismissed: false,
+            me: None,
             view_summaries: BTreeMap::new(),
             ignored_duplicates: vec![],
             extra: Map::new(),

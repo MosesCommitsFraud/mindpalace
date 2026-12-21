@@ -88,6 +88,9 @@ pub fn resolve_formulated(entries: Vec<FormulatedEntry>, data: &MindpalaceData) 
         }
     }
     let code_of = |raw: &str| -> String {
+        if let Some(me) = me_code(data, raw) {
+            return me;
+        }
         let k = norm(raw.trim_start_matches('@'));
         people.get(&k).map(|s| s.to_string()).or_else(|| by_person.get(&k).copied().flatten().map(String::from)).unwrap_or_else(|| raw.to_string())
     };
@@ -98,11 +101,66 @@ pub fn resolve_formulated(entries: Vec<FormulatedEntry>, data: &MindpalaceData) 
                 x.topic_path = topic_path_of(&x.topic_path);
             }
             if !x.assignee.is_empty() {
-                x.assignee = code_of(&x.assignee);
+                x.assignee = split_codes(&x.assignee).iter().map(|c| code_of(c)).collect::<Vec<_>>().join(", ");
             }
             x
         })
         .collect()
+}
+
+/// "MS, LK", "MS und LK", "MS/LK" → ["MS", "LK"].
+pub fn split_codes(s: &str) -> Vec<String> {
+    s.replace(" und ", ",").replace(" and ", ",").split([',', ';', '&', '+', '/']).map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect()
+}
+
+/// "ich", "mir", "@ich", "me" … → the user's own code, when one is set.
+pub fn me_code(data: &MindpalaceData, word: &str) -> Option<String> {
+    let me = data.me.as_ref().filter(|m| !m.is_empty())?;
+    is_me_word(word).then(|| me.clone())
+}
+
+fn is_me_word(word: &str) -> bool {
+    let w = word.trim().trim_start_matches('@').trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+    matches!(w.as_str(), "ich" | "mir" | "mich" | "me" | "myself" | "selbst")
+}
+
+/// The code an "@…" word stands for: "@ich" is the user's own code (no tag while none is set).
+fn tag_code(data: &MindpalaceData, word: &str) -> Option<String> {
+    let w = word.strip_prefix('@')?;
+    if is_me_word(w) {
+        return me_code(data, w);
+    }
+    let c = w.trim_matches(|ch: char| !ch.is_alphanumeric()).to_uppercase();
+    (!c.is_empty() && c.chars().count() <= 8).then_some(c)
+}
+
+/// Every "@CODE" in a note (Assignee.tsx parseAssigneeTag, several allowed).
+pub fn note_tags(data: &MindpalaceData, note: &str) -> Vec<String> {
+    let mut v: Vec<String> = vec![];
+    for c in note.split_whitespace().filter_map(|w| tag_code(data, w)) {
+        if !v.contains(&c) {
+            v.push(c);
+        }
+    }
+    v
+}
+
+/// Removes every "@CODE" from a text: (text without them, codes in order).
+pub fn strip_tags(data: &MindpalaceData, text: &str) -> (String, Vec<String>) {
+    let mut codes: Vec<String> = vec![];
+    let words: Vec<&str> = text
+        .split(' ')
+        .filter(|w| match tag_code(data, w) {
+            Some(c) => {
+                if !codes.contains(&c) {
+                    codes.push(c);
+                }
+                false
+            }
+            None => true,
+        })
+        .collect();
+    (words.join(" ").trim().to_string(), codes)
 }
 
 /// model.ts findTopicByPath (case-insensitive, segment by segment).
@@ -168,7 +226,7 @@ pub struct Draft {
     pub due: String,
     pub urgent: bool,
     pub subtasks: Vec<String>,
-    pub assignee: String,
+    pub assignees: Vec<String>,
     pub recurrence: Option<Recurrence>,
     /// 0-4 as picked in the proposal form; 0 falls back to `urgent` (4) for drafts nobody edited.
     pub priority: u8,
@@ -180,8 +238,7 @@ pub fn to_drafts(entries: Vec<FormulatedEntry>, note: &str, data: &MindpalaceDat
     let idx = TopicIndex::new(&data.topics);
     // Whole-note hints are ambiguous once the model has split the input.
     let single = entries.len() == 1;
-    let tag = note.split_whitespace().find_map(|w| w.strip_prefix('@')).filter(|_| single)
-        .map(|c| c.trim_matches(|ch: char| !ch.is_alphanumeric()).to_uppercase()).filter(|c| !c.is_empty() && c.len() <= 8);
+    let tags = if single { note_tags(data, note) } else { vec![] };
     entries
         .into_iter()
         .map(|x| {
@@ -193,11 +250,21 @@ pub fn to_drafts(entries: Vec<FormulatedEntry>, note: &str, data: &MindpalaceDat
                 None => context_topic.map(|t| idx.path_label(Some(t))).unwrap_or_default(),
             };
             let topic = find_topic_by_path(data, &topic_path).map(|t| t.id.clone());
-            let assignee = if task {
-                let a = if !x.assignee.is_empty() { Some(x.assignee.clone()) } else { tag.clone().or_else(|| inherited_assignee(data, topic.as_deref())) };
-                a.map(|a| a.trim_start_matches('@').to_uppercase()).unwrap_or_default()
+            let assignees = if task {
+                let mut a = split_codes(&x.assignee);
+                a.extend(tags.iter().cloned());
+                if a.is_empty() {
+                    a.extend(inherited_assignee(data, topic.as_deref()));
+                }
+                let mut out: Vec<String> = vec![];
+                for c in a.iter().map(|c| me_code(data, c).unwrap_or_else(|| c.trim_start_matches('@').to_uppercase())) {
+                    if !out.contains(&c) {
+                        out.push(c);
+                    }
+                }
+                out
             } else {
-                String::new()
+                vec![]
             };
             let due_ok = x.due.len() == 10 && chrono::NaiveDate::parse_from_str(&x.due, "%Y-%m-%d").is_ok();
             Draft {
@@ -209,7 +276,7 @@ pub fn to_drafts(entries: Vec<FormulatedEntry>, note: &str, data: &MindpalaceDat
                 due: if due_ok { x.due } else { String::new() },
                 urgent: task && (x.urgent || (single && looks_urgent(note))),
                 subtasks: if task { x.subtasks } else { vec![] },
-                assignee,
+                assignees,
                 recurrence: if task { parse_recurrence(&x.recurrence) } else { None },
                 priority: 0,
             }
@@ -246,11 +313,17 @@ pub fn add_drafts(d: &mut MindpalaceData, drafts: &[Draft], original: &str, defa
             find_topic_by_path(d, &x.topic_path).map(|t| t.id.clone()).or_else(|| ensure_topic_path(d, &x.topic_path))
         };
         let task = x.kind == EntryKind::Aufgabe;
-        let assignee = if task { (!x.assignee.is_empty()).then(|| x.assignee.clone()).or_else(|| inherited_assignee(d, topic_id.as_deref())) } else { None };
-        if let Some(a) = &assignee
-            && !d.assignees.contains(a)
-        {
-            d.assignees.push(a.clone());
+        let who: Vec<String> = if !task {
+            vec![]
+        } else if !x.assignees.is_empty() {
+            x.assignees.clone()
+        } else {
+            inherited_assignee(d, topic_id.as_deref()).into_iter().collect()
+        };
+        for a in &who {
+            if !d.assignees.contains(a) {
+                d.assignees.push(a.clone());
+            }
         }
         let now = time::now_ms();
         let priority = if !task { 0 } else if x.priority > 0 { x.priority.min(4) } else if x.urgent { 4 } else { 0 };
@@ -258,7 +331,7 @@ pub fn add_drafts(d: &mut MindpalaceData, drafts: &[Draft], original: &str, defa
         let order = d.entries.iter().filter(|e| e.topic_id == topic_id).map(|e| e.order).fold(f64::INFINITY, f64::min);
         let id = uid();
         ids.push(id.clone());
-        d.entries.push(Entry {
+        let mut e = Entry {
             id,
             kind: x.kind,
             title: x.title.trim().to_string(),
@@ -270,14 +343,15 @@ pub fn add_drafts(d: &mut MindpalaceData, drafts: &[Draft], original: &str, defa
             priority,
             urgent: priority == 4,
             subtasks: x.subtasks.iter().filter(|s| !s.trim().is_empty()).map(|s| Subtask { id: uid(), text: s.trim().to_string(), done: false }).collect(),
-            assignee,
             original: original.to_string(),
             created_at: now,
             updated_at: now,
             order: if order.is_finite() { order - 1. } else { 0. },
             recurrence: x.recurrence.clone(),
             ..Default::default()
-        });
+        };
+        e.set_who(who);
+        d.entries.push(e);
     }
     ids
 }
@@ -298,10 +372,30 @@ mod tests {
         entries[8].urgent = true;
         let drafts = to_drafts(entries, "Einkaufen und @LK soll dringend anrufen", &data, None, None, None);
         assert_eq!(drafts.len(), 9);
-        assert!(drafts[..8].iter().all(|d| !d.urgent && d.assignee.is_empty()));
-        assert!(drafts[8].urgent && drafts[8].assignee == "LK");
+        assert!(drafts[..8].iter().all(|d| !d.urgent && d.assignees.is_empty()));
+        assert!(drafts[8].urgent && drafts[8].assignees == ["LK"]);
         let single = to_drafts(vec![fe("", "")], "@LK dringend anrufen", &data, None, None, None);
-        assert!(single[0].urgent && single[0].assignee == "LK");
+        assert!(single[0].urgent && single[0].assignees == ["LK"]);
+    }
+
+    #[test]
+    fn several_assignees_and_me() {
+        let mut d = MindpalaceData::from_json(r#"{"assignees":["LK","MS"],"me":"MS"}"#).unwrap();
+        let r = resolve_formulated(vec![fe("", "LK, ich")], &d);
+        assert_eq!(r[0].assignee, "LK, MS");
+        let drafts = to_drafts(vec![fe("", "")], "@ich und @lk anrufen", &d, None, None, None);
+        assert_eq!(drafts[0].assignees, ["MS", "LK"]);
+        add_drafts(&mut d, &drafts, "n", "09:00");
+        let e = &d.entries[0];
+        assert_eq!(e.who(), ["MS", "LK"]);
+        assert!(e.has_assignee("LK") && e.assignee.as_deref() == Some("MS"));
+        let json = d.to_json().unwrap();
+        let back = MindpalaceData::from_json(&json).unwrap();
+        assert_eq!(back.entries[0].who(), ["MS", "LK"]);
+        // another version changed only `assignee`: the stale list is ignored
+        let mut stale = back.entries[0].clone();
+        stale.assignee = Some("LK".into());
+        assert_eq!(stale.who(), ["LK"]);
     }
 
     #[test]

@@ -24,6 +24,25 @@ fn trash_entries_mut(d: &mut MindpalaceData) -> impl Iterator<Item = &mut serde_
     d.trash.iter_mut().filter_map(|t| t.get_mut("entry")).filter_map(Value::as_object_mut)
 }
 
+/// A trashed entry is raw JSON: swaps (or with None drops) `code` in its "assignee" and "assignees".
+fn replace_in_trashed(e: &mut serde_json::Map<String, Value>, code: &str, to: Option<&str>) {
+    let swap = |v: &Value| -> Option<Value> {
+        match v.as_str() {
+            Some(c) if c == code => Some(to.map(|t| Value::String(t.into())).unwrap_or(Value::Null)),
+            _ => Some(v.clone()),
+        }
+    };
+    let list: Vec<Value> = e.get("assignees").and_then(Value::as_array).map(|a| a.iter().filter_map(swap).filter(|v| !v.is_null()).collect()).unwrap_or_default();
+    if e.contains_key("assignees") {
+        e.insert("assignees".into(), Value::Array(list.clone()));
+    }
+    if e.get("assignee").and_then(Value::as_str) == Some(code) {
+        // the next one in the list moves up when the first is removed
+        let next = to.map(|t| Value::String(t.into())).or_else(|| list.first().cloned()).unwrap_or(Value::Null);
+        e.insert("assignee".into(), next);
+    }
+}
+
 /// Removes a person; with `unassign` their tasks (also in the trash) and folder defaults lose the code.
 pub fn remove_assignee(d: &mut MindpalaceData, code: &str, unassign: bool) {
     d.assignees.retain(|a| a != code);
@@ -32,13 +51,15 @@ pub fn remove_assignee(d: &mut MindpalaceData, code: &str, unassign: bool) {
     if !unassign {
         return;
     }
-    for e in d.entries.iter_mut().filter(|e| e.assignee.as_deref() == Some(code)) {
-        e.assignee = None;
+    if d.me.as_deref() == Some(code) {
+        d.me = None;
+    }
+    for e in d.entries.iter_mut().filter(|e| e.has_assignee(code)) {
+        let rest: Vec<String> = e.who().iter().filter(|c| *c != code).cloned().collect();
+        e.set_who(rest);
     }
     for e in trash_entries_mut(d) {
-        if e.get("assignee").and_then(Value::as_str) == Some(code) {
-            e.insert("assignee".into(), Value::Null);
-        }
+        replace_in_trashed(e, code, None);
     }
     for t in d.topics.iter_mut().filter(|t| t.default_assignee.as_deref() == Some(code)) {
         t.default_assignee = None;
@@ -60,13 +81,15 @@ pub fn rename_assignee(d: &mut MindpalaceData, from: &str, to: &str) -> Result<(
     if !d.assignees.contains(&next) {
         d.assignees.push(next.clone());
     }
-    for e in d.entries.iter_mut().filter(|e| e.assignee.as_deref() == Some(from)) {
-        e.assignee = Some(next.clone());
+    if d.me.as_deref() == Some(from) {
+        d.me = Some(next.clone());
+    }
+    for e in d.entries.iter_mut().filter(|e| e.has_assignee(from)) {
+        let renamed: Vec<String> = e.who().iter().map(|c| if c == from { next.clone() } else { c.clone() }).collect();
+        e.set_who(renamed);
     }
     for e in trash_entries_mut(d) {
-        if e.get("assignee").and_then(Value::as_str) == Some(from) {
-            e.insert("assignee".into(), Value::String(next.clone()));
-        }
+        replace_in_trashed(e, from, Some(&next));
     }
     for t in d.topics.iter_mut().filter(|t| t.default_assignee.as_deref() == Some(from)) {
         t.default_assignee = Some(next.clone());
@@ -162,6 +185,23 @@ pub fn tasks_to_text(d: &MindpalaceData, blocks: &[(Option<String>, Vec<&Entry>)
 mod tests {
     use super::*;
     use crate::model::Topic;
+
+    #[test]
+    fn several_assignees_rename_and_remove() {
+        let mut d = MindpalaceData { assignees: vec!["MS".into(), "LK".into()], me: Some("MS".into()), ..Default::default() };
+        let mut e = Entry { id: "1".into(), ..Default::default() };
+        e.set_who(["MS".to_string(), "LK".to_string()]);
+        d.entries.push(e);
+        d.trash.push(serde_json::json!({ "id": "x", "type": "entry", "entry": { "id": "2", "assignee": "MS", "assignees": ["MS", "LK"] } }));
+        rename_assignee(&mut d, "MS", "MX").unwrap();
+        assert_eq!(d.entries[0].who(), ["MX", "LK"]);
+        assert_eq!(d.me.as_deref(), Some("MX"));
+        assert_eq!(d.trash[0]["entry"]["assignees"], serde_json::json!(["MX", "LK"]));
+        remove_assignee(&mut d, "MX", true);
+        assert_eq!(d.entries[0].who(), ["LK"]);
+        assert!(d.me.is_none());
+        assert_eq!(d.trash[0]["entry"]["assignee"], "LK");
+    }
 
     #[test]
     fn rename_moves_everything() {

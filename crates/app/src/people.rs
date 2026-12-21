@@ -29,7 +29,7 @@ impl Workspace {
             .entries
             .iter()
             .filter(|e| d.is_active(e) && e.is_task())
-            .filter_map(|e| e.assignee.clone())
+            .flat_map(|e| e.who().iter().cloned())
             .filter(|a| !self.data.assignees.contains(a))
             .collect();
         extra.sort();
@@ -38,7 +38,7 @@ impl Workspace {
     }
 
     fn open_tasks_of(&self, d: &Derived, code: Option<&str>) -> Vec<&Entry> {
-        let mut v: Vec<&Entry> = self.data.entries.iter().filter(|e| d.is_active(e) && is_open_task(e) && e.assignee.as_deref() == code).collect();
+        let mut v: Vec<&Entry> = self.data.entries.iter().filter(|e| d.is_active(e) && is_open_task(e) && code.map_or(!e.has_any_assignee(), |c| e.has_assignee(c))).collect();
         v.sort_by(|a, b| {
             b.priority.cmp(&a.priority).then_with(|| match (&a.due, &b.due) {
                 (Some(x), Some(y)) => x.cmp(y).then(b.created_at.cmp(&a.created_at)),
@@ -156,7 +156,7 @@ impl Workspace {
                             .medium()
                             .child(lucide("chevron-down").size_3p5().flex_shrink_0().text_color(t.muted_foreground).when(!open, |i| i.rotate(radians(-std::f32::consts::FRAC_PI_2))))
                             .map(|d| match code {
-                                Some(c) => d.child(assignee_pill(c, &self.data, &t)),
+                                Some(c) => d.child(assignee_pill(c, &self.data, &t)).when(self.data.me.as_ref() == Some(c), |d| d.child(div().t_xs().font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(tr!("(du)", "(you)")))),
                                 None => d.child(div().truncate().child(tr!("Ohne Bearbeiter", "Unassigned"))),
                             })
                             .when_some(name, |d, n| d.child(div().truncate().font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(n)))
@@ -169,7 +169,7 @@ impl Workspace {
                     )
                     .child({
                         // how much of this person's work is done, as a short dot bar
-                        let all = self.data.entries.iter().filter(|e| e.is_task() && !e.archived && e.assignee.as_deref() == code.map(|c| c.as_str())).count();
+                        let all = self.data.entries.iter().filter(|e| e.is_task() && !e.archived && code.map_or(!e.has_any_assignee(), |c| e.has_assignee(c))).count();
                         let done = all.saturating_sub(tasks.len());
                         div()
                             .w(rems(3.))
@@ -205,12 +205,16 @@ impl Workspace {
                             )
                             .when(code.is_some(), |d| {
                                 let c = code.cloned().unwrap_or_default();
-                                let (c1, c2, c3, c4) = (c.clone(), c.clone(), c.clone(), c.clone());
+                                let (c1, c2, c3, c4, c5) = (c.clone(), c.clone(), c.clone(), c.clone(), c.clone());
+                                let is_me = self.data.me.as_ref() == Some(&c);
                                 d.child(crate::select::menu(
                                     SharedString::from(format!("pmenu-{key}")),
                                     button(SharedString::from(format!("pmore-{key}")), BtnVariant::GhostMuted, BtnSize::IconXs, cx).child(lucide("ellipsis").size_3p5()),
                                     vec![
                                         crate::select::MenuEntry::item_win("pencil", tr!("Bearbeiten …", "Edit …"), move |ws, w, cx| ws.open_person_editor(Some(&c1), w, cx)),
+                                        crate::select::MenuEntry::item("user-round-check", tr!("Das bin ich", "This is me"), move |ws, cx| ws.set_me((!is_me).then(|| c5.clone()), cx))
+                                            .detail(tr!("„ich“ in Notizen", "“I” in notes"))
+                                            .checked(is_me),
                                         crate::select::MenuEntry::Separator,
                                         crate::select::MenuEntry::item("user-minus", tr!("Aus der Liste entfernen", "Remove from the list"), move |ws, cx| ws.remove_person(&c2, false, cx)).detail(tr!("Aufgaben behalten das Kürzel", "Their tasks keep the initials")),
                                         crate::select::MenuEntry::item("trash", tr!("Löschen", "Delete"), move |ws, cx| ws.remove_person(&c3, true, cx)).destructive(),
