@@ -94,6 +94,9 @@ impl Workspace {
     }
 
     fn draft_mut(&mut self, key: usize) -> Option<&mut DraftForm> {
+        if self.shared.as_ref().is_some_and(|f| f.key == key) {
+            return self.shared.as_mut();
+        }
         match &mut self.formulating {
             Formulating::Done { forms, .. } => forms.iter_mut().find(|f| f.key == key),
             _ => None,
@@ -101,6 +104,11 @@ impl Workspace {
     }
 
     fn remove_draft(&mut self, key: usize, cx: &mut Context<Self>) {
+        if self.shared.as_ref().is_some_and(|f| f.key == key) {
+            self.shared = None;
+            cx.notify();
+            return;
+        }
         if let Formulating::Done { forms, .. } = &mut self.formulating {
             forms.retain(|f| f.key != key);
             if forms.is_empty() {
@@ -173,7 +181,7 @@ impl Workspace {
         )
     }
 
-    fn render_draft_form(&self, i: usize, f: &DraftForm, topics: &[String], cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_draft_form(&self, i: usize, f: &DraftForm, topics: &[String], cx: &mut Context<Self>) -> AnyElement {
         let t = cx.tokens().clone();
         let key = f.key;
         let task = f.kind == EntryKind::Aufgabe;

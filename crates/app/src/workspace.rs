@@ -133,6 +133,8 @@ pub struct Workspace {
     pub onboarding_dir: Option<std::path::PathBuf>,
     /// Running / last CLI install per provider id (cli_ui.rs).
     pub cli_install: std::collections::HashMap<String, mindpalace_core::cli_manager::Progress>,
+    pub shared: Option<crate::draft_form::DraftForm>,
+    pub incoming: std::collections::VecDeque<mindpalace_core::capture::Draft>,
     /// The import dialog (import_dialog.rs).
     pub import: Option<crate::import_dialog::ImportState>,
     /// entry.source for the proposals of an imported message ("outlook", "mail", "teams", "text", "web").
@@ -160,7 +162,77 @@ fn chat_placeholder() -> &'static str {
     tr!("Frag deinen Gedankenpalast … @ für Bearbeiter oder Thema", "Ask your mind palace … @ for an assignee or topic")
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum KeyScope {
+    Settings,
+    Menu,
+    Import,
+    Person,
+    Palette,
+    Onboarding,
+    Main,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum KeyAction {
+    CloseSettings,
+    SearchSettings,
+    CloseMenu,
+    CloseImport,
+    ClosePerson,
+    SavePerson,
+    ClosePalette,
+    MovePalette(i32),
+    Workspace,
+}
+
+impl KeyScope {
+    fn route(self, key: &str, ctrl: bool, workspace_focused: bool, held: bool) -> Option<KeyAction> {
+        use KeyAction::*;
+        // Holding Escape must not close a dialog and then discard the edit underneath.
+        if key == "escape" && held {
+            return None;
+        }
+        Some(match (self, key) {
+            (Self::Settings, "escape") => CloseSettings,
+            (Self::Settings, "f") if ctrl => SearchSettings,
+            (Self::Menu, "escape") => CloseMenu,
+            (Self::Import, "escape") => CloseImport,
+            (Self::Person, "escape") => ClosePerson,
+            (Self::Person, "enter") => SavePerson,
+            (Self::Palette, "escape") => ClosePalette,
+            (Self::Palette, "down") => MovePalette(1),
+            (Self::Palette, "up") => MovePalette(-1),
+            (Self::Main, _) if workspace_focused || key == "escape" || (ctrl && key == "enter") => Workspace,
+            _ => return None,
+        })
+    }
+}
+
 impl Workspace {
+    // Match the overlay paint order in render, from front to back.
+    fn key_scope(&self) -> KeyScope {
+        if self.settings_open {
+            KeyScope::Settings
+        } else if self.ctx_menu.is_some() {
+            KeyScope::Menu
+        } else if self.shared.is_some() || self.import.is_some() {
+            KeyScope::Import
+        } else if self.person_edit.is_some() {
+            KeyScope::Person
+        } else if self.palette.is_some() {
+            KeyScope::Palette
+        } else if self.needs_onboarding() {
+            KeyScope::Onboarding
+        } else {
+            KeyScope::Main
+        }
+    }
+
+    pub(crate) fn workspace_keys_active(&self) -> bool {
+        self.key_scope() == KeyScope::Main
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = Settings::load();
         let (data, load_error) = match settings.data_dir() {
@@ -222,7 +294,7 @@ impl Workspace {
         let ws = cx.entity().downgrade();
         let mention_keys = cx.intercept_keystrokes(move |ev, window, cx| {
             let Some(ws) = ws.upgrade() else { return };
-            if ws.update(cx, |this, cx| this.mention_key(&ev.keystroke, window, cx)) {
+            if ws.update(cx, |this, cx| this.workspace_keys_active() && this.mention_key(&ev.keystroke, window, cx)) {
                 cx.stop_propagation();
             }
         });
@@ -299,6 +371,8 @@ impl Workspace {
             person_edit: None,
             onboarding_dir: None,
             cli_install: Default::default(),
+            shared: None,
+            incoming: Default::default(),
             import: None,
             import_source: None,
             drafts_invalid: false,
@@ -749,6 +823,10 @@ pub fn window_controls(maximized: bool, t: &crate::theme::Tokens) -> impl IntoEl
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_draft_forms(window, cx);
+        if self.shared.is_none() && !self.needs_onboarding() && !self.settings_open && let Some(draft) = self.incoming.pop_front() {
+            window.focus(&self.focus, cx);
+            self.shared = Some(crate::draft_form::DraftForm::new(draft, window, cx));
+        }
         self.maximized = window.is_maximized();
         let t = cx.tokens().clone();
         let vw = f32::from(window.viewport_size().width);
@@ -783,53 +861,67 @@ impl Render for Workspace {
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 let k = &ev.keystroke;
                 let m = &k.modifiers;
-                let in_text = this.text_focused(window, cx);
-                // (the @-drawer's keys are taken earlier by the keystroke interceptor in new())
-                if this.import.is_some() && k.key == "escape" {
-                    this.import = None;
-                    cx.notify();
-                } else if m.control && m.shift && k.key == "v" {
-                    this.import_from_clipboard(cx);
-                } else if this.person_edit.is_some() && k.key == "escape" {
-                    this.close_person_editor(window, cx);
-                } else if this.person_edit.is_some() && k.key == "enter" {
-                    this.save_person(window, cx);
-                } else if k.key == "escape" && this.subtask_edit.is_some() {
-                    this.cancel_subtask_edit(window, cx);
-                } else if this.palette.is_some() && k.key == "escape" {
-                    this.close_palette(window, cx);
-                } else if this.palette.is_some() && (k.key == "down" || k.key == "up") {
-                    this.palette_move(if k.key == "down" { 1 } else { -1 }, cx);
-                } else if m.control && k.key == "k" {
-                    this.open_palette(crate::palette::Palette::Jump, window, cx);
-                } else if m.control && !m.shift && k.key == "b" {
-                    this.toggle_sidebar(cx);
-                } else if m.control && k.key == "f" {
-                    this.focus_search(window, cx);
-                } else if m.control && !in_text && ((!m.shift && k.key == "z") || false) {
-                    this.undo(cx);
-                } else if m.control && !in_text && (k.key == "y" || (m.shift && k.key == "z")) {
-                    this.redo(cx);
-                } else if m.alt && k.key == "left" {
-                    this.go_back(window, cx);
-                } else if m.alt && k.key == "right" {
-                    this.go_forward(window, cx);
-                } else if !in_text && !m.control && !m.alt && k.key == "n" {
-                    this.open_new_note(window, cx);
-                } else if k.key == "escape" && this.edit.is_some() {
-                    this.cancel_edit(window, cx);
-                } else if m.control && k.key == "enter" && this.edit.is_some() {
-                    this.save_edit(window, cx);
-                } else if k.key == "escape" && this.inline.is_some() {
-                    this.cancel_inline(cx);
-                } else if k.key == "escape" && !this.search.is_empty() {
-                    this.clear_search(window, cx);
-                    cx.notify();
-                } else if k.key == "escape" && this.sidebar_open {
-                    this.sidebar_open = false;
-                    cx.notify();
-                } else {
-                    return;
+                let scope = this.key_scope();
+                let ctrl = m.control && !m.alt && !m.platform;
+                let Some(action) = scope.route(&k.key, ctrl, this.focus.is_focused(window), ev.is_held) else { return };
+                match action {
+                    KeyAction::CloseSettings => {
+                        this.settings_open = false;
+                        window.focus(&this.focus, cx);
+                        cx.notify();
+                    }
+                    KeyAction::SearchSettings => {
+                        this.settings_search.input.update(cx, |s, cx| s.focus(window, cx));
+                    }
+                    KeyAction::CloseMenu => this.close_ctx_menu(cx),
+                    KeyAction::CloseImport => {
+                        if this.shared.take().is_none() {
+                            this.import = None;
+                        }
+                        window.focus(&this.focus, cx);
+                        cx.notify();
+                    }
+                    KeyAction::ClosePerson => this.close_person_editor(window, cx),
+                    KeyAction::SavePerson => this.save_person(window, cx),
+                    KeyAction::ClosePalette => this.close_palette(window, cx),
+                    KeyAction::MovePalette(delta) => this.palette_move(delta, cx),
+                    KeyAction::Workspace => {
+                        if k.key == "escape" && this.subtask_edit.is_some() {
+                            this.cancel_subtask_edit(window, cx);
+                        } else if ctrl && k.key == "enter" && this.edit.is_some() {
+                            this.save_edit(window, cx);
+                        } else if ctrl && m.shift && k.key == "v" {
+                            this.import_from_clipboard(cx);
+                        } else if ctrl && k.key == "k" {
+                            this.open_palette(crate::palette::Palette::Jump, window, cx);
+                        } else if ctrl && !m.shift && k.key == "b" {
+                            this.toggle_sidebar(cx);
+                        } else if ctrl && k.key == "f" {
+                            this.focus_search(window, cx);
+                        } else if ctrl && !m.shift && k.key == "z" {
+                            this.undo(cx);
+                        } else if ctrl && (k.key == "y" || (m.shift && k.key == "z")) {
+                            this.redo(cx);
+                        } else if m.alt && !m.control && !m.platform && k.key == "left" {
+                            this.go_back(window, cx);
+                        } else if m.alt && !m.control && !m.platform && k.key == "right" {
+                            this.go_forward(window, cx);
+                        } else if !m.platform && !m.control && !m.alt && k.key == "n" {
+                            this.open_new_note(window, cx);
+                        } else if k.key == "escape" && this.edit.is_some() {
+                            this.cancel_edit(window, cx);
+                        } else if k.key == "escape" && this.inline.is_some() {
+                            this.cancel_inline(cx);
+                        } else if k.key == "escape" && !this.search.is_empty() {
+                            this.clear_search(window, cx);
+                            cx.notify();
+                        } else if k.key == "escape" && this.sidebar_open {
+                            this.sidebar_open = false;
+                            cx.notify();
+                        } else {
+                            return;
+                        }
+                    }
                 }
                 cx.stop_propagation();
             }))
@@ -898,11 +990,45 @@ impl Render for Workspace {
             .children(self.render_palette(cx))
             .children(self.render_person_editor(cx))
             .children(self.render_import_dialog(cx))
+            .children(self.render_shared(cx))
             .children(self.render_toast(cx))
             .children(self.render_ctx_menu(cx))
             .when(self.settings_open, |d| {
                 // Caption buttons stay on top of modals (Electron renders WindowControls last, above everything).
                 d.child(self.render_settings(cx)).child(div().absolute().top_0().right_0().h(px(40.)).child(window_controls(self.maximized, &t)))
             })
+    }
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::{KeyAction::*, KeyScope::*};
+
+    #[test]
+    fn child_fields_keep_typing_navigation_and_clipboard_keys() {
+        let keys = [("n", false), ("left", false), ("right", false), ("v", true), ("z", true),
+            ("y", true), ("b", true), ("k", true), ("f", true)];
+        for (key, ctrl) in keys {
+            assert_eq!(Main.route(key, ctrl, false, false), None, "{key}");
+            assert_eq!(Main.route(key, ctrl, true, false), Some(Workspace), "{key}");
+            for scope in [Menu, Import, Person, Palette, Onboarding] {
+                assert_eq!(scope.route(key, ctrl, true, false), None, "{scope:?} {key}");
+            }
+        }
+        assert_eq!(Main.route("enter", true, false, false), Some(Workspace));
+    }
+
+    #[test]
+    fn dialog_keys_and_escape_repeat() {
+        assert_eq!(Settings.route("f", true, false, false), Some(SearchSettings));
+        assert_eq!(Settings.route("k", true, true, false), None);
+        assert_eq!(Palette.route("down", false, false, true), Some(MovePalette(1)));
+        assert_eq!(Person.route("enter", false, false, false), Some(SavePerson));
+        let actions = [(Settings, CloseSettings), (Menu, CloseMenu), (Import, CloseImport),
+            (Person, ClosePerson), (Palette, ClosePalette), (Main, Workspace)];
+        for (scope, action) in actions {
+            assert_eq!(scope.route("escape", false, false, false), Some(action));
+            assert_eq!(scope.route("escape", false, true, true), None);
+        }
     }
 }

@@ -4296,8 +4296,10 @@ name = "mindpalace"
 version = "0.2.0-dev"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "chrono",
  "dirs 6.0.0",
+ "flate2",
  "global-hotkey",
  "gpui-kit",
  "image",

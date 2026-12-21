@@ -276,6 +276,9 @@ Section "Install"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)'
   nsExec::Exec '"$SYSDIR\ie4uinit.exe" -show'
 
+  WriteRegStr HKCU "Software\Classes\mindpalace" "" "URL:Mindpalace"
+  WriteRegStr HKCU "Software\Classes\mindpalace" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\mindpalace\shell\open\command" "" '"$INSTDIR\${APP_EXE}" "%1"'
   WriteRegStr HKCU "${INSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${INSTALL_KEY}" "KeepShortcuts" "true"
   WriteRegStr HKCU "${INSTALL_KEY}" "ShortcutName" "${SHORTCUT_NAME}"
@@ -376,6 +379,7 @@ Section "Uninstall"
     Delete "$DESKTOP\${SHORTCUT_NAME}.lnk"
   ${EndIf}
 
+  DeleteRegKey HKCU "Software\Classes\mindpalace"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   DeleteRegKey HKCU "${INSTALL_KEY}"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'

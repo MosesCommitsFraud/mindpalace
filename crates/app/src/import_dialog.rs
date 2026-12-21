@@ -207,6 +207,10 @@ impl Workspace {
     /// importer.ts importFromClipboard (Ctrl+Shift+V).
     pub fn import_from_clipboard(&mut self, cx: &mut Context<Self>) {
         let text = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
+        if let Some(link) = crate::share::clipboard_link(&text) {
+            self.receive_link(link, cx);
+            return;
+        }
         match import::parse_text_import(&text, None) {
             Some(m) => self.import_message(m, cx),
             None => self.show_toast(tr!("Die Zwischenablage ist leer.", "The clipboard is empty."), crate::history::ToastKind::Plain, cx),

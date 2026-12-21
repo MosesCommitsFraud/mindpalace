@@ -168,23 +168,6 @@ impl Workspace {
         cx.notify();
     }
 
-    /// True while one of our text fields has the keyboard (Ctrl+Z then belongs to the field).
-    pub fn text_focused(&self, window: &Window, cx: &App) -> bool {
-        self.composer.read(cx).focus_handle(cx).is_focused(window)
-            || self.chat_composer.read(cx).focus_handle(cx).is_focused(window)
-            || self.search_input.read(cx).focus_handle(cx).is_focused(window)
-            || self.inline_input.read(cx).focus_handle(cx).is_focused(window)
-            || self.palette_input.read(cx).focus_handle(cx).is_focused(window)
-            || self.person_edit.as_ref().is_some_and(|p| {
-                p.code_input.read(cx).focus_handle(cx).is_focused(window) || p.name_input.read(cx).focus_handle(cx).is_focused(window) || p.alias_input.read(cx).focus_handle(cx).is_focused(window)
-            })
-            || self.edit.as_ref().is_some_and(|e| {
-                e.title.read(cx).focus_handle(cx).is_focused(window) || e.body.read(cx).focus_handle(cx).is_focused(window) || e.bullets.read(cx).focus_handle(cx).is_focused(window)
-                    || e.subtasks.iter().any(|s| s.input.read(cx).focus_handle(cx).is_focused(window))
-            })
-            || self.subtask_edit.as_ref().is_some_and(|e| e.input.read(cx).focus_handle(cx).is_focused(window))
-    }
-
     /// The toast in the bottom-right corner (App.tsx Toast).
     /// The toast: a dark Hex HUD plate in both themes, the message, mono key hints for undo/redo; no countdown
     /// (user, 2026-12-08). Glides up in and drops away out.

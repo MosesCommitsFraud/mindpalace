@@ -11,6 +11,7 @@ mod backup_ui;
 mod chat;
 mod cli_ui;
 mod import_dialog;
+mod share;
 mod datepicker;
 mod dictation;
 mod dotscope;
@@ -98,7 +99,8 @@ fn main() {
         return;
     }
     // a second launch of the installed app hands over to the running one
-    let handover = match instance::claim() {
+    let link = std::env::args().nth(1).filter(|a| a.starts_with("mindpalace:"));
+    let handover = match instance::claim(link.as_deref()) {
         Ok(None) => return,
         Ok(Some(rx)) => Some(rx),
         Err(()) => None,
@@ -131,12 +133,19 @@ fn main() {
             view
         });
         cx.spawn(async move |cx| {
-            let Ok((main, _)) = opened.await else { return };
+            let Ok((main, view)) = opened.await else { return };
+            if let Some(link) = link {
+                cx.update(|cx| view.update(cx, |ws, cx| ws.receive_link(&link, cx)));
+            }
             let Some(rx) = handover else { return };
             loop {
                 cx.background_executor().timer(std::time::Duration::from_millis(200)).await;
                 for req in rx.try_iter() {
                     cx.update(|cx| match req {
+                        instance::Request::Share(link) => {
+                            let _ = cx.update_window(main, |_, w, _| w.activate_window());
+                            view.update(cx, |ws, cx| ws.receive_link(&link, cx));
+                        }
                         instance::Request::Quick => quick_capture::toggle(cx),
                         instance::Request::Show => {
                             let _ = cx.update_window(main, |_, w, _| w.activate_window());

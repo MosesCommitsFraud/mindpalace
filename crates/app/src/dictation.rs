@@ -366,7 +366,7 @@ impl Workspace {
         let owner = if self.chat_open { Owner::Chat } else { Owner::Composer };
         match self.dictation.phase {
             Phase::Idle => {
-                if self.settings_open || self.palette.is_some() {
+                if !self.workspace_keys_active() {
                     return false;
                 }
                 self.dictation.pressed_at = Instant::now();
