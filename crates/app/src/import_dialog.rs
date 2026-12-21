@@ -288,7 +288,7 @@ impl Workspace {
         };
         self.import_source = Some(msg.source.key().to_string());
         if msg.body.trim().is_empty() && msg.subject.is_empty() {
-            self.formulating = Formulating::Done { drafts: plain, forms: vec![], note: line, provider: String::new(), model: None, secs: 0. };
+            self.formulating = Formulating::Done { drafts: plain, forms: vec![], active: 0, note: line, provider: String::new(), model: None, secs: 0. };
             cx.notify();
             return;
         }
@@ -316,7 +316,7 @@ impl Workspace {
                         (plain, String::new(), None)
                     }
                 };
-                this.formulating = Formulating::Done { drafts, forms: vec![], note: line.clone(), provider, model, secs };
+                this.formulating = Formulating::Done { drafts, forms: vec![], active: 0, note: line.clone(), provider, model, secs };
                 cx.notify();
             })
             .ok();

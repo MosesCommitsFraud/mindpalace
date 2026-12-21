@@ -1,5 +1,5 @@
 // Runs Claude Code / Codex headless with a JSON schema; prompt via stdin, no shell, empty temp cwd.
-import { randomUUID } from "node:crypto";
+import policy from "../crates/core/src/cli_policy.json";
 import { promises as fsp } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -19,12 +19,7 @@ export function claudeArgs(schemaJson: string, model: string, effort: string, se
     "json",
     "--json-schema",
     schemaJson,
-    "--no-session-persistence",
-    "--strict-mcp-config",
-    "--setting-sources",
-    "",
-    "--tools",
-    "",
+    ...policy.claude,
   ];
   if (model) args.push("--model", model);
   if (effort) args.push("--effort", effort);
@@ -36,10 +31,7 @@ export function claudeArgs(schemaJson: string, model: string, effort: string, se
 export function codexArgs(schemaFile: string, lastMessageFile: string, cwd: string, model: string, effort: string, fast = false): string[] {
   const args = [
     "exec",
-    "--skip-git-repo-check",
-    "--ephemeral",
-    "--sandbox",
-    "read-only",
+    ...policy.codex,
     "--color",
     "never",
     "--cd",
@@ -54,12 +46,6 @@ export function codexArgs(schemaFile: string, lastMessageFile: string, cwd: stri
   if (model) args.push("-m", model);
   args.push("-");
   return args;
-}
-
-async function aiWorkDir(): Promise<string> {
-  const dir = path.join(os.tmpdir(), "mindpalace-ai");
-  await fsp.mkdir(dir, { recursive: true });
-  return dir;
 }
 
 function failureMessage(label: string, r: { timedOut: boolean; error?: string; stderr: string; stdout: string; code: number | null }): string {
@@ -83,12 +69,13 @@ async function runClaude(ctx: CoreContext, bin: string, req: AiRequest): Promise
   const inv = claudeInvocation(req, modelOverride(req) ?? picked.model, picked.effort);
   const model = inv.model;
   const started = Date.now();
+  const cwd = await fsp.mkdtemp(path.join(os.tmpdir(), "mindpalace-ai-"));
   const r = await runProcess(bin, claudeArgs(JSON.stringify(req.schema), model, inv.effort, inv.settings), {
     input: inv.promptPrefix + req.prompt,
-    cwd: await aiWorkDir(),
+    cwd,
     env: cliEnv(ctx, "claude"),
     timeoutMs: AI_TIMEOUT_MS,
-  });
+  }).finally(() => fsp.rm(cwd, { recursive: true, force: true }).catch(() => undefined));
   const durationMs = Date.now() - started;
   if (r.timedOut || r.error) return { ok: false, provider: "claude", error: failureMessage("Claude Code", r) };
   const parsed = parseClaudeOutput(r.stdout);
@@ -111,13 +98,13 @@ async function runCodex(ctx: CoreContext, bin: string, req: AiRequest): Promise<
   const picked = pickModel(req.task, ctx.getSettings().providers.codex);
   const model = modelOverride(req) ?? picked.model;
   const effort = effortFor("codex", req.effort) || picked.effort;
-  const io = path.join(os.tmpdir(), "mindpalace-ai-io", randomUUID());
-  await fsp.mkdir(io, { recursive: true });
+  const io = await fsp.mkdtemp(path.join(os.tmpdir(), "mindpalace-ai-"));
   const schemaFile = path.join(io, "schema.json");
   const outFile = path.join(io, "last-message.txt");
   try {
     await fsp.writeFile(schemaFile, JSON.stringify(req.schema), "utf8");
-    const cwd = await aiWorkDir();
+    const cwd = path.join(io, "work");
+    await fsp.mkdir(cwd);
     const started = Date.now();
     const r = await runProcess(bin, codexArgs(schemaFile, outFile, cwd, model, effort, !!req.fastMode), {
       input: req.prompt,

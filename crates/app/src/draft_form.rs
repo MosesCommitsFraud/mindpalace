@@ -109,22 +109,21 @@ impl Workspace {
             cx.notify();
             return;
         }
-        if let Formulating::Done { forms, .. } = &mut self.formulating {
+        if let Formulating::Done { forms, active, .. } = &mut self.formulating {
             forms.retain(|f| f.key != key);
             if forms.is_empty() {
                 self.discard_drafts(cx);
                 return;
             }
+            *active = (*active).min(forms.len() - 1);
         }
         cx.notify();
     }
 
     /// The proposal card below the composer (Capture.tsx drafts).
     pub fn render_draft_forms(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let Formulating::Done { forms, provider, model, secs, .. } = &self.formulating else { return None };
-        if forms.is_empty() {
-            return None;
-        }
+        let Formulating::Done { forms, active, provider, model, secs, .. } = &self.formulating else { return None };
+        let form = forms.get(*active)?;
         let t = cx.tokens().clone();
         let n = forms.len();
         let meta = if provider.is_empty() {
@@ -135,7 +134,21 @@ impl Workspace {
         let mut topics: Vec<String> = self.data.topics.iter().filter(|t| !t.archived).map(|t| self.data.topic_path(&t.id)).collect();
         topics.sort_by_key(|p| mindpalace_core::markdown::de_key(p));
 
-        let rows: Vec<AnyElement> = forms.iter().enumerate().map(|(i, f)| self.render_draft_form(i, f, &topics, cx)).collect();
+        let page = *active + 1;
+        let nav = |icon: &'static str, tip: &'static str, forward: bool, cx: &mut Context<Self>| {
+            button(icon, BtnVariant::GhostMuted, BtnSize::IconXs, cx)
+                .tip(tip)
+                .child(lucide(icon).size_4())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Formulating::Done { active, forms, .. } = &mut this.formulating {
+                        let count = forms.len();
+                        if count > 1 {
+                            *active = (*active + if forward { 1 } else { count - 1 }) % count;
+                            cx.notify();
+                        }
+                    }
+                }))
+        };
         Some(
             div()
                 .flex()
@@ -146,7 +159,14 @@ impl Workspace {
                 .border_color(t.border)
                 .bg(t.card)
                 .shadow(plate_shadow(&t))
-                .children(rows)
+                .when(n > 1, |d| d.child(
+                    div().flex().items_center().justify_center().gap_2().py_2()
+                        .border_b_1().border_color(a(t.border, 0.5))
+                        .child(nav("chevron-left", tr!("Vorheriger Vorschlag", "Previous suggestion"), false, cx))
+                        .child(div().t_sm().medium().child(trf!("Vorschlag {page} von {n}", "Suggestion {page} of {n}")))
+                        .child(nav("chevron-right", tr!("Nächster Vorschlag", "Next suggestion"), true, cx))
+                ))
+                .child(self.render_draft_form(form, &topics, cx))
                 .child(
                     div()
                         .flex()
@@ -158,7 +178,7 @@ impl Workspace {
                         .border_t_1()
                         .border_color(a(t.border, 0.5))
                         .child(div().flex_1().mono().t_px(11.5, 16.).text_color(t.faint).child(meta))
-                        .child(button("drafts-discard", BtnVariant::Ghost, BtnSize::Sm, cx).child(tr!("Verwerfen", "Discard")).on_click(cx.listener(|this, _, _, cx| this.discard_drafts(cx))))
+                        .child(button("drafts-discard", BtnVariant::Ghost, BtnSize::Sm, cx).child(if n > 1 { tr!("Alle verwerfen", "Discard all") } else { tr!("Verwerfen", "Discard") }).on_click(cx.listener(|this, _, _, cx| this.discard_drafts(cx))))
                         .when(self.import_source.is_none(), |d| {
                             d.child(
                                 button("drafts-again", BtnVariant::Ghost, BtnSize::Sm, cx)
@@ -181,7 +201,7 @@ impl Workspace {
         )
     }
 
-    pub(crate) fn render_draft_form(&self, i: usize, f: &DraftForm, topics: &[String], cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_draft_form(&self, f: &DraftForm, topics: &[String], cx: &mut Context<Self>) -> AnyElement {
         let t = cx.tokens().clone();
         let key = f.key;
         let task = f.kind == EntryKind::Aufgabe;
@@ -287,7 +307,6 @@ impl Workspace {
             .gap_2p5()
             .px_4()
             .py_3p5()
-            .when(i > 0, |d| d.border_t_1().border_color(a(t.border, 0.5)))
             .child(
                 div()
                     .flex()
@@ -299,8 +318,8 @@ impl Workspace {
                     .child(div().flex_1())
                     .child(
                         button(("dr-remove", key), BtnVariant::GhostMuted, BtnSize::IconXs, cx)
-                            .tip(tr!("Entfernen", "Remove"))
-                            .child(lucide("x").size_3p5())
+                            .tip(tr!("Diesen Vorschlag entfernen", "Remove this suggestion"))
+                            .child(lucide("trash-2").size_3p5())
                             .on_click(cx.listener(move |this, _, _, cx| this.remove_draft(key, cx))),
                     ),
             )

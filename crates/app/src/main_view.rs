@@ -106,12 +106,12 @@ impl Workspace {
             .gap_6()
             .max_w(px(page_w))
             .child(self.page_header(&d, cx))
-            .children(self.resource_panel(&d,cx))
             .when_some(self.load_error.clone(), |d, e| d.child(div().t_sm().text_color(t.destructive_foreground).child(e)))
             .when(show_capture, |el| el.child(div().flex().flex_col().child(self.capture(window, cx)).children(self.render_mention(window, cx))))
             .when(!two_col && !trash, |el| el.child(self.details_card(st, cx)))
             .when(!trash, |el| el.children(self.render_hints(&base, cx)).child(self.render_entries(&base, &d, cx)))
-            .when(trash, |el| el.child(self.render_trash(cx)));
+            .when(trash, |el| el.child(self.render_trash(cx)))
+            .when(!two_col, |el| el.children(self.resource_panel(&d, cx)));
         let scroll = div()
             .id("main-scroll")
             .flex_1()
@@ -128,9 +128,9 @@ impl Workspace {
                     .when(two_col, |d| d.items_start())
                     .when(wide, |d| d.justify_center())
                     .child(crate::ui::enter(column, page_key.clone(), 260, 10.))
-                    .when(two_col, |d| {
-                        d.child(crate::ui::enter(
-                            div().w(px(aside_w)).flex_shrink_0().flex().flex_col().gap_4().child(self.details_panel(st, cx)),
+                    .when(two_col, |layout| {
+                        layout.child(crate::ui::enter(
+                            div().w(px(aside_w)).flex_shrink_0().flex().flex_col().gap_4().child(self.details_panel(st, cx)).children(self.resource_panel(&d, cx)),
                             SharedString::from(format!("{page_key}-aside")),
                             320,
                             14.,

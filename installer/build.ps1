@@ -56,6 +56,8 @@ Copy-Item (Join-Path $release "mindpalace.exe") (Join-Path $stage "Mindpalace.ex
 # native libraries next to the exe (e.g. transcribe.cpp / ggml), if the build produced any
 Get-ChildItem $release -Filter *.dll -File -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName $stage }
 
+& (Join-Path $PSScriptRoot "helpers.ps1") -Destination (Join-Path $stage "mindpalace-tools")
+
 # ---- NSIS ----------------------------------------------------------------------------------------------------
 function Find-Makensis {
   $cands = @()

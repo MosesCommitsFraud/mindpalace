@@ -45,17 +45,18 @@ fn run_codex(s: &Settings, task: Task, prompt: &str, schema: &Value, pick: Optio
     let (model, effort) = if quick { (p.model_quick, p.effort_quick) } else { (p.model_default, p.effort_default) };
     let model = pick.map(|k| crate::model_catalog::clean_model(&k.model)).filter(|m| !m.is_empty()).unwrap_or(model);
     let effort = pick.map(|k| crate::model_catalog::effort_for("codex", &k.effort)).filter(|e| !e.is_empty()).unwrap_or(effort);
-    let io = std::env::temp_dir().join("mindpalace-ai-io").join(crate::model::uid());
-    std::fs::create_dir_all(&io).map_err(|e| e.to_string())?;
-    let schema_file = io.join("schema.json");
-    let out_file = io.join("last-message.txt");
+    let io = crate::providers::work_dir()?;
+    let schema_file = io.path().join("schema.json");
+    let out_file = io.path().join("last-message.txt");
     std::fs::write(&schema_file, schema.to_string()).map_err(|e| e.to_string())?;
-    let cwd = std::env::temp_dir().join("mindpalace-ai");
-    let _ = std::fs::create_dir_all(&cwd);
-    let mut args: Vec<String> = vec![
-        "exec".into(), "--skip-git-repo-check".into(), "--ephemeral".into(), "--sandbox".into(), "read-only".into(), "--color".into(), "never".into(),
-        "--cd".into(), cwd.display().to_string(), "--output-schema".into(), schema_file.display().to_string(), "-o".into(), out_file.display().to_string(),
-    ];
+    let cwd = io.path().join("work");
+    std::fs::create_dir(&cwd).map_err(|e| e.to_string())?;
+    let mut args = vec![String::from("exec")];
+    args.extend(crate::providers::cli_policy().codex);
+    args.extend([
+        "--color".into(), "never".into(), "--cd".into(), cwd.display().to_string(),
+        "--output-schema".into(), schema_file.display().to_string(), "-o".into(), out_file.display().to_string(),
+    ]);
     let effort: String = effort.chars().filter(|c| c.is_ascii_alphabetic() || *c == '_' || *c == '-').collect();
     if !effort.is_empty() {
         args.extend(["-c".into(), format!("model_reasoning_effort=\"{effort}\"")]);
@@ -67,7 +68,6 @@ fn run_codex(s: &Settings, task: Task, prompt: &str, schema: &Value, pick: Optio
     let started = Instant::now();
     let r = proc::run(&bin, &args, RunOptions { input: Some(prompt), cwd: Some(&cwd), env: crate::provider_status::cli_env("codex", s.codex_home()), timeout: AI_TIMEOUT });
     let last = std::fs::read_to_string(&out_file).unwrap_or_default();
-    let _ = std::fs::remove_dir_all(&io);
     if r.timed_out {
         return Err(trf!("Codex hat nicht innerhalb von {} Sekunden geantwortet.", "Codex did not respond within {} seconds.", AI_TIMEOUT.as_secs()));
     }

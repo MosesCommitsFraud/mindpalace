@@ -16,6 +16,7 @@ pub mod local_model;
 pub mod markdown;
 pub mod model;
 pub mod resources;
+mod resource_preview;
 pub mod ops;
 pub mod people;
 pub mod model_catalog;

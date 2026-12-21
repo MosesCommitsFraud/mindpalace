@@ -31,6 +31,7 @@ pub fn provider(link: &str) -> Option<String> {
         ("1drv.ms", "OneDrive"),
         ("onedrive.live.com", "OneDrive"),
         ("outlook.office.com", "Outlook"),
+        ("outlook.cloud.microsoft", "Outlook"),
         ("outlook.office365.com", "Outlook"),
         ("outlook.live.com", "Outlook"),
         ("teams.microsoft.com", "Teams"),
@@ -130,17 +131,16 @@ impl Resource {
         })
     }
     pub fn preview(&self) -> Result<String> {
+        if let Content::Web(url) = &self.content {
+            return crate::resource_preview::web(url);
+        }
         let bytes = self.bytes()?;
         if self.name.to_lowercase().ends_with(".msg") || self.name.to_lowercase().ends_with(".eml") {
             if let Ok(m) = crate::import::parse_import_file(&self.name, &bytes) {
                 return Ok(format!("{}\n{}\n\n{}", m.subject, m.from, m.body));
             }
         }
-        let s = std::str::from_utf8(&bytes)
-            .ok()
-            .filter(|s| !s.contains('\0'))
-            .ok_or_else(|| anyhow::anyhow!("{}", tr!("Keine Textvorschau verfügbar", "No text preview available")))?;
-        Ok(s.into())
+        crate::resource_preview::text(&self.name, &bytes)
     }
 }
 #[cfg(test)]

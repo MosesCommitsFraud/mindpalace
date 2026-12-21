@@ -419,7 +419,7 @@ impl Workspace {
                 e.bullets = if task { vec![] } else { first.bullets.iter().filter(|b| !b.trim().is_empty()).cloned().collect() };
                 e.topic_id = topic_id;
                 e.due = (task && !first.due.is_empty()).then(|| first.due.clone());
-                let urgent = task && (first.urgent || capture::looks_urgent(&note));
+                let urgent = task && first.urgent;
                 e.priority = if urgent { 4 } else { 0 };
                 e.urgent = urgent;
                 e.subtasks = if task { first.subtasks.iter().filter(|s| !s.trim().is_empty()).map(|s| mindpalace_core::model::Subtask { id: mindpalace_core::model::uid(), text: s.trim().to_string(), done: false }).collect() } else { vec![] };

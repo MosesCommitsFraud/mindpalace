@@ -133,3 +133,15 @@ Deutsch und Englisch stehen im Code nebeneinander: `tr!("Öffnen", "Open")`, mit
 `trf!("{n} offen", "{n} open")` (`crates/core/src/i18n.rs`). Sinngemäß übersetzen, nicht Wort für Wort. Dasselbe
 deutsche Wort kann je nach Stelle ein anderes englisches brauchen („Fragen“ = „Ask“ als Bereich, „questions“ beim
 Zählen). Screenshots in einer Sprache: `MINDPALACE_DEBUG_LANG=en`.
+
+## Mitgelieferte Hilfsprogramme
+
+Beim Windows-Build lädt `installer/helpers.ps1` die festgelegten x64-Pakete von GitHub CLI, GitLab CLI, Google Workspace CLI und Microsoft Graph Authentication in den Cache unter `installer/out/helper-cache`. Jeder Build prüft vor dem Entpacken die SHA-256-Werte. Bei Versionswechseln die Downloadadresse, Herstellerprüfsumme, Lizenz und benötigten Befehlsoptionen gemeinsam prüfen. Die Werkzeuge und ihre Lizenzen liegen nach der Installation in `mindpalace-tools` neben der App. Kontodaten gehören nicht in diesen Ordner.
+
+Für einen lokalen Debug-Build die Hilfsprogramme nach dem Kompilieren bei Bedarf so bereitstellen:
+
+```powershell
+.\installer\helpers.ps1 -Destination "$PWD\target\debug\mindpalace-tools"
+```
+
+Die PDF-Vorschau wird mit der App kompiliert. Das eingebettete Material Icon Theme lässt sich über `python scripts/file-icons.py` aus der festgelegten npm-Version neu erzeugen. Das Skript überprüft die Prüfsumme und aktualisiert auch die Lizenzdatei.

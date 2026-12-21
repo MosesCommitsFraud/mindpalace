@@ -21,7 +21,7 @@ pub enum Formulating {
     Running,
     /// Proposals waiting for "Speichern" (Capture.tsx drafts).
     /// `drafts` arrive from a background task and become editable `forms` on the next render (draft_form.rs).
-    Done { drafts: Vec<mindpalace_core::capture::Draft>, forms: Vec<crate::draft_form::DraftForm>, note: String, provider: String, model: Option<String>, secs: f32 },
+    Done { drafts: Vec<mindpalace_core::capture::Draft>, forms: Vec<crate::draft_form::DraftForm>, active: usize, note: String, provider: String, model: Option<String>, secs: f32 },
     Failed(String),
 }
 
@@ -102,6 +102,8 @@ pub struct Workspace {
     pub back: Vec<crate::history::Location>,
     pub forward: Vec<crate::history::Location>,
     /// The sidebar's search field and its live query (view.ts search).
+    pub connections: crate::resources::Connections,
+    pub resource_url: Entity<InputState>,
     pub cloud_query: Entity<InputState>,
     pub search_input: Entity<InputState>,
     pub search: String,
@@ -157,7 +159,7 @@ pub struct Workspace {
 }
 
 fn composer_placeholder() -> &'static str {
-    tr!("Gedanke oder Aufgabe notieren … @ für Bearbeiter oder Thema", "Jot down a thought or task … @ for an assignee or topic")
+    tr!("Gedanken und Aufgaben einfach aufschreiben … @ für Bearbeiter oder Thema", "Write down thoughts and tasks … @ for an assignee or topic")
 }
 
 fn chat_placeholder() -> &'static str {
@@ -352,6 +354,8 @@ impl Workspace {
             toast_seq: 0,
             back: vec![],
             forward: vec![],
+            connections: Default::default(),
+            resource_url: cx.new(|cx| InputState::new(window, cx).placeholder("https://")),
             cloud_query: cx.new(|cx| InputState::new(window, cx)),
             search_input,
             search: String::new(),
@@ -633,10 +637,11 @@ impl Workspace {
             this.update(cx, |this, cx| {
                 this.formulating = match res {
                     Ok(ok) => match serde_json::from_value::<Formulated>(ok.data) {
+                        Ok(result) if result.entries.is_empty() => Formulating::Failed(tr!("Keine Einträge erkannt. Ergänze deine Notiz oder versuche es erneut.", "No entries detected. Add more detail or try again.").into()),
                         Ok(result) => {
                             let resolved = mindpalace_core::capture::resolve_formulated(result.entries, &this.data);
                             let drafts = mindpalace_core::capture::to_drafts(resolved, &note, &this.data, forced_kind, forced_topic.as_deref(), context_topic.as_deref());
-                            Formulating::Done { drafts, forms: vec![], note: note.clone(), provider: ok.provider, model: ok.model, secs }
+                            Formulating::Done { drafts, forms: vec![], active: 0, note: note.clone(), provider: ok.provider, model: ok.model, secs }
                         }
                         Err(e) => Formulating::Failed(trf!("Antwort unlesbar: {e}", "Couldn't read the AI's answer: {e}")),
                     },
@@ -651,8 +656,9 @@ impl Workspace {
 
     /// Saves the (edited) proposals as entries and clears the composer.
     pub fn accept_drafts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Formulating::Done { forms, .. } = &self.formulating else { return };
-        if forms.iter().any(|f| !f.title_ok(cx)) {
+        let Formulating::Done { forms, active, .. } = &mut self.formulating else { return };
+        if let Some(i) = forms.iter().position(|f| !f.title_ok(cx)) {
+            *active = i;
             self.drafts_invalid = true;
             cx.notify();
             return;

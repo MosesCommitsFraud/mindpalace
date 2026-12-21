@@ -169,7 +169,7 @@ impl Workspace {
                     .id("share-scroll")
                     .min_h_0()
                     .overflow_y_scroll()
-                    .child(self.render_draft_form(0, form, &topics, cx)),
+                    .child(self.render_draft_form(form, &topics, cx)),
             )
             .child(
                 div()

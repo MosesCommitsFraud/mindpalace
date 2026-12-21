@@ -54,6 +54,10 @@ enum Part {
 }
 
 impl LazyArea {
+    pub fn scroll_to_bottom(&self) {
+        self.0.scroll.scroll_to_bottom();
+    }
+
     pub fn scroll_to_top(&self) {
         self.0.scroll.set_offset(point(px(0.), px(0.)));
     }

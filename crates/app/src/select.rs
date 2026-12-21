@@ -339,6 +339,9 @@ impl MenuEntry {
 
 /// A menu row's icon: a Lucide name, "prio:N" for the priority dot meter, or "person:AB" for a person's tag.
 fn menu_icon(name: &str, t: &crate::theme::Tokens) -> AnyElement {
+    if let Some(label) = name.strip_prefix("service:") {
+        return crate::resources::brand(label, "cloud");
+    }
     if let Some(code) = name.strip_prefix("person:") {
         return div().flex().min_w(rems(2.)).flex_shrink_0().child(crate::entries::assignee_pill(code, &Default::default(), t)).into_any_element();
     }

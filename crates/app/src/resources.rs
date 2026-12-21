@@ -7,7 +7,7 @@ use crate::{
     workspace::Workspace,
 };
 use gpui_kit::{prelude::FluentBuilder as _, *};
-use mindpalace_core::cloud::{SERVICES, Service};
+use mindpalace_core::cloud::{Login, SERVICES, Service};
 use mindpalace_core::{
     model::MindpalaceData,
     resources::{Content, Resource, modified, provider},
@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 #[derive(Default)]
 pub struct Panel {
     open: bool,
+    entering_link: bool,
     search_collapsed: bool,
     cloud: Option<Service>,
     request: Option<String>,
@@ -45,7 +46,11 @@ impl Workspace {
             return;
         };
         self.select(e.topic_id.clone().map(Selection::Topic).unwrap_or(Selection::Unsorted), cx);
-        self.main_rows.scroll_to_top();
+        if self.main_width >= 1040. {
+            self.main_rows.scroll_to_top()
+        } else {
+            self.main_rows.scroll_to_bottom()
+        }
         self.resources = Panel {
             entry: Some(id.into()),
             open: true,
@@ -106,10 +111,32 @@ impl Workspace {
     fn resource_menu(&self, owner: Owner, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let mut items = Vec::new();
         for (label, path) in sync_roots() {
-            let target = owner.clone();
-            items.push(MenuEntry::item("cloud", label, move |ws, cx| {
-                ws.load_resources(target.clone(), vec![path.clone()], false, cx)
-            }))
+            let choices = [
+                (false, tr!("Dateien auswählen …", "Choose files …")),
+                (true, tr!("Ordner auswählen …", "Choose folder …")),
+            ]
+            .into_iter()
+            .map(|(folder, title)| {
+                let target = owner.clone();
+                MenuEntry::item(if folder { "folder" } else { "file" }, title, move |_, cx| {
+                    let owner = target.clone();
+                    let root = path.clone();
+                    cx.spawn(async move |this, cx| {
+                        let result = cx
+                            .background_spawn(async move { mindpalace_core::cloud::pick_local(&root, folder) })
+                            .await;
+                        this.update(cx, |ws, cx| match result {
+                            Ok(paths) if !paths.is_empty() => ws.load_resources(owner, paths, false, cx),
+                            Err(e) => ws.show_toast(e.to_string(), ToastKind::Plain, cx),
+                            _ => (),
+                        })
+                        .ok();
+                    })
+                    .detach()
+                })
+            })
+            .collect();
+            items.push(MenuEntry::sub(format!("service:{label}"), label, choices))
         }
         for (icon, label, copy, folder) in [
             ("files", tr!("Dateien oder Mails kopieren", "Copy files or emails"), true, false),
@@ -133,6 +160,11 @@ impl Workspace {
                 .detach()
             }))
         }
+        items.push(MenuEntry::item("link-2", tr!("Link eingeben …", "Enter link …"), |ws, cx| {
+            ws.resources.entering_link = true;
+            ws.resources.cloud = None;
+            cx.notify()
+        }));
         for (icon, label, link) in [
             ("link", tr!("Link einfügen", "Paste link"), true),
             ("code", tr!("Code aus Zwischenablage", "Paste code"), false),
@@ -149,11 +181,13 @@ impl Workspace {
         }
         items.push(MenuEntry::sub(
             "cloud",
-            tr!("Online suchen", "Search online"),
+            tr!("Online auswählen", "Choose online"),
             SERVICES
                 .into_iter()
                 .map(|service| {
-                    MenuEntry::item("search", service.name(), move |ws, cx| {
+                    MenuEntry::item_win(format!("service:{}", service.name()), service.name(), move |ws, window, cx| {
+                        ws.cloud_query.update(cx, |field, cx| field.set_value("", window, cx));
+                        ws.resources.entering_link = false;
                         ws.resources.cloud = Some(service);
                         ws.resources.request = None;
                         ws.resources.results.clear();
@@ -275,6 +309,45 @@ impl Workspace {
                     .when_some(target.clone().filter(|_| open), |el, o| el.child(self.resource_menu(o, cx))),
             );
         if open {
+            if !search && self.resources.entering_link {
+                panel = panel.child(
+                    div()
+                        .flex()
+                        .gap_1()
+                        .items_center()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .child(gpui_kit::component::input::Input::new(&self.resource_url)),
+                        )
+                        .child(
+                            button("save-url", BtnVariant::Primary, BtnSize::Sm, cx)
+                                .child(lucide("check").size_4())
+                                .on_click(cx.listener(|ws, _, window, cx| {
+                                    let s = ws.resource_url.read(cx).value().to_string();
+                                    if let Some(owner) = ws.resource_target() {
+                                        match Resource::paste(s, true) {
+                                            Ok(r) => {
+                                                ws.add_resources(owner, Ok(vec![r]), cx);
+                                                ws.resources.entering_link = false;
+                                                ws.resource_url.update(cx, |field, cx| field.set_value("", window, cx));
+                                            }
+                                            Err(e) => ws.show_toast(e.to_string(), ToastKind::Plain, cx),
+                                        }
+                                    }
+                                })),
+                        )
+                        .child(
+                            button("cancel-url", BtnVariant::Ghost, BtnSize::IconXs, cx)
+                                .child(lucide("x").size_4())
+                                .on_click(cx.listener(|ws, _, _, cx| {
+                                    ws.resources.entering_link = false;
+                                    cx.notify()
+                                })),
+                        ),
+                )
+            }
             if !search && let Some(service) = self.resources.cloud {
                 panel = panel.child(self.cloud_picker(service, cx))
             }
@@ -308,6 +381,10 @@ impl Workspace {
             Content::Web(url) => {
                 let link = url.clone();
                 let service = provider(url);
+                let copy = url.clone();
+                actions.push(MenuEntry::item("copy", tr!("Link kopieren", "Copy link"), move |_, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
+                }));
                 if service.is_some() {
                     actions.push(MenuEntry::item(
                         "external-link",
@@ -391,7 +468,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(lucide(icon).size_4())
+                .child(resource_icon(r, &source, icon))
                 .child(
                     div()
                         .id(key("preview"))
@@ -416,6 +493,9 @@ impl Workspace {
                     cx,
                 )),
         );
+        if self.resources.pending_preview.as_ref() == Some(&r.id) {
+            row = row.child(div().t_xs().child(tr!("Vorschau wird geladen …", "Loading preview …")))
+        }
         if let Some((id, text)) = &self.resources.preview
             && id == &r.id
         {
@@ -428,7 +508,18 @@ impl Workspace {
                 )))
             }
             row = row
-                .child(div().mono().t_xs().p_2().rounded_md().bg(t.muted).child(highlight(text, &t)))
+                .child(
+                    div()
+                        .id(key("read"))
+                        .max_h(rems(20.))
+                        .overflow_y_scroll()
+                        .mono()
+                        .t_xs()
+                        .p_2()
+                        .rounded_md()
+                        .bg(t.muted)
+                        .child(highlight(text, &t)),
+                )
                 .child(
                     div()
                         .flex()
@@ -442,7 +533,7 @@ impl Workspace {
                         )
                         .child(
                             button(key("chat"), BtnVariant::Outline, BtnSize::Xs, cx)
-                                .child(tr!("In Chatentwurf einfügen", "Insert into chat draft"))
+                                .child(tr!("Zum Chatentwurf", "To chat draft"))
                                 .on_click(cx.listener(move |ws, _, window, cx| {
                                     let q = format!(
                                         "{}\n\n{}",
@@ -470,6 +561,7 @@ impl Workspace {
             return;
         }
         self.resources.pending_preview = Some(r.id.clone());
+        cx.notify();
         cx.spawn(async move |this, cx| {
             let id = r.id.clone();
             let (result, changed) = cx
@@ -563,7 +655,8 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().flex_1().t_sm().child(format!("{} · {}", service.name(), service.tool())))
+                    .child(brand(service.name(), "cloud"))
+                    .child(div().flex_1().min_w_0().t_sm().child(service.name()))
                     .child(
                         button("close-cloud", BtnVariant::Ghost, BtnSize::IconXs, cx)
                             .child(lucide("x").size_4())
@@ -582,7 +675,7 @@ impl Workspace {
                     .child(div().flex_1().min_w_0().child(Input::new(&self.cloud_query)))
                     .child(
                         button("cloud-search", BtnVariant::Outline, BtnSize::Sm, cx)
-                            .child(if busy { "…" } else { tr!("Suchen", "Search") })
+                            .child(if busy { "…" } else { tr!("Anzeigen", "Show") })
                             .on_click(cx.listener(move |ws, _, _, cx| {
                                 if busy {
                                     return;
@@ -614,13 +707,29 @@ impl Workspace {
                             })),
                     ),
             );
+        panel = panel.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_1()
+                .items_center()
+                .child(div().min_w_0().flex_1().t_xs().child(self.connection_label(service)))
+                .child(self.login_button(service, cx)),
+        );
+        if self.resources.results.is_empty() && !busy {
+            panel = panel.child(div().t_xs().child(tr!(
+                "Leer lassen für die Übersicht oder Suchbegriff eingeben.",
+                "Leave empty to browse or enter a search term."
+            )))
+        }
         for r in &self.resources.results {
             let r = r.clone();
             panel = panel.child(
                 button(SharedString::from(format!("choose-{}", r.id)), BtnVariant::Ghost, BtnSize::Sm, cx)
                     .justify_start()
+                    .child(resource_icon(&r, service.name(), "cloud"))
+                    .child(div().flex_1().truncate().child(r.name.clone()))
                     .child(lucide("plus").size_4())
-                    .child(div().truncate().child(r.name.clone()))
                     .on_click(cx.listener(move |ws, _, _, cx| {
                         if let Some(owner) = ws.resource_target() {
                             ws.add_resources(owner, Ok(vec![r.clone()]), cx);
@@ -660,41 +769,233 @@ fn sync_roots() -> &'static [(String, PathBuf)] {
     })
 }
 
-pub fn integration_rows(cx: &mut Context<Workspace>) -> Vec<AnyElement> {
-    let t = cx.tokens().clone();
-    [
-        (
-            "OneDrive · SharePoint · Outlook",
-            "Microsoft.Graph.Authentication · Windows SSO",
-            "https://learn.microsoft.com/powershell/microsoftgraph/installation",
-        ),
-        (
-            "Google Drive · Gmail",
-            "Google Workspace CLI · gws auth login",
-            "https://github.com/googleworkspace/cli",
-        ),
-        ("GitHub", "GitHub CLI · gh auth login", "https://cli.github.com/"),
-        ("GitLab", "GitLab CLI · glab auth login", "https://docs.gitlab.com/cli/"),
-        (
-            "Dropbox · Nextcloud · iCloud",
-            tr!("Lokaler Sync-Ordner oder Link", "Local sync folder or link"),
-            "",
-        ),
-    ]
-    .into_iter()
-    .map(|(name, description, url)| {
-        crate::settings_view::setting_row(
-            name,
-            Some(description.to_string()),
-            None,
-            (!url.is_empty()).then(|| {
-                button(SharedString::from(format!("setup-{name}")), BtnVariant::Outline, BtnSize::Sm, cx)
-                    .child(tr!("Anleitung", "Guide"))
-                    .on_click(cx.listener(move |_, _, _, cx| cx.open_url(url)))
-                    .into_any_element()
-            }),
-            &t,
-        )
-    })
-    .collect()
+pub fn brand(label: &str, fallback: &str) -> AnyElement {
+    let name = label.split(" · ").next().unwrap_or(label);
+    let (key, bytes): (&str, &[u8]) = match name {
+        "SharePoint" => ("sharepoint", include_bytes!("../assets/brand/sharepoint.svg")),
+        "OneDrive" | "OneDrive / SharePoint" => ("onedrive", include_bytes!("../assets/brand/onedrive.svg")),
+        "GitHub" => ("github", include_bytes!("../assets/brand/github.svg")),
+        "GitLab" => ("gitlab", include_bytes!("../assets/brand/gitlab.svg")),
+        "Gmail" => ("gmail", include_bytes!("../assets/brand/gmail.svg")),
+        "Google Drive" | "Google Docs" => ("drive", include_bytes!("../assets/brand/drive.svg")),
+        "Outlook" => ("outlook", include_bytes!("../assets/brand/outlook.svg")),
+        "Teams" => ("teams", include_bytes!("../assets/brand/teams.svg")),
+        "Dropbox" => ("dropbox", include_bytes!("../assets/brand/dropbox.svg")),
+        "Word" => ("word", include_bytes!("../assets/brand/word.svg")),
+        "Excel" => ("excel", include_bytes!("../assets/brand/excel.svg")),
+        "PDF" => ("pdf", include_bytes!("../assets/brand/pdf.svg")),
+        "Docker" => ("docker", include_bytes!("../assets/brand/docker.svg")),
+        _ => return lucide(fallback).size_4().flex_shrink_0().into_any_element(),
+    };
+    type Cached = std::sync::Arc<Image>;
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<&'static str, Cached>>> = std::sync::OnceLock::new();
+    let icon = CACHE
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap()
+        .entry(key)
+        .or_insert_with(|| Cached::new(Image::from_bytes(ImageFormat::Svg, bytes.to_vec())))
+        .clone();
+    div()
+        .size_5()
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(key == "github", |d| d.bg(rgb(0xffffff)).rounded_full())
+        .child(img(icon).size_4())
+        .into_any_element()
+}
+fn resource_icon(r: &Resource, source: &str, fallback: &str) -> AnyElement {
+    let mut name = r.name.to_lowercase();
+    if let Content::Web(url) = &r.content {
+        if matches!(source, "Outlook" | "Gmail" | "Teams") {
+            return brand(source, fallback);
+        }
+        if url == &r.name {
+            name = url
+                .split(['?', '#'])
+                .next()
+                .unwrap_or("")
+                .rsplit('/')
+                .next()
+                .unwrap_or("")
+                .to_lowercase();
+        }
+        if !crate::file_icons::known(&name) {
+            return brand(source, fallback);
+        }
+    }
+    let provider = match &r.content {
+        Content::Path { path, .. } => sync_roots()
+            .iter()
+            .find(|(_, root)| Path::new(path).starts_with(root))
+            .map(|(name, _)| name.as_str()),
+        Content::Web(_) => Some(source),
+        _ => None,
+    };
+    let folder = matches!(r.content, Content::Path { folder: true, .. });
+    let ext = name.rsplit('.').next().unwrap_or("");
+    let file = match ext {
+        "msg" | "eml" if !folder => brand("Outlook", fallback),
+        "doc" | "docx" if !folder => brand("Word", fallback),
+        "xlsx" | "xls" if !folder => brand("Excel", fallback),
+        "pdf" if !folder => brand("PDF", fallback),
+        _ if !folder && (name.starts_with("dockerfile") || name.starts_with("docker-compose")) => brand("Docker", fallback),
+        _ => crate::file_icons::icon(&name, folder),
+    };
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap_1()
+        .children(provider.map(|label| brand(label, "cloud")))
+        .child(file)
+        .into_any_element()
+}
+
+#[derive(Default)]
+pub struct Connections {
+    busy: Option<Service>,
+    status: Vec<(Service, Result<Login, String>)>,
+}
+impl Workspace {
+    fn login_button(&self, s: Service, cx: &mut Context<Self>) -> AnyElement {
+        let status = self
+            .connections
+            .status
+            .iter()
+            .find(|(service, _)| *service == s)
+            .map(|(_, msg)| msg);
+        let install = matches!(status, Some(Ok(Login::Install)));
+        let config = matches!(status, Some(Ok(Login::Client)));
+        let title = if self.connections.busy == Some(s) {
+            "…"
+        } else if install {
+            tr!("Installieren & anmelden", "Install & sign in")
+        } else if config {
+            tr!("OAuth-JSON wählen", "Choose OAuth JSON")
+        } else if matches!(status, Some(Ok(Login::Account(_)))) {
+            tr!("Prüfen", "Check")
+        } else {
+            tr!("Anmelden", "Sign in")
+        };
+        button(SharedString::from(format!("connect-{s:?}")), BtnVariant::Outline, BtnSize::Sm, cx)
+            .child(title)
+            .on_click(cx.listener(move |ws, _, _, cx| {
+                if ws.connections.busy.is_some() {
+                    return;
+                }
+                let pick = config.then(|| {
+                    cx.prompt_for_paths(PathPromptOptions {
+                        files: true,
+                        directories: false,
+                        multiple: false,
+                        prompt: Some(tr!("Google Desktop-OAuth-Client auswählen", "Choose Google desktop OAuth client").into()),
+                    })
+                });
+                ws.connections.busy = Some(s);
+                cx.notify();
+                cx.spawn(async move |this, cx| {
+                    let client = if let Some(pick) = pick {
+                        let Ok(Ok(Some(mut files))) = pick.await else {
+                            this.update(cx, |ws, cx| {
+                                ws.connections.busy = None;
+                                cx.notify()
+                            })
+                            .ok();
+                            return;
+                        };
+                        files.pop()
+                    } else {
+                        None
+                    };
+                    let (send, recv) = std::sync::mpsc::channel();
+                    let job = cx.background_spawn(async move { s.connect(install, client, send) });
+                    loop {
+                        match recv.try_recv() {
+                            Ok(url) => {
+                                this.update(cx, |_, cx| cx.open_url(&url)).ok();
+                                break;
+                            }
+                            Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+                            Err(_) => cx.background_executor().timer(std::time::Duration::from_millis(150)).await,
+                        }
+                    }
+                    let result = job.await.map_err(|e| e.to_string());
+                    this.update(cx, |ws, cx| {
+                        ws.connections.busy = None;
+                        ws.connections.status.retain(|(service, _)| *service != s);
+                        ws.connections.status.push((s, result));
+                        ws.show_toast(ws.connection_label(s), ToastKind::Plain, cx);
+                        cx.notify()
+                    })
+                    .ok();
+                })
+                .detach()
+            }))
+            .into_any_element()
+    }
+    fn connection_label(&self, s: Service) -> String {
+        match self.connections.status.iter().find(|(svc, _)| *svc == s).map(|(_, msg)| msg) {
+            Some(Ok(Login::Install)) => format!("{} · {}", s.tool(), tr!("Installation erforderlich", "Installation required")),
+            Some(Ok(Login::Client)) => tr!("Desktop-OAuth-Client von Google auswählen", "Choose a Google desktop OAuth client").into(),
+            Some(Ok(Login::Account(account))) => format!("✓ {account}"),
+            Some(Err(e)) => e.clone(),
+            None => s.tool().into(),
+        }
+    }
+    pub fn integration_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let t = cx.tokens().clone();
+        SERVICES
+            .into_iter()
+            .map(|s| {
+                let description = if self.connections.busy == Some(s) {
+                    if s == Service::GitHub {
+                        tr!(
+                            "Gerätecode aus der Zwischenablage im Browser einfügen",
+                            "Paste the device code from the clipboard into the browser"
+                        )
+                    } else {
+                        tr!("Anmeldung beim Anbieter abschließen …", "Finish signing in with the provider …")
+                    }
+                    .to_string()
+                } else {
+                    self.connection_label(s)
+                };
+                crate::settings_view::setting_row(
+                    div().flex().items_center().gap_2().child(brand(s.name(), "cloud")).child(s.name()),
+                    Some(description),
+                    None,
+                    Some(self.login_button(s, cx)),
+                    &t,
+                )
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod brand_tests {
+    #[test]
+    fn embedded_service_icons_render() {
+        for bytes in [
+            include_bytes!("../assets/brand/github.svg").as_slice(),
+            include_bytes!("../assets/brand/gitlab.svg").as_slice(),
+            include_bytes!("../assets/brand/onedrive.svg").as_slice(),
+            include_bytes!("../assets/brand/sharepoint.svg").as_slice(),
+            include_bytes!("../assets/brand/gmail.svg").as_slice(),
+            include_bytes!("../assets/brand/outlook.svg").as_slice(),
+            include_bytes!("../assets/brand/drive.svg").as_slice(),
+            include_bytes!("../assets/brand/docker.svg").as_slice(),
+            include_bytes!("../assets/brand/teams.svg").as_slice(),
+            include_bytes!("../assets/brand/dropbox.svg").as_slice(),
+            include_bytes!("../assets/brand/pdf.svg").as_slice(),
+            include_bytes!("../assets/brand/word.svg").as_slice(),
+            include_bytes!("../assets/brand/excel.svg").as_slice(),
+        ] {
+            let tree = resvg::usvg::Tree::from_data(bytes, &Default::default()).unwrap();
+            assert!(!tree.root().children().is_empty());
+        }
+    }
 }

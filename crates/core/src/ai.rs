@@ -216,7 +216,9 @@ Heute ist {weekday}, der {today}.
 
 Regeln für die Einträge:
 - kind: „aufgabe“, wenn etwas zu tun ist, sonst „gedanke“.
-- Enthält die Notiz mehrere unabhängige Punkte, erzeuge mehrere Einträge. Teilschritte EINER Aufgabe (z. B. „vorher preise mit jana klären“) werden zu subtasks dieser Aufgabe, nicht zu eigenen Einträgen.
+- Lies die gesamte Notiz als freien Text, auch ohne Satzzeichen oder Zeilenumbrüche. Erzeuge für jeden unabhängig erledigbaren Auftrag und jeden eigenständigen Gedanken einen Eintrag in der genannten Reihenfolge. „Milch kaufen und morgen Jana anrufen dann noch die Rechnung bezahlen“ ergibt drei Aufgaben. Beachte Selbstkorrekturen und ignoriere Füllwörter.
+- Fasse zusammengehörige Details und Teilschritte unter ihrem gemeinsamen Ziel zusammen. „Angebot erstellen und dafür vorher Preise mit Jana klären“ ergibt eine Aufgabe mit einer Unteraufgabe. „Brot und Milch kaufen“ ist ein Einkauf.
+- Ordne Bearbeiter, Thema, Termin, Wiederholung und Dringlichkeit jeweils nur den betreffenden Einträgen zu. Übernimm gemeinsame Angaben für alle betroffenen Aufgaben.
 - title: kurz, prägnant (max. ~60 Zeichen).
 - body: Aufgaben 1–2 Sätze. Gedanken: ein Kernsatz; hat der Gedanke mehrere Aspekte, kommen die in bullets (Format „Stichwort: Inhalt“, z. B. „Offen: Rücksprache mit MS“). Einfache Gedanken: bullets leer.
 - topicPath: passendes vorhandenes Thema als vollständiger Pfad mit „ › “ als Trenner. Passt keines, schlage ein neues vor (auch als Unterthema eines vorhandenen, z. B. „Vertrieb › Angebote“). Leer lassen nur, wenn wirklich nichts passt.

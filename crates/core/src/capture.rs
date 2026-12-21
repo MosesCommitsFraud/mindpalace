@@ -178,12 +178,13 @@ pub struct Draft {
 /// @-tag or the folder.
 pub fn to_drafts(entries: Vec<FormulatedEntry>, note: &str, data: &MindpalaceData, forced_kind: Option<EntryKind>, forced_topic: Option<&str>, context_topic: Option<&str>) -> Vec<Draft> {
     let idx = TopicIndex::new(&data.topics);
-    let tag = note.split_whitespace().find_map(|w| w.strip_prefix('@')).map(|c| c.trim_matches(|ch: char| !ch.is_alphanumeric()).to_uppercase()).filter(|c| !c.is_empty() && c.len() <= 8);
+    // Whole-note hints are ambiguous once the model has split the input.
+    let single = entries.len() == 1;
+    let tag = note.split_whitespace().find_map(|w| w.strip_prefix('@')).filter(|_| single)
+        .map(|c| c.trim_matches(|ch: char| !ch.is_alphanumeric()).to_uppercase()).filter(|c| !c.is_empty() && c.len() <= 8);
     entries
         .into_iter()
-        .take(8)
-        .enumerate()
-        .map(|(i, x)| {
+        .map(|x| {
             let kind = forced_kind.unwrap_or(if x.kind == "aufgabe" { EntryKind::Aufgabe } else { EntryKind::Gedanke });
             let task = kind == EntryKind::Aufgabe;
             let topic_path = match forced_topic {
@@ -206,7 +207,7 @@ pub fn to_drafts(entries: Vec<FormulatedEntry>, note: &str, data: &MindpalaceDat
                 bullets: if task { vec![] } else { x.bullets },
                 topic_path,
                 due: if due_ok { x.due } else { String::new() },
-                urgent: task && (x.urgent || (i == 0 && looks_urgent(note))),
+                urgent: task && (x.urgent || (single && looks_urgent(note))),
                 subtasks: if task { x.subtasks } else { vec![] },
                 assignee,
                 recurrence: if task { parse_recurrence(&x.recurrence) } else { None },
@@ -290,6 +291,20 @@ mod tests {
     }
 
     #[test]
+    fn split_tasks_keep_their_own_metadata() {
+        let data = MindpalaceData::default();
+        let mut entries: Vec<_> = (0..9).map(|_| fe("", "")).collect();
+        entries[8].assignee = "LK".into();
+        entries[8].urgent = true;
+        let drafts = to_drafts(entries, "Einkaufen und @LK soll dringend anrufen", &data, None, None, None);
+        assert_eq!(drafts.len(), 9);
+        assert!(drafts[..8].iter().all(|d| !d.urgent && d.assignee.is_empty()));
+        assert!(drafts[8].urgent && drafts[8].assignee == "LK");
+        let single = to_drafts(vec![fe("", "")], "@LK dringend anrufen", &data, None, None, None);
+        assert!(single[0].urgent && single[0].assignee == "LK");
+    }
+
+    #[test]
     fn resolves_and_adds() {
         let mut d = MindpalaceData::from_json(
             r#"{"topics":[{"id":"k","name":"Kunden"},{"id":"l","name":"LITEF","parentId":"k"}],"assignees":["LK","MS2"],"assigneeInfo":{"LK":{"name":"Lena Krüger","aliases":["Leni"]}}}"#,
@@ -301,7 +316,7 @@ mod tests {
         assert_eq!(r[1].assignee, "LK");
         assert_eq!(r[2].assignee, "Krüger");
         let drafts = to_drafts(r, "dringend!!", &d, None, None, None);
-        assert!(drafts[0].urgent);
+        assert!(!drafts[0].urgent);
         let ids = add_drafts(&mut d, &drafts, "note", "09:00");
         assert_eq!(ids.len(), 3);
         assert!(d.topics.iter().any(|t| t.name == "Thema"));

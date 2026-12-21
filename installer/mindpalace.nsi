@@ -115,7 +115,7 @@ Var noDesktop
 Function RunSetupWindow
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
-  File /r "${STAGE_DIR}\*.*"
+  File /r /x mindpalace-tools "${STAGE_DIR}\*.*"
   ; the app needs the VC++ runtime, which a fresh Windows does not have yet
   !ifdef CRT_DIR
     File "${CRT_DIR}\msvcp140.dll"
@@ -256,6 +256,7 @@ Section "Install"
 
   ${Step} "files"
   SetOutPath "$INSTDIR"
+  RMDir /r "$INSTDIR\mindpalace-tools"
   File /r "${STAGE_DIR}\*.*"
   WriteUninstaller "$INSTDIR\${UNINSTALLER}"
 
@@ -369,6 +370,7 @@ Section "Uninstall"
   Delete "$INSTDIR\${UNINSTALLER}"
   RMDir /r "$INSTDIR\resources"
   RMDir /r "$INSTDIR\locales"
+  RMDir /r "$INSTDIR\mindpalace-tools"
   RMDir "$INSTDIR"
 
   ${If} $R9 == "0"

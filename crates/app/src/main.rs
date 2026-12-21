@@ -20,6 +20,7 @@ mod draft_form;
 mod editor;
 mod entries;
 mod fold;
+mod file_icons;
 mod folder_row;
 mod hints_ui;
 mod history;

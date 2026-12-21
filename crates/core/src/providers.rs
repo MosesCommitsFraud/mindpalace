@@ -79,10 +79,19 @@ fn cli_env() -> Vec<(String, String)> {
     std::env::vars().filter(|(k, _)| !matches!(k.as_str(), "ELECTRON_RUN_AS_NODE" | "CLAUDECODE" | "CLAUDE_CODE_ENTRYPOINT")).collect()
 }
 
-fn work_dir() -> PathBuf {
-    let d = std::env::temp_dir().join("mindpalace-ai");
-    let _ = std::fs::create_dir_all(&d);
-    d
+// Shared with Electron. Unsupported restrictions must fail the invocation, never retry with fewer flags.
+#[derive(serde::Deserialize)]
+pub(crate) struct CliPolicy {
+    pub claude: Vec<String>,
+    pub codex: Vec<String>,
+}
+
+pub(crate) fn cli_policy() -> CliPolicy {
+    serde_json::from_str(include_str!("cli_policy.json")).expect("invalid bundled CLI policy")
+}
+
+pub(crate) fn work_dir() -> Result<tempfile::TempDir, String> {
+    tempfile::Builder::new().prefix("mindpalace-ai-").tempdir().map_err(|e| e.to_string())
 }
 
 pub fn claude_args(schema: &str, model: &str, effort: &str) -> Vec<String> {
@@ -91,10 +100,11 @@ pub fn claude_args(schema: &str, model: &str, effort: &str) -> Vec<String> {
 
 /// `claude_args` plus a --settings JSON (Ultracode, as DevBench passes it).
 pub fn claude_args_with(schema: &str, model: &str, effort: &str, settings_json: &str) -> Vec<String> {
-    let mut a: Vec<String> = ["-p", "--output-format", "json", "--json-schema", schema, "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "", "--tools", ""]
+    let mut a: Vec<String> = ["-p", "--output-format", "json", "--json-schema", schema]
         .into_iter()
         .map(String::from)
         .collect();
+    a.extend(cli_policy().claude);
     if !model.is_empty() {
         a.extend(["--model".into(), model.into()]);
     }
@@ -172,11 +182,12 @@ pub fn run_claude_pick(settings: &Settings, task: Task, prompt: &str, schema: &V
     let inv = crate::model_catalog::claude_invocation(&pick.effort, &model, &effort);
     let model = inv.model.clone();
     let input = format!("{}{prompt}", inv.prompt_prefix);
+    let cwd = work_dir()?;
     let started = Instant::now();
     let r = proc::run(
         &bin,
         &claude_args_with(&schema.to_string(), &inv.model, &inv.effort, &inv.settings),
-        RunOptions { input: Some(&input), cwd: Some(&work_dir()), env: cli_env(), timeout: AI_TIMEOUT },
+        RunOptions { input: Some(&input), cwd: Some(cwd.path()), env: cli_env(), timeout: AI_TIMEOUT },
     );
     let duration = started.elapsed();
     if r.timed_out || r.error.is_some() {
@@ -192,6 +203,27 @@ pub fn run_claude_pick(settings: &Settings, task: Task, prompt: &str, schema: &V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_restrictions_are_mandatory() {
+        let claude = claude_args("{}", "opus", "high");
+        let codex = cli_policy().codex;
+        for flag in ["--safe-mode", "--restricted", "--disable-slash-commands", "--strict-mcp-config"] {
+            assert!(claude.iter().any(|a| a == flag));
+        }
+        assert!(claude.windows(2).any(|w| w == ["--tools", ""]));
+        assert!(claude.windows(2).any(|w| w == ["--permission-mode", "dontAsk"]));
+        for flag in ["--ignore-user-config", "--ignore-rules", "--no-subagents", "--strict-config"] {
+            assert!(codex.iter().any(|a| a == flag));
+        }
+        for feature in ["shell_tool", "unified_exec", "apps", "plugins", "hooks", "browser_use", "computer_use", "view_image", "image_generation", "multi_agent", "multi_agent_v2"] {
+            assert!(codex.windows(2).any(|w| w == ["--disable", feature]), "{feature}");
+        }
+        for setting in ["approval_policy=never", "web_search=disabled", "mcp_servers={}", "project_doc_max_bytes=0"] {
+            assert!(codex.windows(2).any(|w| w == ["-c", setting]));
+        }
+        assert!(codex.windows(2).any(|w| w == ["--sandbox", "read-only"]));
+    }
 
     #[test]
     fn parses_structured_output() {
