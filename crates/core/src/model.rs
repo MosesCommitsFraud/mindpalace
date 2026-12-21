@@ -65,6 +65,8 @@ pub struct Recurrence {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Entry {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub resources: Vec<crate::resources::Resource>,
     pub id: String,
     pub kind: EntryKind,
     pub title: String,
@@ -114,6 +116,8 @@ pub struct TopicSummary {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Topic {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub resources: Vec<crate::resources::Resource>,
     pub id: String,
     pub name: String,
     pub parent_id: Option<String>,

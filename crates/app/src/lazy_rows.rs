@@ -54,6 +54,10 @@ enum Part {
 }
 
 impl LazyArea {
+    pub fn scroll_to_top(&self) {
+        self.0.scroll.set_offset(point(px(0.), px(0.)));
+    }
+
     /// Before the area's columns are built. `page` names what it shows: positions of another page mean nothing here.
     /// `height` is used until the scroll container has been painted once.
     pub fn begin(&self, page: &str, height: f32) {

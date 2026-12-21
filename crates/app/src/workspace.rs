@@ -26,6 +26,7 @@ pub enum Formulating {
 }
 
 pub struct Workspace {
+    pub resources: crate::resources::Panel,
     pub settings: Settings,
     pub data: MindpalaceData,
     pub load_error: Option<String>,
@@ -101,6 +102,7 @@ pub struct Workspace {
     pub back: Vec<crate::history::Location>,
     pub forward: Vec<crate::history::Location>,
     /// The sidebar's search field and its live query (view.ts search).
+    pub cloud_query: Entity<InputState>,
     pub search_input: Entity<InputState>,
     pub search: String,
     pub search_archive: bool,
@@ -300,6 +302,7 @@ impl Workspace {
         });
         let dark = cx.tokens().dark;
         let mut this = Self {
+            resources: Default::default(),
             settings,
             data,
             load_error,
@@ -349,6 +352,7 @@ impl Workspace {
             toast_seq: 0,
             back: vec![],
             forward: vec![],
+            cloud_query: cx.new(|cx| InputState::new(window, cx)),
             search_input,
             search: String::new(),
             search_archive: false,
@@ -494,6 +498,7 @@ impl Workspace {
 
     pub fn select(&mut self, sel: Selection, cx: &mut Context<Self>) {
         self.remember_location(&crate::history::Location { sel: sel.clone(), chat: false });
+        self.resources = Default::default();
         self.selection = sel;
         if !self.search.is_empty() {
             self.search.clear();

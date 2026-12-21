@@ -33,6 +33,7 @@ mod notify;
 mod onboarding;
 mod quick_capture;
 mod reminders_ui;
+mod resources;
 mod palette;
 mod people;
 mod person_editor;

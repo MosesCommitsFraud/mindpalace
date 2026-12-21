@@ -126,6 +126,7 @@ impl Workspace {
         let Some(target) = target else { return };
         let here = self.location();
         if back { self.forward.push(here) } else { self.back.push(here) }
+        self.resources = Default::default();
         self.selection = target.sel;
         self.chat_open = target.chat;
         self.sidebar_open = false;

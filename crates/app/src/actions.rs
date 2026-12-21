@@ -83,6 +83,9 @@ impl Workspace {
                 if let Some(next_due) = repeat {
                     let mut n = x.clone();
                     n.id = uid();
+                    for resource in &mut n.resources {
+                        resource.id = uid();
+                    }
                     n.done = false;
                     n.done_at = None;
                     n.remind_at = reminders::shift_reminder(x.remind_at, x.due.as_deref(), &next_due, &default_time, now);

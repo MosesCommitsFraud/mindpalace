@@ -106,6 +106,7 @@ impl Workspace {
             .gap_6()
             .max_w(px(page_w))
             .child(self.page_header(&d, cx))
+            .children(self.resource_panel(&d,cx))
             .when_some(self.load_error.clone(), |d, e| d.child(div().t_sm().text_color(t.destructive_foreground).child(e)))
             .when(show_capture, |el| el.child(div().flex().flex_col().child(self.capture(window, cx)).children(self.render_mention(window, cx))))
             .when(!two_col && !trash, |el| el.child(self.details_card(st, cx)))

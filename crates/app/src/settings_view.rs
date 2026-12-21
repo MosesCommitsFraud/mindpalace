@@ -897,6 +897,7 @@ impl Workspace {
                 let mirror = s.markdown_mirror();
                 vec![
                     section(tr!("KI", "AI"), ki, &t).into_any_element(),
+                    section(tr!("Integrationen", "Integrations"), crate::resources::integration_rows(cx), &t).into_any_element(),
                     section(
                         tr!("Speicherort", "Storage"),
                         vec![

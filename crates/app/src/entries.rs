@@ -716,9 +716,11 @@ impl Workspace {
         use crate::select::MenuEntry;
         let is_task = e.is_task();
         let id = e.id.clone();
+        let resource_id = id.clone();
         let share_id = id.clone();
         let copy_text = format!("{}{}", e.title, if e.body.is_empty() { String::new() } else { format!("\n{}", e.body) });
         let mut items = vec![
+            MenuEntry::item("paperclip", format!("{} ({})",tr!("Ressourcen","Resources"),e.resources.len()), move |ws,cx| ws.entry_resources(&resource_id,cx)),
             MenuEntry::item("link-2", tr!("Mindpalace-Link kopieren", "Copy Mindpalace link"), move |ws, cx| ws.copy_link(&share_id, cx)),
             MenuEntry::item("copy", tr!("Kopieren", "Copy"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()))).detail(tr!("für Teams", "for Teams")),
             MenuEntry::Separator,
