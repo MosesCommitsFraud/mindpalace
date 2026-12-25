@@ -488,15 +488,15 @@ mod tests {
 
     #[test]
     fn adoption_from_folder_names() {
-        let mut d = MindpalaceData { assignees: vec!["MS".into()], ..Default::default() };
-        d.topics.push(Topic { id: "t".into(), name: "ms".into(), ..Default::default() });
+        let mut d = MindpalaceData { assignees: vec!["TB".into()], ..Default::default() };
+        d.topics.push(Topic { id: "t".into(), name: "tb".into(), ..Default::default() });
         d.topics.push(Topic { id: "u".into(), name: "Sub".into(), parent_id: Some("t".into()), ..Default::default() });
         d.entries.push(Entry { topic_id: Some("u".into()), ..e("1", EntryKind::Aufgabe, "A") });
         d.entries.push(Entry { topic_id: Some("u".into()), ..e("2", EntryKind::Gedanke, "B") });
-        d.entries.push(Entry { topic_id: Some("u".into()), assignee: Some("LK".into()), ..e("3", EntryKind::Aufgabe, "C") });
-        assert_eq!(adoptable_assignees(&d), vec![("1".to_string(), "MS".to_string())]);
+        d.entries.push(Entry { topic_id: Some("u".into()), assignee: Some("EM".into()), ..e("3", EntryKind::Aufgabe, "C") });
+        assert_eq!(adoptable_assignees(&d), vec![("1".to_string(), "TB".to_string())]);
         assert_eq!(adopt_assignees(&mut d), 1);
-        assert_eq!(d.entries[0].assignee.as_deref(), Some("MS"));
+        assert_eq!(d.entries[0].assignee.as_deref(), Some("TB"));
         assert!(d.assignee_adoption_dismissed && adoptable_assignees(&d).is_empty());
     }
 

@@ -246,7 +246,7 @@ impl Workspace {
             _ => tr!("Lokal (eingebaut)", "Local (built in)"),
         };
         let engine_desc = match engine {
-            "server" => tr!("Ein Server mit OpenAI-kompatibler Schnittstelle, z. B. vLLM mit Cohere Transcribe auf der DGX Spark.", "A server with an OpenAI-compatible API, e.g. vLLM with Cohere Transcribe on the DGX Spark."),
+            "server" => tr!("Ein Server mit OpenAI-kompatibler Schnittstelle, z. B. vLLM mit Cohere Transcribe.", "A server with an OpenAI-compatible API, e.g. vLLM with Cohere Transcribe."),
             "local" => tr!("Eingebaut: transkribiert wie Hex komplett lokal auf diesem PC, ohne Server und ohne zusätzliche App.", "Built in: like Hex, transcribes entirely on this PC, without a server or another app."),
             _ => tr!("Aus: Das Mikrofon wird im Eingabefeld nicht angezeigt.", "Off: the microphone is not shown in the input field."),
         };

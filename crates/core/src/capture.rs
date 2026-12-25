@@ -108,7 +108,7 @@ pub fn resolve_formulated(entries: Vec<FormulatedEntry>, data: &MindpalaceData) 
         .collect()
 }
 
-/// "MS, LK", "MS und LK", "MS/LK" → ["MS", "LK"].
+/// "TB, EM", "TB und EM", "TB/EM" → ["TB", "EM"].
 pub fn split_codes(s: &str) -> Vec<String> {
     s.replace(" und ", ",").replace(" and ", ",").split([',', ';', '&', '+', '/']).map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect()
 }
@@ -368,47 +368,47 @@ mod tests {
     fn split_tasks_keep_their_own_metadata() {
         let data = MindpalaceData::default();
         let mut entries: Vec<_> = (0..9).map(|_| fe("", "")).collect();
-        entries[8].assignee = "LK".into();
+        entries[8].assignee = "EM".into();
         entries[8].urgent = true;
-        let drafts = to_drafts(entries, "Einkaufen und @LK soll dringend anrufen", &data, None, None, None);
+        let drafts = to_drafts(entries, "Einkaufen und @EM soll dringend anrufen", &data, None, None, None);
         assert_eq!(drafts.len(), 9);
         assert!(drafts[..8].iter().all(|d| !d.urgent && d.assignees.is_empty()));
-        assert!(drafts[8].urgent && drafts[8].assignees == ["LK"]);
-        let single = to_drafts(vec![fe("", "")], "@LK dringend anrufen", &data, None, None, None);
-        assert!(single[0].urgent && single[0].assignees == ["LK"]);
+        assert!(drafts[8].urgent && drafts[8].assignees == ["EM"]);
+        let single = to_drafts(vec![fe("", "")], "@EM dringend anrufen", &data, None, None, None);
+        assert!(single[0].urgent && single[0].assignees == ["EM"]);
     }
 
     #[test]
     fn several_assignees_and_me() {
-        let mut d = MindpalaceData::from_json(r#"{"assignees":["LK","MS"],"me":"MS"}"#).unwrap();
-        let r = resolve_formulated(vec![fe("", "LK, ich")], &d);
-        assert_eq!(r[0].assignee, "LK, MS");
-        let drafts = to_drafts(vec![fe("", "")], "@ich und @lk anrufen", &d, None, None, None);
-        assert_eq!(drafts[0].assignees, ["MS", "LK"]);
+        let mut d = MindpalaceData::from_json(r#"{"assignees":["EM","TB"],"me":"TB"}"#).unwrap();
+        let r = resolve_formulated(vec![fe("", "EM, ich")], &d);
+        assert_eq!(r[0].assignee, "EM, TB");
+        let drafts = to_drafts(vec![fe("", "")], "@ich und @em anrufen", &d, None, None, None);
+        assert_eq!(drafts[0].assignees, ["TB", "EM"]);
         add_drafts(&mut d, &drafts, "n", "09:00");
         let e = &d.entries[0];
-        assert_eq!(e.who(), ["MS", "LK"]);
-        assert!(e.has_assignee("LK") && e.assignee.as_deref() == Some("MS"));
+        assert_eq!(e.who(), ["TB", "EM"]);
+        assert!(e.has_assignee("EM") && e.assignee.as_deref() == Some("TB"));
         let json = d.to_json().unwrap();
         let back = MindpalaceData::from_json(&json).unwrap();
-        assert_eq!(back.entries[0].who(), ["MS", "LK"]);
+        assert_eq!(back.entries[0].who(), ["TB", "EM"]);
         // another version changed only `assignee`: the stale list is ignored
         let mut stale = back.entries[0].clone();
-        stale.assignee = Some("LK".into());
-        assert_eq!(stale.who(), ["LK"]);
+        stale.assignee = Some("EM".into());
+        assert_eq!(stale.who(), ["EM"]);
     }
 
     #[test]
     fn resolves_and_adds() {
         let mut d = MindpalaceData::from_json(
-            r#"{"topics":[{"id":"k","name":"Kunden"},{"id":"l","name":"LITEF","parentId":"k"}],"assignees":["LK","MS2"],"assigneeInfo":{"LK":{"name":"Lena Krüger","aliases":["Leni"]}}}"#,
+            r#"{"topics":[{"id":"k","name":"Kunden"},{"id":"l","name":"Nordwind","parentId":"k"}],"assignees":["EM","TB2"],"assigneeInfo":{"EM":{"name":"Erika Muster","aliases":["Eri"]}}}"#,
         )
         .unwrap();
-        let r = resolve_formulated(vec![fe("litef", "ms 2"), fe("Kunden > Litef", "Leni"), fe("Neu › Thema", "Krüger")], &d);
-        assert_eq!(r[0].topic_path, "Kunden › LITEF");
-        assert_eq!(r[0].assignee, "MS2");
-        assert_eq!(r[1].assignee, "LK");
-        assert_eq!(r[2].assignee, "Krüger");
+        let r = resolve_formulated(vec![fe("nordwind", "tb 2"), fe("Kunden > NordWind", "Eri"), fe("Neu › Thema", "Muster")], &d);
+        assert_eq!(r[0].topic_path, "Kunden › Nordwind");
+        assert_eq!(r[0].assignee, "TB2");
+        assert_eq!(r[1].assignee, "EM");
+        assert_eq!(r[2].assignee, "Muster");
         let drafts = to_drafts(r, "dringend!!", &d, None, None, None);
         assert!(!drafts[0].urgent);
         let ids = add_drafts(&mut d, &drafts, "note", "09:00");

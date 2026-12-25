@@ -167,12 +167,12 @@ mod tests {
     fn save_all_writes_json_and_mirror() {
         let dir = std::env::temp_dir().join(format!("mp-save-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let data = MindpalaceData::from_json(r#"{"topics":[{"id":"t","name":"LITEF"}],"entries":[{"id":"e","kind":"aufgabe","title":"A","topicId":"t","order":3}]}"#).unwrap();
+        let data = MindpalaceData::from_json(r#"{"topics":[{"id":"t","name":"Nordwind"}],"entries":[{"id":"e","kind":"aufgabe","title":"A","topicId":"t","order":3}]}"#).unwrap();
         save_all(&dir, &data, true).unwrap();
         let json = std::fs::read_to_string(dir.join(DATA_FILE)).unwrap();
         assert!(json.contains("\"order\": 3,"), "{json}");
-        let md = std::fs::read_to_string(dir.join("Themen").join("LITEF.md")).unwrap();
-        assert!(md.starts_with("# LITEF"), "{md}");
+        let md = std::fs::read_to_string(dir.join("Themen").join("Nordwind.md")).unwrap();
+        assert!(md.starts_with("# Nordwind"), "{md}");
         std::fs::remove_dir_all(dir).ok();
     }
 }

@@ -147,7 +147,7 @@ fn topic_body(idx: &TopicIndex, data: &MindpalaceData, topic_id: &str, depth: us
     out
 }
 
-/// Relative path ("Themen/LITEF.md") → file content.
+/// Relative path ("Themen/Nordwind.md") → file content.
 pub fn build_markdown_files(data: &MindpalaceData) -> BTreeMap<String, String> {
     let idx = TopicIndex::new(&data.topics);
     let mut files = BTreeMap::new();

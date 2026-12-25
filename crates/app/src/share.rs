@@ -250,7 +250,7 @@ mod tests {
             }],
             done: true,
             original: "Private".into(),
-            assignee: Some("MS".into()),
+            assignee: Some("TB".into()),
             topic_id: Some("private".into()),
             ..Default::default()
         };

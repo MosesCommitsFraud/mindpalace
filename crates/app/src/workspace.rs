@@ -421,7 +421,7 @@ impl Workspace {
         this
     }
 
-    /// MINDPALACE_DEBUG_VIEW="LITEF|Produkte|Spesen erstellen": open a topic, expand a folder section and an
+    /// MINDPALACE_DEBUG_VIEW="Nordwind|Produkte|Spesen erstellen": open a topic, expand a folder section and an
     /// entry by name. Used to compare screenshots with the Electron app.
     fn apply_debug_view(&mut self) {
         let Ok(spec) = std::env::var("MINDPALACE_DEBUG_VIEW") else { return };

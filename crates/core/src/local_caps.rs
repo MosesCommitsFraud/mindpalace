@@ -1,5 +1,5 @@
 //! What the local model server tells about each model, measured instead of hard-coded (port of
-//! electron/localCaps.ts, itself a port of Talos' probe_efforts / model_icons):
+//! electron/localCaps.ts):
 //! - reasoning-effort levels: which `reasoning_effort` values change the rendered prompt (vLLM /tokenize),
 //! - the brand icon: model name / vLLM root first (model_icons), else the Hugging Face organisation behind it
 //!   and, without an icon for that, its profile picture.
@@ -22,7 +22,7 @@ use std::time::Duration;
 /// Names effort levels go by, faster → more thorough. Which ones a model honours is measured.
 pub const EFFORT_VOCABULARY: [&str; 6] = ["minimal", "low", "medium", "high", "xhigh", "max"];
 /// A value no template knows: a validating template rejects it, a lenient one renders it like its default.
-pub const EFFORT_SENTINEL: &str = "talos-probe-no-such-level";
+pub const EFFORT_SENTINEL: &str = "mindpalace-probe-no-such-level";
 
 const CONCLUSIVE_TTL_MS: i64 = 3_600_000;
 const RETRY_TTL_MS: i64 = 60_000;
@@ -194,7 +194,7 @@ fn decide_efforts(baseline: &str, sentinel: &Rendered, rendered: &[(&str, Render
     EffortProbe { efforts: valid.into_iter().map(String::from).collect(), default: def, conclusive }
 }
 
-/// Which `reasoning_effort` values change the rendered prompt (Talos probe_efforts). Falls back from vLLM's
+/// Which `reasoning_effort` values change the rendered prompt. Falls back from vLLM's
 /// /tokenize to one-token chat completions when /tokenize is not there.
 pub fn probe_efforts(p: &LocalProvider, model: &str, use_tokenize: Option<bool>, timeout: Option<Duration>) -> EffortProbe {
     let base = normalize_base_url(&p.base_url);

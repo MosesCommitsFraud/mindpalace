@@ -129,7 +129,7 @@ impl Entry {
         self.assignee = v.first().cloned();
         self.assignees = if v.len() > 1 { v } else { vec![] };
     }
-    /// "MS, LK" for display and text exports.
+    /// "TB, EM" for display and text exports.
     pub fn who_label(&self) -> String {
         self.who().join(", ")
     }
@@ -252,7 +252,7 @@ impl MindpalaceData {
         v
     }
 
-    /// "Kunden › LITEF › Produkte".
+    /// "Kunden › Nordwind › Produkte".
     pub fn topic_path(&self, id: &str) -> String {
         let mut parts = vec![];
         let mut cur = self.topic(id);
@@ -333,10 +333,10 @@ mod tests {
 
     #[test]
     fn paths_and_subtrees() {
-        let json = r#"{"topics":[{"id":"k","name":"Kunden"},{"id":"l","name":"LITEF","parentId":"k"},{"id":"p","name":"Produkte","parentId":"l"}],
+        let json = r#"{"topics":[{"id":"k","name":"Kunden"},{"id":"l","name":"Nordwind","parentId":"k"},{"id":"p","name":"Produkte","parentId":"l"}],
             "entries":[{"id":"1","topicId":"p"},{"id":"2","topicId":"k"},{"id":"3"}]}"#;
         let d = MindpalaceData::from_json(json).unwrap();
-        assert_eq!(d.topic_path("p"), "Kunden › LITEF › Produkte");
+        assert_eq!(d.topic_path("p"), "Kunden › Nordwind › Produkte");
         assert_eq!(d.entries_in(Some("l")).len(), 1);
         assert_eq!(d.entries_in(Some("k")).len(), 2);
         assert_eq!(d.entries_in(None).len(), 3);

@@ -188,37 +188,37 @@ mod tests {
 
     #[test]
     fn several_assignees_rename_and_remove() {
-        let mut d = MindpalaceData { assignees: vec!["MS".into(), "LK".into()], me: Some("MS".into()), ..Default::default() };
+        let mut d = MindpalaceData { assignees: vec!["TB".into(), "EM".into()], me: Some("TB".into()), ..Default::default() };
         let mut e = Entry { id: "1".into(), ..Default::default() };
-        e.set_who(["MS".to_string(), "LK".to_string()]);
+        e.set_who(["TB".to_string(), "EM".to_string()]);
         d.entries.push(e);
-        d.trash.push(serde_json::json!({ "id": "x", "type": "entry", "entry": { "id": "2", "assignee": "MS", "assignees": ["MS", "LK"] } }));
-        rename_assignee(&mut d, "MS", "MX").unwrap();
-        assert_eq!(d.entries[0].who(), ["MX", "LK"]);
+        d.trash.push(serde_json::json!({ "id": "x", "type": "entry", "entry": { "id": "2", "assignee": "TB", "assignees": ["TB", "EM"] } }));
+        rename_assignee(&mut d, "TB", "MX").unwrap();
+        assert_eq!(d.entries[0].who(), ["MX", "EM"]);
         assert_eq!(d.me.as_deref(), Some("MX"));
-        assert_eq!(d.trash[0]["entry"]["assignees"], serde_json::json!(["MX", "LK"]));
+        assert_eq!(d.trash[0]["entry"]["assignees"], serde_json::json!(["MX", "EM"]));
         remove_assignee(&mut d, "MX", true);
-        assert_eq!(d.entries[0].who(), ["LK"]);
+        assert_eq!(d.entries[0].who(), ["EM"]);
         assert!(d.me.is_none());
-        assert_eq!(d.trash[0]["entry"]["assignee"], "LK");
+        assert_eq!(d.trash[0]["entry"]["assignee"], "EM");
     }
 
     #[test]
     fn rename_moves_everything() {
-        let mut d = MindpalaceData { assignees: vec!["MS".into(), "MH".into()], ..Default::default() };
-        d.entries.push(Entry { id: "1".into(), assignee: Some("MS".into()), ..Default::default() });
-        d.topics.push(Topic { id: "t".into(), default_assignee: Some("MS".into()), ..Default::default() });
-        d.trash.push(serde_json::json!({ "id": "x", "type": "entry", "entry": { "id": "2", "assignee": "MS" } }));
-        set_assignee_info(&mut d, "MS", "Max  Schmidt", "Maxi, Maxi");
-        assert!(rename_assignee(&mut d, "MS", "mh").unwrap_err().contains("gibt es schon"));
-        rename_assignee(&mut d, "MS", "@ms2").unwrap();
-        assert_eq!(d.assignees, vec!["MS2", "MH"]);
-        assert_eq!(d.entries[0].assignee.as_deref(), Some("MS2"));
-        assert_eq!(d.topics[0].default_assignee.as_deref(), Some("MS2"));
-        assert_eq!(d.trash[0]["entry"]["assignee"], "MS2");
-        assert_eq!(d.assignee_info["MS2"].name, "Max Schmidt");
-        assert_eq!(d.assignee_info["MS2"].aliases, vec!["Maxi"]);
-        remove_assignee(&mut d, "MS2", true);
+        let mut d = MindpalaceData { assignees: vec!["TB".into(), "NV".into()], ..Default::default() };
+        d.entries.push(Entry { id: "1".into(), assignee: Some("TB".into()), ..Default::default() });
+        d.topics.push(Topic { id: "t".into(), default_assignee: Some("TB".into()), ..Default::default() });
+        d.trash.push(serde_json::json!({ "id": "x", "type": "entry", "entry": { "id": "2", "assignee": "TB" } }));
+        set_assignee_info(&mut d, "TB", "Toni  Beispiel", "Tobi, Tobi");
+        assert!(rename_assignee(&mut d, "TB", "nv").unwrap_err().contains("gibt es schon"));
+        rename_assignee(&mut d, "TB", "@tb2").unwrap();
+        assert_eq!(d.assignees, vec!["TB2", "NV"]);
+        assert_eq!(d.entries[0].assignee.as_deref(), Some("TB2"));
+        assert_eq!(d.topics[0].default_assignee.as_deref(), Some("TB2"));
+        assert_eq!(d.trash[0]["entry"]["assignee"], "TB2");
+        assert_eq!(d.assignee_info["TB2"].name, "Toni Beispiel");
+        assert_eq!(d.assignee_info["TB2"].aliases, vec!["Tobi"]);
+        remove_assignee(&mut d, "TB2", true);
         assert!(d.entries[0].assignee.is_none() && d.assignee_info.is_empty());
     }
 }

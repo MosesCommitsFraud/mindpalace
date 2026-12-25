@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-/// "talos:8000/v1/" → "http://talos:8000/v1"; strips a pasted "/audio/transcriptions" or "/models".
+/// "server:8000/v1/" → "http://server:8000/v1"; strips a pasted "/audio/transcriptions" or "/models".
 pub fn normalize_base_url(raw: &str) -> Result<String, String> {
     let mut s = raw.trim().to_string();
     if s.is_empty() {
@@ -102,7 +102,7 @@ mod tests {
 
     #[test]
     fn urls_and_responses() {
-        assert_eq!(normalize_base_url("talos:8000/v1/").unwrap(), "http://talos:8000/v1");
+        assert_eq!(normalize_base_url("server:8000/v1/").unwrap(), "http://server:8000/v1");
         assert_eq!(normalize_base_url("https://x.example/v1/audio/transcriptions").unwrap(), "https://x.example/v1");
         assert!(normalize_base_url("").is_err());
         assert!(normalize_base_url("ftp://x").is_err());

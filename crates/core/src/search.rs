@@ -561,19 +561,19 @@ mod tests {
     }
 
     fn sample() -> MindpalaceData {
-        let mut litef = topic("t2", "LITEF", Some("t1"));
-        litef.summary = Some(TopicSummary { text: "Kern\nLITEF stellt das Datenmodell um.".into(), at: now() - D });
-        let topics = vec![topic("t1", "Kundenprojekte", None), litef, topic("t3", "Vertrieb", None), topic("t4", "KI Chatbot", None), topic("t5", "MS2", Some("t4"))];
+        let mut nordwind = topic("t2", "Nordwind", Some("t1"));
+        nordwind.summary = Some(TopicSummary { text: "Kern\nNordwind stellt das Datenmodell um.".into(), at: now() - D });
+        let topics = vec![topic("t1", "Kundenprojekte", None), nordwind, topic("t3", "Vertrieb", None), topic("t4", "KI Chatbot", None), topic("t5", "TB2", Some("t4"))];
         let mut a = entry("e1", EntryKind::Aufgabe, "Angebot an Müller schicken", Some("t3"));
         a.due = Some("2026-12-11".into());
         a.body = "Das Angebot muss bis Freitag raus.".into();
         a.subtasks = vec![Subtask { id: "s1".into(), text: "Preise mit Jana klären".into(), done: true, ..Default::default() }];
-        let mut b = entry("e2", EntryKind::Aufgabe, "Workshop-Termin mit LITEF abstimmen", Some("t2"));
-        b.assignee = Some("RS".into());
+        let mut b = entry("e2", EntryKind::Aufgabe, "Workshop-Termin mit Nordwind abstimmen", Some("t2"));
+        b.assignee = Some("PN".into());
         let mut c = entry("e3", EntryKind::Gedanke, "Datenmodell auf Ereignisse umstellen", Some("t2"));
         c.body = "Ein ereignisbasiertes Modell vereinfacht Auswertungen.".into();
         let mut d = entry("e4", EntryKind::Aufgabe, "Testfälle für Tool-Aufrufe schreiben", Some("t5"));
-        d.assignee = Some("MS2".into());
+        d.assignee = Some("TB2".into());
         d.due = Some("2026-12-09".into());
         let mut e = entry("e5", EntryKind::Gedanke, "Regressionstests vor jedem Release", Some("t5"));
         e.bullets = vec!["Stand: 40 Testfälle".into()];
@@ -581,7 +581,7 @@ mod tests {
         f.urgent = true;
         let mut g = entry("e7", EntryKind::Aufgabe, "Rechnung Rothaus prüfen", Some("t1"));
         g.done = true;
-        MindpalaceData { topics, entries: vec![a, b, c, d, e, f, g], assignees: vec!["RS".into(), "MS2".into()], ..Default::default() }
+        MindpalaceData { topics, entries: vec![a, b, c, d, e, f, g], assignees: vec!["PN".into(), "TB2".into()], ..Default::default() }
     }
 
     fn opts() -> ContextOptions<'static> {
@@ -593,7 +593,7 @@ mod tests {
         assert_eq!(fold("Müller Straße Öl"), "mueller strasse oel");
         assert_eq!(tokenize("Was ist bei den Angeboten offen?"), vec!["angebot".to_string(), stem("offen")]);
         assert_eq!(stem("angebote"), stem("angebot"));
-        assert_eq!(stem("ms2"), "ms2");
+        assert_eq!(stem("tb2"), "tb2");
     }
 
     #[test]
@@ -614,14 +614,14 @@ mod tests {
     #[test]
     fn context_pulls_topic_assignee_and_dates() {
         let data = sample();
-        let litef = build_chat_context("Was ist bei LITEF offen?", &data, &opts());
-        assert!(litef.text.contains("Workshop-Termin mit LITEF abstimmen"));
-        assert!(litef.text.contains("LITEF stellt das Datenmodell um"));
+        let nordwind = build_chat_context("Was ist bei Nordwind offen?", &data, &opts());
+        assert!(nordwind.text.contains("Workshop-Termin mit Nordwind abstimmen"));
+        assert!(nordwind.text.contains("Nordwind stellt das Datenmodell um"));
         let fr = build_chat_context("Wer hat was bis Freitag?", &data, &opts());
         assert!(fr.text.contains("## Fakten"));
         assert!(fr.text.lines().any(|l| l.contains("Testfälle für Tool-Aufrufe schreiben") && l.contains("fällig 2026-12-09")));
         assert!(fr.text.lines().any(|l| l.contains("Angebot an Müller schicken") && l.contains("fällig 2026-12-11, Freitag")));
-        let who = build_chat_context("Was hat MS2 zu tun?", &data, &opts());
+        let who = build_chat_context("Was hat TB2 zu tun?", &data, &opts());
         assert!(who.text.contains("Weitere offene") || who.text.contains("Testfälle"));
         for id in &fr.entry_ids {
             assert!(data.entries.iter().any(|e| &e.id == id));
@@ -666,6 +666,6 @@ mod tests {
         assert_eq!(recency_window("Was ist offen?"), None);
         assert!(is_date_question(&fold("Was ist überfällig?")));
         assert!(is_open_question(&fold("Welche To-dos gibt es?")));
-        assert!(!is_open_question(&fold("Fasse LITEF zusammen")));
+        assert!(!is_open_question(&fold("Fasse Nordwind zusammen")));
     }
 }

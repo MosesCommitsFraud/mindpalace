@@ -1,4 +1,4 @@
-//! "Lokales Modell": an OpenAI-compatible server (the team's vLLM "Talos", Ollama, LM Studio …).
+//! "Lokales Modell": an OpenAI-compatible server (vLLM, Ollama, LM Studio …).
 //! Port of electron/localModel.ts (model list, status, chat completions with structured output).
 
 use crate::http::{self, HttpError};
@@ -500,9 +500,9 @@ mod tests {
         let none = local_status_for(&LocalProvider::default());
         assert_eq!(none.message.as_deref(), Some("Keine Server-URL eingestellt."));
         assert_eq!(none.label, "Lokales Modell");
-        let bad = local_status_for(&LocalProvider { base_url: "ftp://x".into(), display_name: "Talos".into(), ..Default::default() });
+        let bad = local_status_for(&LocalProvider { base_url: "ftp://x".into(), display_name: "Mein Server".into(), ..Default::default() });
         assert_eq!(bad.message.as_deref(), Some("Ungültige Server-URL."));
-        assert_eq!(bad.label, "Talos");
+        assert_eq!(bad.label, "Mein Server");
         assert!(!bad.installed);
     }
 

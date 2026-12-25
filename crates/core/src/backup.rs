@@ -24,11 +24,11 @@ mod tests {
     #[test]
     fn zip_contains_json_and_markdown() {
         let mut d = crate::model::MindpalaceData::default();
-        d.topics.push(crate::model::Topic { id: "t".into(), name: "LITEF".into(), ..Default::default() });
+        d.topics.push(crate::model::Topic { id: "t".into(), name: "Nordwind".into(), ..Default::default() });
         let (name, bytes) = super::backup_zip(&d).unwrap();
         assert!(name.starts_with("Mindpalace ") && name.ends_with(".zip"));
         let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().to_string()).collect();
-        assert!(names.contains(&"mindpalace.json".to_string()) && names.contains(&"Themen/LITEF.md".to_string()), "{names:?}");
+        assert!(names.contains(&"mindpalace.json".to_string()) && names.contains(&"Themen/Nordwind.md".to_string()), "{names:?}");
     }
 }

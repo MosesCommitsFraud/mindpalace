@@ -51,7 +51,7 @@ Regeln:
 - Kennungen erscheinen in der Antwort NUR in [[…]]; nie als Text („x15“) und nie zum Zählen oder Erwähnen.
 - Datumsangaben relativ zu heute einordnen (z. B. „morgen“, „seit 2 Tagen überfällig“). „Bis Freitag“ = bis zum nächsten Freitag.
 - Steht etwas nicht im Material, sag das offen. Erfinde keine Einträge, Namen, Termine oder Zahlen.
-- Bearbeiter sind Kürzel wie „MF“; nenne sie so (bei bekanntem Namen gern „Lena Krüger (LK)“). Fragt der Nutzer nach einem Namen („Was muss Lena noch machen?“), ist das Kürzel dieser Person gemeint.
+- Bearbeiter sind Kürzel wie „KP“; nenne sie so (bei bekanntem Namen gern „Erika Muster (EM)“). Fragt der Nutzer nach einem Namen („Was muss Erika noch machen?“), ist das Kürzel dieser Person gemeint.
 ",
     );
     s = s.replace("{language}", crate::ai::output_language());

@@ -131,7 +131,7 @@ impl Settings {
         self.str("/providers/local/model")
     }
 
-    /// providers.local.displayName ("Talos"), "" = none.
+    /// providers.local.displayName: the name the user gave the local model, "" = none.
     pub fn local_display_name(&self) -> String {
         self.str("/providers/local/displayName").trim().to_string()
     }

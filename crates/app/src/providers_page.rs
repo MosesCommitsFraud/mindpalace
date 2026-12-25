@@ -108,7 +108,7 @@ impl ProviderFields {
             ("/providers/codex/binaryPath", "codex", false),
             ("/providers/codex/homePath", "~/.codex", false),
             ("/providers/local/baseUrl", "http://…:8000/v1", false),
-            ("/providers/local/displayName", "Talos", false),
+            ("/providers/local/displayName", tr!("Lokales Modell", "Local model"), false),
             ("/providers/local/apiKey", key_placeholder(), true),
         ];
         let mut subs = vec![];
@@ -119,10 +119,7 @@ impl ProviderFields {
             e.update(cx, |st, cx| st.set_value(value, window, cx));
             subs.push(cx.subscribe_in(&e, window, move |ws, input, ev: &InputEvent, _, cx| {
                 if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                    let mut v = input.read(cx).value().trim().to_string();
-                    if ptr == "/providers/local/displayName" && v.is_empty() {
-                        v = "Talos".into();
-                    }
+                    let v = input.read(cx).value().trim().to_string();
                     if ws.settings.str_value(ptr) != v {
                         ws.set_setting(ptr, serde_json::json!(v), cx);
                         // a new path or server is checked right away
@@ -412,7 +409,13 @@ impl Workspace {
                     Some(text_field(&f.local_url, &t)),
                     &t,
                 ))
-                .child(setting_row(tr!("Anzeigename", "Display name"), None, None, Some(text_field(&f.local_name, &t)), &t))
+                .child(setting_row(
+                    tr!("Anzeigename", "Display name"),
+                    Some(tr!("So heißt das Modell in Mindpalace. Leer: „Lokales Modell“.", "The model's name in Mindpalace. Empty: “Local model”.").into()),
+                    None,
+                    Some(text_field(&f.local_name, &t)),
+                    &t,
+                ))
                 .child(setting_row(
                     tr!("Modell", "Model"),
                     None,

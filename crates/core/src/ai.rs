@@ -79,7 +79,7 @@ fn style_rules() -> String {
 const STYLE_RULES: &str = "\
 - Aufgaben werden IMMER allgemein formuliert: kein „ich“, „wir“, „du“, „mein“, „unser“. Titel und Unteraufgaben im Infinitiv (z. B. „Angebot an Müller schicken“). Beschreibung in 1–2 neutralen Sätzen (z. B. „Das Angebot muss bis Freitag raus.“).
 - Gedanken ebenfalls sachlich und möglichst ohne Ich-Form.
-- Hänge NIE den Themennamen oder ein Kürzel in Klammern an Titel oder Text an (also nicht „… (MS2)“).
+- Hänge NIE den Themennamen oder ein Kürzel in Klammern an Titel oder Text an (also nicht „… (TB2)“).
 - Keine Rückfragen und keine Platzhalter wie „noch unklar“ – formuliere das Bestmögliche aus dem, was da ist.
 - Erfinde keine Fakten, Namen oder Zahlen.";
 
@@ -93,7 +93,7 @@ fn truncate(s: &str, n: usize) -> String {
     if s.chars().count() > n { format!("{}…", s.chars().take(n).collect::<String>()) } else { s.to_string() }
 }
 
-/// "LK = Lena Krüger, auch „Leni“" – how the AI learns who is behind a code.
+/// "EM = Erika Muster, auch „Eri“" – how the AI learns who is behind a code.
 pub(crate) fn person_label(data: &MindpalaceData, code: &str) -> String {
     let Some(info) = data.assignee_info.get(code) else { return code.to_string() };
     let mut s = code.to_string();
@@ -224,11 +224,11 @@ Regeln für die Einträge:
 - Fasse zusammengehörige Details und Teilschritte unter ihrem gemeinsamen Ziel zusammen. „Angebot erstellen und dafür vorher Preise mit Jana klären“ ergibt eine Aufgabe mit einer Unteraufgabe. „Brot und Milch kaufen“ ist ein Einkauf.
 - Ordne Bearbeiter, Thema, Termin, Wiederholung und Dringlichkeit jeweils nur den betreffenden Einträgen zu. Übernimm gemeinsame Angaben für alle betroffenen Aufgaben.
 - title: kurz, prägnant (max. ~60 Zeichen).
-- body: Aufgaben 1–2 Sätze. Gedanken: ein Kernsatz; hat der Gedanke mehrere Aspekte, kommen die in bullets (Format „Stichwort: Inhalt“, z. B. „Offen: Rücksprache mit MS“). Einfache Gedanken: bullets leer.
+- body: Aufgaben 1–2 Sätze. Gedanken: ein Kernsatz; hat der Gedanke mehrere Aspekte, kommen die in bullets (Format „Stichwort: Inhalt“, z. B. „Offen: Rücksprache mit TB“). Einfache Gedanken: bullets leer.
 - topicPath: passendes vorhandenes Thema als vollständiger Pfad mit „ › “ als Trenner. Passt keines, schlage ein neues vor (auch als Unterthema eines vorhandenen, z. B. „Vertrieb › Angebote“). Leer lassen nur, wenn wirklich nichts passt.
 - due: Fälligkeitsdatum als YYYY-MM-DD, wenn ein Termin genannt wird (relative Angaben wie „freitag“, „morgen“, „nächste woche“ in echtes Datum umrechnen; „freitag“ = der nächste kommende Freitag). Sonst leerer String.
 - urgent: true bei „dringend“, „asap“, „sofort“, „heute noch“, „!!“ o. ä. Nur für Aufgaben.
-- assignee: Nur bei Aufgaben. Kürzel des Bearbeiters, wenn die Notiz eine Person aus „Bekannte Personen“ nennt – per Kürzel („@MF“, „MF soll …“, „von MF“) oder per Name („Lena muss noch …“, „Krüger kümmert sich“, „bei Leni nachfragen“). Gib immer das Kürzel aus, GENAU so wie in der Liste, nie den Namen. Sind mehrere Personen gemeinsam zuständig („MF und Lena sollen …“), alle Kürzel mit Komma getrennt („MF, LK“). Sonst leer.{me_rule}
+- assignee: Nur bei Aufgaben. Kürzel des Bearbeiters, wenn die Notiz eine Person aus „Bekannte Personen“ nennt – per Kürzel („@KP“, „KP soll …“, „von KP“) oder per Name („Erika muss noch …“, „Muster kümmert sich“, „bei Eri nachfragen“). Gib immer das Kürzel aus, GENAU so wie in der Liste, nie den Namen. Sind mehrere Personen gemeinsam zuständig („KP und Erika sollen …“), alle Kürzel mit Komma getrennt („KP, EM“). Sonst leer.{me_rule}
 - Termine, Vorstellungen, Besuche, Präsentationen und Meetings, die jemand vorbereiten oder wahrnehmen muss, sind Aufgaben (z. B. „Produktvorstellung bei Kunde X“).
 - subtasks: nur bei Aufgaben, sonst leer.
 {RECURRENCE_RULE}
@@ -236,11 +236,11 @@ Regeln für die Einträge:
 {style_rules}
 
 Abgleich mit vorhandenen Themen und Personen (wichtig):
-- Der Nutzer redet oft einfach frei drauflos (Diktat). Namen kommen dann falsch geschrieben, klein, getrennt oder lautschriftlich an: „Litev“/„Lithef“ kann „LITEF“ sein, „MS 2“/„em es zwei“ ist „MS2“, „Schmidt“ kann „Schmitt“ sein. Ordne solche Wörter dem passenden vorhandenen Thema bzw. der vorhandenen Person zu, wenn die Ähnlichkeit klar ist.
+- Der Nutzer redet oft einfach frei drauflos (Diktat). Namen kommen dann falsch geschrieben, klein, getrennt oder lautschriftlich an: „Nortwind“/„Nord Wint“ kann „Nordwind“ sein, „TB 2“/„te be zwei“ ist „TB2“, „Schmidt“ kann „Schmitt“ sein. Ordne solche Wörter dem passenden vorhandenen Thema bzw. der vorhandenen Person zu, wenn die Ähnlichkeit klar ist.
 - Prüfe JEDES Wort, das ein Kunde, Projekt, Produkt, Ort oder Kürzel sein könnte, gegen die Themen (samt Unterthemen und Stichworten) und gegen die Personen. Nennt die Notiz mehrere Themen (z. B. Kunde und Produkt), nimm das spezifischste – das, worum es inhaltlich geht.
 - Ein Kürzel, das als Thema geführt wird, ist kein Bearbeiter – und umgekehrt. Die Listen unten sagen, was was ist.
 - Vorhandenes Thema vor neuem Thema. Ein neues Thema nur, wenn wirklich nichts passt; dann möglichst als Unterthema eines vorhandenen.
-- In Titel und Text die Schreibweise aus den Listen verwenden (also „LITEF“, nicht „Litev“).
+- In Titel und Text die Schreibweise aus den Listen verwenden (also „Nordwind“, nicht „Nortwind“).
 
 Vorhandene Themen (in Klammern: Titel der letzten Einträge darin):
 {topics}
@@ -268,13 +268,13 @@ mod tests {
     #[test]
     fn prompt_names_people_and_paths() {
         let data = MindpalaceData::from_json(
-            r#"{"topics":[{"id":"k","name":"Kunden"},{"id":"l","name":"LITEF","parentId":"k"},{"id":"p","name":"Produkte","parentId":"l"}],
-            "assignees":["LK"],"assigneeInfo":{"LK":{"name":"Lena Krüger","aliases":["Leni"]}}}"#,
+            r#"{"topics":[{"id":"k","name":"Kunden"},{"id":"l","name":"Nordwind","parentId":"k"},{"id":"p","name":"Produkte","parentId":"l"}],
+            "assignees":["EM"],"assigneeInfo":{"EM":{"name":"Erika Muster","aliases":["Eri"]}}}"#,
         )
         .unwrap();
-        let p = build_formulate_prompt("Lena muss das Angebot schicken", &data, None);
-        assert!(p.contains("LK = Lena Krüger, auch „Leni“"), "{p}");
-        assert!(p.contains("- Kunden › LITEF › Produkte"));
+        let p = build_formulate_prompt("Erika muss das Angebot schicken", &data, None);
+        assert!(p.contains("EM = Erika Muster, auch „Eri“"), "{p}");
+        assert!(p.contains("- Kunden › Nordwind › Produkte"));
     }
 }
 
@@ -388,12 +388,12 @@ mod summary_tests {
     #[test]
     fn summary_text_sorts_by_date_and_drops_bad_dates() {
         let v = serde_json::json!({ "text": "Die Spesen  sind fast fertig.", "items": [
-            { "who": "MS", "when": "", "what": "Später" },
-            { "who": "MH", "when": "2026-12-09", "what": "Spesen | erstellen" },
+            { "who": "TB", "when": "", "what": "Später" },
+            { "who": "NV", "when": "2026-12-09", "what": "Spesen | erstellen" },
             { "who": "", "when": "morgen", "what": "X" }
         ] });
         let t = super::summary_text(&v);
-        assert_eq!(t, "Die Spesen sind fast fertig.\n\n- MH | 2026-12-09 | Spesen erstellen\n- MS |  | Später\n-  |  | X");
+        assert_eq!(t, "Die Spesen sind fast fertig.\n\n- NV | 2026-12-09 | Spesen erstellen\n- TB |  | Später\n-  |  | X");
         // an answer in the older shape keeps its facts as prose
         let old = serde_json::json!({ "items": [], "facts": ["Budget 5k."] });
         assert_eq!(super::summary_text(&old), "Budget 5k.");
@@ -516,7 +516,7 @@ mod entry_action_tests {
     #[test]
     fn prompts_and_schemas() {
         let e = Entry { kind: EntryKind::Aufgabe, title: "Angebot schicken".into(), body: "Bis Freitag.".into(), subtasks: vec![Subtask { id: "1".into(), text: "PDF".into(), done: false }], ..Default::default() };
-        let p = build_steps_prompt(&e, "Kunden › LITEF");
+        let p = build_steps_prompt(&e, "Kunden › Nordwind");
         assert!(p.contains("Aufgabe: Angebot schicken\nBeschreibung: Bis Freitag.\nVorhandene Unteraufgaben:\n- PDF"), "{p}");
         let g = Entry { title: "Idee".into(), body: "Lang".into(), bullets: vec!["B".into()], ..Default::default() };
         assert!(build_structure_prompt(&g, "X").contains("\"\"\"\nLang\nB\n\"\"\""));
