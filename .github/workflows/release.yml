@@ -1,20 +1,18 @@
-# Publishes a GitHub release that installed apps update from (electron-updater, GitHub provider).
+# Publishes a GitHub release that installed apps update from.
 #
-# - Pushing a tag vX.Y.Z (or vX.Y.Z-<pre>) builds that commit.
-# - "Run workflow" with a version builds the selected commit and creates tag v<version> on it.
-#   With "dry run" it only builds and keeps the installer as a workflow artifact.
-# - electron-builder uploads the Setup exe and latest.yml (plus a .blockmap if it builds one) to a *draft* release.
-#   Only after every file is uploaded the release is published, so the update feed never points
-#   at a release whose installer or latest.yml is missing.
-# - Versions with a hyphen (1.2.0-beta.1) become prereleases; only the "Beta" update channel sees them.
+# - Only by hand: "Run workflow" on master with a version. It builds the
+#   selected commit and creates tag v<version> on it. With "dry run" it only builds and keeps the installer
+#   as a workflow artifact.
+# - The release carries Mindpalace-Setup-<version>.exe and latest.yml in electron-builder's format, so both
+#   the app's updater and old 0.1.x installs (Electron, electron-updater) find and install it.
+# - Files go to a *draft* release first; it is published only when both are uploaded.
+# - Versions with a hyphen (0.3.0-beta.1) become prereleases (update channel "Beta").
 #
+# Not triggered by tag pushes: the workflow creates the tag itself.
 # See docs/RELEASE.md.
 name: Release
 
 on:
-  push:
-    tags:
-      - "v*.*.*"
   workflow_dispatch:
     inputs:
       version:
@@ -31,7 +29,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ inputs.version && format('v{0}', inputs.version) || github.ref_name }}
+  group: release-v${{ inputs.version }}
   cancel-in-progress: false
 
 jobs:
@@ -48,7 +46,7 @@ jobs:
       - id: meta
         name: Validate version
         env:
-          RAW_VERSION: ${{ inputs.version || github.ref_name }}
+          RAW_VERSION: ${{ inputs.version }}
           DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
         run: |
           version="${RAW_VERSION#v}"
@@ -64,26 +62,21 @@ jobs:
             echo "prerelease=$prerelease"
             echo "dry_run=$DRY_RUN"
           } >> "$GITHUB_OUTPUT"
-          echo "Releasing v$version (prerelease: $prerelease, dry run: $DRY_RUN)."
 
       - name: Refuse a tag that names another commit
-        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           existing=""
-          if sha="$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha 2> /dev/null)"; then
-            existing="$sha"
-          fi
+          if sha="$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha 2> /dev/null)"; then existing="$sha"; fi
           if [[ -n "$existing" && "$existing" != "$GITHUB_SHA" ]]; then
             echo "::error::$TAG already exists on $existing, not on the selected commit $GITHUB_SHA."
             exit 1
           fi
 
-      # The updater only installs a higher version, so a release that is not above every stable
-      # tag would reach nobody.
+      # The updaters only install a higher version.
       - name: Refuse a version below an existing release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -100,53 +93,48 @@ jobs:
             echo "::error::$VERSION is not above v$highest, the highest released version."
             exit 1
           fi
-          echo "$VERSION is above v${highest:-<none>}."
 
   windows:
     name: Windows installer
     needs: meta
     runs-on: windows-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
+    timeout-minutes: 90
     env:
       VERSION: ${{ needs.meta.outputs.version }}
       TAG: ${{ needs.meta.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
 
-      - name: Set the release version
-        run: npm version "$VERSION" --no-git-tag-version --allow-same-version
+      - name: Tests
+        shell: bash
+        run: cargo test --workspace
 
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build:renderer
-      - run: npm run build:electron
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+          }
 
-      - name: Build installer (dry run)
-        if: needs.meta.outputs.dry_run == 'true'
-        run: npx electron-builder --win --publish never
+      # Sets the workspace version, builds the release exe, the installer and latest.yml.
+      - name: Build installer
+        shell: pwsh
+        run: .\installer\build.ps1 -Version $env:VERSION
 
       - uses: actions/upload-artifact@v4
         if: needs.meta.outputs.dry_run == 'true'
         with:
           name: mindpalace-${{ needs.meta.outputs.version }}
           path: |
-            release/*.exe
-            release/*.blockmap
-            release/latest.yml
+            installer/out/Mindpalace-Setup-*.exe
+            installer/out/latest.yml
           if-no-files-found: error
 
-      # The draft release must belong to the selected commit, so the tag exists before
-      # electron-builder creates the release (a tag pushed with GITHUB_TOKEN starts no new run).
       - name: Create the tag
-        if: needs.meta.outputs.dry_run != 'true' && github.event_name == 'workflow_dispatch'
+        if: needs.meta.outputs.dry_run != 'true'
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -155,54 +143,27 @@ jobs:
             echo "$TAG already exists on this commit."
           else
             gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" > /dev/null
-            echo "Created $TAG on $GITHUB_SHA."
           fi
 
-      # electron-builder uploads its files in parallel; without an existing draft each upload
-      # would create its own draft. Creating the draft first makes every file land in it.
-      - name: Create the draft release
+      - name: Upload to a draft release and publish
         if: needs.meta.outputs.dry_run != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          PRERELEASE: ${{ needs.meta.outputs.prerelease }}
-        run: |
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            echo "Release $TAG already exists."
-          else
-            flags=(--draft --verify-tag --title "$VERSION" --notes "Mindpalace $VERSION")
-            if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); fi
-            gh release create "$TAG" "${flags[@]}"
-          fi
-
-      - name: Build and upload to the draft release
-        if: needs.meta.outputs.dry_run != 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Optional code signing; leave the secrets unset for unsigned builds.
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-        run: npx electron-builder --win --publish always
-
-      - name: Publish the release
-        if: needs.meta.outputs.dry_run != 'true'
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PRERELEASE: ${{ needs.meta.outputs.prerelease }}
         run: |
           set -euo pipefail
-          assets="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
-          echo "$assets"
-          for required in "Mindpalace-Setup-$VERSION.exe" "latest.yml"; do
-            if ! grep -qxF "$required" <<< "$assets"; then
-              echo "::error::$required is missing from the draft release; not publishing."
-              exit 1
-            fi
-          done
-          if [[ "$PRERELEASE" == "true" ]]; then
-            gh release edit "$TAG" --draft=false --prerelease
-          else
-            gh release edit "$TAG" --draft=false --latest
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            flags=(--draft --verify-tag --title "$VERSION" --notes "Mindpalace $VERSION")
+            if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); fi
+            gh release create "$TAG" "${flags[@]}"
           fi
-          echo "Published $TAG."
+          gh release upload "$TAG" "installer/out/Mindpalace-Setup-$VERSION.exe" installer/out/latest.yml --clobber
+          assets="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+          for required in "Mindpalace-Setup-$VERSION.exe" "latest.yml"; do
+            grep -qxF "$required" <<< "$assets" || { echo "::error::$required is missing; not publishing."; exit 1; }
+          done
+          flags=(--draft=false)
+          if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); else flags+=(--latest); fi
+          gh release edit "$TAG" "${flags[@]}"

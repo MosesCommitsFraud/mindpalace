@@ -1,86 +1,21 @@
 # Release & Updates
 
-Mindpalace wird über **GitHub Releases** (`MosesCommitsFraud/mindpalace`) verteilt. Installierte Apps
-aktualisieren sich daraus selbst (electron-updater).
-
-## Neue Version veröffentlichen
-
-**Variante A – über GitHub Actions (empfohlen)**
-
-1. Auf GitHub: *Actions → Release → Run workflow*.
-2. Branch/Commit wählen (meist `master`), Version eintragen, z. B. `0.2.0`.
-3. Optional *Dry run* anhaken: baut nur den Installer und legt ihn als Workflow-Artefakt ab – ohne Tag und Release.
-
-Der Workflow legt das Tag `v0.2.0` auf dem gewählten Commit an.
-
-**Variante B – per Tag**
-
-```bash
-git tag v0.2.0
-git push --tags
-```
-
-**Was der Workflow macht** (`.github/workflows/release.yml`):
-
-- prüft das Versionsformat (`1.2.3` oder `1.2.3-beta.1`),
-- bricht ab, wenn das Tag schon auf einem anderen Commit liegt oder die Version nicht höher ist als das höchste bestehende Release,
-- setzt die Version in `package.json`, führt Typecheck, Tests und Build aus,
-- lädt `Mindpalace-Setup-<version>.exe`, die `.blockmap` und `latest.yml` in ein **Entwurfs-Release** hoch,
-- veröffentlicht das Release erst, wenn alle Dateien vorhanden sind – der Update-Feed zeigt also nie auf ein halb hochgeladenes Release.
-
-Versionen mit Bindestrich (`0.3.0-beta.1`) werden als *Pre-Release* veröffentlicht und nur von Installationen
-mit Update-Kanal „Beta“ gefunden.
-
-Die Versionsnummer in `package.json` muss im Repo nicht von Hand gepflegt werden; der Workflow setzt sie beim Bauen.
-
-## Wie Installationen aktualisieren
-
-- Die App prüft **10 Sekunden nach dem Start** und danach **alle 4 Stunden** auf ein neues Release
-  (abschaltbar in den Einstellungen: „Automatisch nach Updates suchen“).
-- Gibt es eine neue Version, erscheint in der Seitenleiste ein Hinweis („Update verfügbar“). Ein Klick lädt das Update
-  herunter, danach „Neu starten & installieren“.
-- Ein heruntergeladenes Update wird spätestens beim nächsten Beenden der App installiert.
-- In Entwicklungs-Builds (`npm run dev`) sind Updates deaktiviert.
-
-## Code-Signing
-
-Die Builds sind derzeit **nicht signiert**. Windows SmartScreen zeigt deshalb beim ersten Start des Installers
-„Der Computer wurde durch Windows geschützt“ – über *Weitere Informationen → Trotzdem ausführen* lässt sich
-die Installation fortsetzen.
-
-Für signierte Builds später im Repo unter *Settings → Secrets and variables → Actions* hinterlegen:
-
-- `CSC_LINK` – Code-Signing-Zertifikat (.pfx) als Base64 oder HTTPS-Link,
-- `CSC_KEY_PASSWORD` – Passwort des Zertifikats.
-
-Der Release-Workflow reicht beide bereits an electron-builder weiter; ohne Secrets wird unsigniert gebaut.
-
-## Lokal bauen
-
-```bash
-npm ci
-npm run dist      # Installer nach release/, ohne Veröffentlichung
-```
-
----
-
-# Rust-App (ab 0.2.0)
-
-Ab 0.2.0 ist Mindpalace eine native Rust-App (GPUI, Branch `rust-rewrite`). Sie wird über **dieselben GitHub
-Releases** verteilt; bestehende Electron-Installationen (0.1.x) aktualisieren sich automatisch in die Rust-App.
+Mindpalace wird über **GitHub Releases** (`MosesCommitsFraud/mindpalace`) verteilt, installierte Apps aktualisieren
+sich daraus selbst. Bis 0.1.x war Mindpalace eine Electron-App; diese Installationen aktualisieren sich weiterhin
+automatisch in die heutige App. Der Electron-Code liegt nur noch in der Git-Historie.
 
 ## Veröffentlichen
 
-*Actions → Release (Rust) → Run workflow* (`.github/workflows/release-rust.yml`), Branch `rust-rewrite` wählen,
+*Actions → Release → Run workflow* (`.github/workflows/release.yml`), Branch `master` wählen,
 Version eintragen (z. B. `0.2.0`), optional *Dry run*. Der Workflow
 
 - prüft Versionsformat, Tag und dass die Version über dem höchsten Release liegt,
-- führt die Tests von `mindpalace-core` und `mindpalace-dotscope` aus,
+- führt alle Tests aus,
 - setzt die Version in `Cargo.toml` (`[workspace.package] version`) und baut mit `installer/build.ps1`
   `Mindpalace-Setup-<version>.exe` und `latest.yml`,
 - lädt beide in ein Entwurfs-Release und veröffentlicht es erst, wenn beide da sind.
 
-Kein Tag-Trigger: ein `v*.*.*`-Tag startet weiterhin den Electron-Workflow `release.yml`. Im Repo steht die
+Ein von Hand gepushtes Tag startet kein Release, der Workflow legt es selbst an. Im Repo steht die
 Version auf `0.2.0-dev`; nur der Release-Workflow setzt die echte Version.
 
 ## Lokal bauen
@@ -92,6 +27,12 @@ Version auf `0.2.0-dev`; nur der Release-Workflow setzt die echte Version.
 Braucht NSIS 3 (`winget install NSIS.NSIS` oder `choco install nsis`; der electron-builder-Cache wird auch
 gefunden). Die NSIS-Plugins INetC und WinShell kommen aus electron-builders `nsis-resources` (Cache oder
 Download). Ergebnis in `installer/out/`.
+
+## Code-Signing
+
+Die Builds sind derzeit **nicht signiert**. Windows SmartScreen zeigt deshalb beim ersten Start des Installers
+„Der Computer wurde durch Windows geschützt“ – über *Weitere Informationen → Trotzdem ausführen* lässt sich
+die Installation fortsetzen.
 
 ## Der Installer (`installer/mindpalace.nsi`)
 
