@@ -7,11 +7,13 @@ struct UndoToast: View {
 
     var body: some View {
         ZStack {
-            if let undo = store.undo {
+            if let toast = store.toast {
                 HStack(spacing: 16) {
-                    Text(undo.message)
-                    Button("Rückgängig", action: store.undoLast)
-                        .fontWeight(.semibold)
+                    Text(toast.message)
+                    if toast.canUndo {
+                        Button("Rückgängig", action: store.undoLast)
+                            .fontWeight(.semibold)
+                    }
                 }
                 .font(.ui(.subheadline))
                 .padding(.horizontal, 18)
@@ -19,12 +21,12 @@ struct UndoToast: View {
                 .glassEffect(.regular.interactive())
                 .padding(.bottom, 8)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-                .task(id: undo.id) {
+                .task(id: toast.id) {
                     guard !voiceOver, (try? await Task.sleep(for: .seconds(5))) != nil else { return }
-                    store.dismissUndo(undo.id)
+                    store.dismissToast(toast.id)
                 }
             }
         }
-        .animation(.snappy, value: store.undo)
+        .animation(.snappy, value: store.toast)
     }
 }

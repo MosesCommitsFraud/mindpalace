@@ -5,6 +5,7 @@ enum AppTab: String, Hashable {
 }
 
 struct RootView: View {
+    @Environment(PalaceStore.self) private var store
     @State private var tab = AppTab(rawValue: UserDefaults.standard.string(forKey: "tab") ?? "") ?? .entries
     @State private var capturing = false
 
@@ -18,11 +19,12 @@ struct RootView: View {
     }
 
     var body: some View {
+        @Bindable var store = store
         TabView(selection: selection) {
             Tab("Einträge", systemImage: "checklist", value: AppTab.entries) {
                 TabRoot { EntriesView() }
             }
-            Tab("Themen", systemImage: "folder", value: AppTab.topics) {
+            Tab("Themen", systemImage: "square.grid.2x2", value: AppTab.topics) {
                 TabRoot { TopicsView() }
             }
             Tab("Erfassen", systemImage: "plus.circle.fill", value: AppTab.capture) {
@@ -38,6 +40,15 @@ struct RootView: View {
         .sheet(isPresented: $capturing) {
             CaptureView(topicID: nil)
         }
+        .sheet(isPresented: Binding { store.opened != nil } set: { if !$0 { store.opened = nil } }) {
+            if let id = store.opened { OpenedEntry(id: id) }
+        }
+        .modifier(DeviceRequests())
+        .alert("Das hat nicht geklappt", isPresented: Binding { store.failure != nil } set: { if !$0 { store.failure = nil } }) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(store.failure ?? "")
+        }
         .onAppear {
             // launch argument for screenshots: -tab capture
             if tab == .capture {
@@ -48,16 +59,82 @@ struct RootView: View {
     }
 }
 
+/// An entry that a reminder or a link brought up, wherever the user was.
+private struct OpenedEntry: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var navigator = Navigator()
+    let id: Entry.ID
+
+    var body: some View {
+        NavigationStack(path: $navigator.path) {
+            EntryView(id: id)
+                .navigationDestination(for: Route.self) { RouteView(route: $0) }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Schließen", systemImage: "xmark", role: .cancel) { dismiss() }
+                    }
+                }
+        }
+        .environment(navigator)
+        .font(.ui(.body))
+        .safeAreaInset(edge: .bottom) { UndoToast() }
+    }
+}
+
+/// Another device wants to join: asks wherever the user is, the code runs out after a few minutes.
+private struct DeviceRequests: ViewModifier {
+    @Environment(PalaceStore.self) private var store
+    @State private var later: Set<Device.ID> = []
+
+    func body(content: Content) -> some View {
+        let request = store.sync.devices.first { $0.waiting && !later.contains($0.id) }
+        content.alert(
+            "„\(request?.name ?? "")“ koppeln?", isPresented: Binding { request != nil } set: { _ in }, presenting: request
+        ) { device in
+            Button("Koppeln") { answer(device, accept: true) }
+            Button("Ablehnen", role: .destructive) { answer(device, accept: false) }
+        } message: { _ in
+            Text("Das Gerät hat deinen Kopplungscode und bekommt alle deine Einträge. Erlaube es nur, wenn du es selbst gerade koppelst.")
+        }
+    }
+
+    private func answer(_ device: Device, accept: Bool) {
+        later.insert(device.id)
+        Task {
+            await store.decide(device.id, accept: accept)
+            later.remove(device.id)
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Lets a topic card grow into its page.
+    @Entry var topicCards: Namespace.ID?
+}
+
+/// The pages open in a stack. Several links in one row of a list would all open at once, so cards push their page here.
+@Observable
+final class Navigator {
+    var path: [Route]
+
+    init(path: [Route] = []) {
+        self.path = path
+    }
+}
+
 /// The navigation stack of one tab with all destinations and the undo message.
 private struct TabRoot<Content: View>: View {
-    @State private var path: [Route] = Route.launchPath
+    @State private var navigator = Navigator(path: Route.launchPath)
+    @Namespace private var cards
     @ViewBuilder let content: Content
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: $navigator.path) {
             content
                 .navigationDestination(for: Route.self) { RouteView(route: $0) }
         }
+        .environment(navigator)
+        .environment(\.topicCards, cards)
         .safeAreaInset(edge: .bottom) { UndoToast() }
     }
 }
@@ -66,35 +143,41 @@ enum Route: Hashable {
     case entry(Entry.ID)
     /// nil = entries without a topic
     case topic(Topic.ID?)
-    case people, archive, trash
+    case people, archive, trash, tidy
     case ai, devices, data, about
 
-    /// Launch argument for screenshots: `-open entry:e1`.
+    /// Launch argument for screenshots: `-open devices`.
     static var launchPath: [Route] {
-        guard let raw = UserDefaults.standard.string(forKey: "open") else { return [] }
-        let parts = raw.split(separator: ":").map(String.init)
-        switch parts.first {
-        case "entry" where parts.count == 2: return [.entry(parts[1])]
-        case "topic" where parts.count == 2: return [.topic(parts[1])]
-        case "people": return [.people]
-        case "trash": return [.trash]
-        case "ai": return [.ai]
-        case "devices": return [.devices]
-        default: return []
+        switch UserDefaults.standard.string(forKey: "open") {
+        case "people": [.people]
+        case "archive": [.archive]
+        case "trash": [.trash]
+        case "tidy": [.tidy]
+        case "ai": [.ai]
+        case "devices": [.devices]
+        case "data": [.data]
+        default: []
         }
     }
 }
 
-private struct RouteView: View {
+struct RouteView: View {
+    @Environment(\.topicCards) private var cards
     let route: Route
 
     var body: some View {
         switch route {
         case .entry(let id): EntryView(id: id)
-        case .topic(let id): TopicView(id: id)
+        case .topic(let id):
+            if let cards {
+                TopicView(id: id).navigationTransition(.zoom(sourceID: id ?? "", in: cards))
+            } else {
+                TopicView(id: id)
+            }
         case .people: PeopleView()
         case .archive: ArchiveView()
         case .trash: TrashView()
+        case .tidy: TidyView()
         case .ai: AISettingsView()
         case .devices: DevicesView()
         case .data: DataView()

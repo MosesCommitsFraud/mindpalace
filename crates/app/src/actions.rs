@@ -2,8 +2,8 @@
 
 use crate::workspace::Workspace;
 use gpui_kit::*;
-use mindpalace_core::model::{MindpalaceData, Subtask, uid};
-use mindpalace_core::{reminders, storage, time};
+use mindpalace_core::model::MindpalaceData;
+use mindpalace_core::{ops, storage, time};
 use std::time::Duration;
 
 impl Workspace {

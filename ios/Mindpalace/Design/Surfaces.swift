@@ -82,16 +82,3 @@ extension EmptyPlace where Actions == EmptyView {
         self.init(title: title, text: text) { EmptyView() }
     }
 }
-
-struct TopicIcon: View {
-    let name: String
-    @ScaledMetric(relativeTo: .body) private var size = 18
-
-    var body: some View {
-        Image("Topic/\(name)")
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
-    }
-}

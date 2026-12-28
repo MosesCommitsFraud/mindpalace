@@ -1,5 +1,0 @@
-[bindings.swift]
-module_name = "PalaceCore"
-ffi_module_name = "PalaceCoreFFI"
-generate_immutable_records = false
-experimental_sendable_value_types = true
