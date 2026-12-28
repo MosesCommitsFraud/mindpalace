@@ -1,6 +1,6 @@
 # Plan: Mindpalace fürs iPhone
 
-Stand: 28.12.2026 · Status: Entwurf, noch nichts umgesetzt
+Stand: 28.12.2026 · Status: Phase 1 umgesetzt, Gestaltung aus Phase 2 zum Ansehen bereit
 
 Dieses Dokument reicht aus, um an einem anderen Rechner weiterzumachen. Einstieg: [Womit es losgeht](#12-womit-es-losgeht).
 
@@ -488,15 +488,15 @@ Alles, was über dem Inhalt schwebt, ist Liquid Glass. Der Inhalt selbst sieht n
 Phase 1 bis 4 ergeben die eigenständige App. Sie hängen weder von der PC-App noch vom Gateway oder der IT ab.
 
 ### Phase 1: Kern aufteilen
-- [ ] `crates/palace` herauslösen, `core` exportiert weiter
-- [ ] Erfassungszeit im Prompt
+- [x] `crates/palace` herauslösen, `core` exportiert weiter
+- [x] Erfassungszeit im Prompt
 - [x] Feste Namen entfernen (4.6)
-- [ ] CI baut `palace` zusätzlich für iOS und linux/arm64
+- [ ] CI baut `palace` zusätzlich für iOS und linux/arm64 (`ci-ios.yml` liegt bereit, ist aber noch nie gelaufen)
 
 **Fertig, wenn** alle Tests laufen und sich die PC-App unverändert verhält.
 
 ### Phase 2: Eigenständige iPhone-App, erste Version
-- [ ] **Zuerst die Gestaltung:** Xcode-Projekt, App-Icon und alle Hauptansichten zum Durchklicken mit erfundenen Daten, hell und dunkel. Erst weiterbauen, wenn sie dir auf dem iPhone gefallen
+- [ ] **Zuerst die Gestaltung:** Xcode-Projekt, App-Icon und alle Hauptansichten zum Durchklicken mit erfundenen Daten, hell und dunkel. Erst weiterbauen, wenn sie dir auf dem iPhone gefallen (gebaut unter `ios/`, Freigabe steht aus)
 - [ ] Rust-Anbindung, erfundene Daten durch echte ersetzen
 - [ ] Palace auf dem iPhone anlegen und sicher speichern
 - [ ] Erfassen, Listen, Themen anlegen und bearbeiten, Einträge bearbeiten, Suche, Rückgängig

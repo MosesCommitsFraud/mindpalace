@@ -1,0 +1,47 @@
+# Source of the Xcode project: run `xcodegen` in this folder after adding or removing files.
+name: Mindpalace
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: de
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Shared.xcconfig
+  Release: Config/Shared.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_EMIT_LOC_STRINGS: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  Mindpalace:
+    type: application
+    platform: iOS
+    sources:
+      - path: Mindpalace
+      # the same font files as the PC app, not a copy
+      - path: ../crates/app/assets/fonts
+        buildPhase: resources
+        includes: ["FunnelSans.ttf", "GeistMono-*.ttf", "OFL-FunnelSans.txt", "OFL-GeistMono.txt"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(MINDPALACE_BUNDLE_ID)
+        PRODUCT_NAME: Mindpalace
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: Ink
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
+    info:
+      path: Mindpalace/Info.plist
+      properties:
+        CFBundleDisplayName: Mindpalace
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen:
+          UIColorName: Canvas
+        UIAppFonts: [FunnelSans.ttf, GeistMono-Regular.ttf, GeistMono-Medium.ttf]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

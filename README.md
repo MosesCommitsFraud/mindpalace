@@ -21,6 +21,18 @@ cargo run -p mindpalace     # needs Rust and CMake
 cargo test
 ```
 
+Data model, rules and prompts live in `crates/palace` and compile for every platform. `crates/core` adds files, processes and network access for the PC, `crates/app` is the Windows app.
+
+The iPhone app in `ios/` is an early click-through version with sample data. It needs Xcode 26 or newer and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+
+```bash
+cd ios
+xcodegen
+open Mindpalace.xcodeproj
+```
+
+To run it on your own iPhone, copy `ios/Config/Local.example.xcconfig` to `Local.xcconfig` and enter your team and bundle ID.
+
 Releases: see [docs/RELEASE.md](docs/RELEASE.md).
 
 ## License
