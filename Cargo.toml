@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/palace", "crates/sync", "crates/link", "crates/gateway", "crates/core", "crates/app", "crates/dotscope", "crates/dictation"]
+members = ["crates/palace", "crates/sync", "crates/link", "crates/gateway", "crates/mobile", "crates/core", "crates/app", "crates/dotscope", "crates/dictation"]
 
 [workspace.package]
 version = "0.2.0-dev"
@@ -26,3 +26,10 @@ opt-level = 2
 opt-level = 3
 debug-assertions = false
 overflow-checks = false
+
+# The core inside the iPhone app: small, and with symbols for crash reports.
+[profile.ios]
+inherits = "release"
+opt-level = "s"
+strip = "none"
+debug = "line-tables-only"

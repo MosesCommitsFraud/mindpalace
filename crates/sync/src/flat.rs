@@ -378,6 +378,17 @@ impl Step {
         self.0.is_empty()
     }
 
+    /// Adds a later step to this one, so that both are taken back together (typing, letter by letter).
+    pub fn extend(&mut self, later: Step) {
+        for (rec, field, old, new) in later.0 {
+            match self.0.iter_mut().find(|c| c.0 == rec && c.1 == field) {
+                Some(c) => c.3 = new,
+                None => self.0.push((rec, field, old, new)),
+            }
+        }
+        self.0.retain(|c| c.2 != c.3);
+    }
+
     /// Puts the old values back wherever the step's own value still stands. "updatedAt" does not count as a change of
     /// its own. Returns false when nothing was left to take back.
     pub fn revert(&self, flat: &mut Flat) -> bool {
