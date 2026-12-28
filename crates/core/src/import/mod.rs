@@ -131,7 +131,7 @@ pub fn build_import_prompt(m: &ImportedMessage, data: &MindpalaceData, topic_id:
     let subject_line = if !m.subject.is_empty() && !m.body.contains(&m.subject) { format!("Betreff: {}", m.subject) } else { String::new() };
     let body = [subject_line, m.body.clone()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
     let note = if body.is_empty() { m.subject.clone() } else { body };
-    crate::ai::build_formulate_prompt_with(&note, data, topic_id, Some(&intro), Some("Nachricht"))
+    crate::ai::build_formulate_prompt_with(&note, data, topic_id, crate::time::Captured::now(), Some(&intro), Some("Nachricht"))
 }
 
 /// importParse.ts parseImportFile: a dropped / picked file → message; on failure the error and a fallback

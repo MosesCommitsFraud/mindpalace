@@ -3,14 +3,44 @@ use chrono::{Datelike, Local};
 
 pub const WEEKDAYS: [&str; 7] = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 
+/// When a note was written, on the clock of the place where it was written. "Morgen" in a note means the day after
+/// this one, however much later (and in whatever time zone) the AI gets to read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Captured(chrono::DateTime<chrono::FixedOffset>);
+
+impl Captured {
+    pub fn now() -> Self {
+        Self(Local::now().fixed_offset())
+    }
+
+    /// From a stored timestamp and the UTC offset noted with it; None for values no calendar has.
+    pub fn new(ms: i64, utc_offset_minutes: i32) -> Option<Self> {
+        let zone = chrono::FixedOffset::east_opt(utc_offset_minutes.checked_mul(60)?)?;
+        Some(Self(chrono::DateTime::from_timestamp_millis(ms)?.with_timezone(&zone)))
+    }
+
+    pub fn ms(self) -> i64 {
+        self.0.timestamp_millis()
+    }
+
+    pub fn utc_offset_minutes(self) -> i32 {
+        self.0.offset().local_minus_utc() / 60
+    }
+
+    /// "2026-12-08"
+    pub fn date_stamp(self) -> String {
+        self.0.format("%Y-%m-%d").to_string()
+    }
+
+    /// "Dienstag" (prompts are German in every interface language).
+    pub fn weekday(self) -> &'static str {
+        WEEKDAYS[self.0.weekday().num_days_from_monday() as usize]
+    }
+}
+
 /// "2026-12-08"
 pub fn local_date_stamp() -> String {
     Local::now().format("%Y-%m-%d").to_string()
-}
-
-/// "Dienstag"
-pub fn weekday_today() -> &'static str {
-    WEEKDAYS[Local::now().weekday().num_days_from_monday() as usize]
 }
 
 pub fn now_ms() -> i64 {
@@ -81,6 +111,17 @@ pub fn format_due(iso: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn captured_keeps_the_day_of_its_own_time_zone() {
+        // 2026-12-28 23:30 UTC: still Monday there, already Tuesday in Berlin
+        let ms = 1_798_500_600_000;
+        let (utc, berlin) = (Captured::new(ms, 0).unwrap(), Captured::new(ms, 60).unwrap());
+        assert_eq!((utc.weekday(), utc.date_stamp().as_str()), ("Montag", "2026-12-28"));
+        assert_eq!((berlin.weekday(), berlin.date_stamp().as_str()), ("Dienstag", "2026-12-29"));
+        assert_eq!((berlin.ms(), berlin.utc_offset_minutes()), (ms, 60));
+        assert!(Captured::new(ms, i32::MAX).is_none());
+    }
 
     #[test]
     fn german_dates() {

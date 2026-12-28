@@ -1,36 +1,32 @@
-//! Mindpalace core: data model, storage, settings and AI providers, without any UI.
+//! Mindpalace core of the PC app: storage, settings, AI providers and everything else that needs files, processes or
+//! the network, without any UI. The platform-neutral part lives in `mindpalace-palace` and is re-exported here, so
+//! the app keeps using `mindpalace_core::model`, `mindpalace_core::ops` and so on.
 #[macro_use]
-pub mod i18n;
-pub mod ai;
+extern crate mindpalace_palace;
+
+pub use mindpalace_palace::{ai, capture, hints, i18n, icons, markdown, model, ops, people, search, share, time};
+pub use mindpalace_palace::{tr, trf};
+
 pub mod backup;
-pub mod capture;
+pub mod chat;
 pub mod cli_manager;
 pub mod cloud;
-pub mod hints;
-pub mod import;
-pub mod chat;
 pub mod http;
-pub mod icons;
+pub mod import;
 pub mod local_caps;
 pub mod local_model;
-pub mod markdown;
-pub mod model;
-pub mod resources;
-mod resource_preview;
-pub mod ops;
-pub mod people;
 pub mod model_catalog;
 pub mod model_icons;
 pub mod proc;
 pub mod provider_status;
 pub mod providers;
 pub mod reminders;
+mod resource_preview;
+pub mod resources;
 pub mod run_ai;
-pub mod search;
 pub mod settings;
 pub mod speech_models;
 pub mod storage;
-pub mod time;
 pub mod updater;
 pub mod usage_history;
 pub mod usage_limits;

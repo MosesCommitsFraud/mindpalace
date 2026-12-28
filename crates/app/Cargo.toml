@@ -9,7 +9,6 @@ name = "mindpalace"
 path = "src/main.rs"
 
 [dependencies]
-base64 = "0.22"
 flate2 = "1"
 chrono = "0.4"
 mindpalace-core = { path = "../core" }

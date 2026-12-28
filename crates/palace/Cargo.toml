@@ -1,0 +1,16 @@
+[package]
+name = "mindpalace-palace"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# The platform-neutral core, shared by the PC app and the iPhone app. No networking, no processes, no settings
+# files: whatever only exists on one platform belongs in `crates/core` or `crates/mobile`.
+[dependencies]
+serde = { workspace = true, features = ["rc"] }
+serde_json.workspace = true
+anyhow.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+url = "2"
+base64 = "0.22"
+flate2 = "1"

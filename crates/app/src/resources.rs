@@ -10,7 +10,7 @@ use gpui_kit::{prelude::FluentBuilder as _, *};
 use mindpalace_core::cloud::{Login, SERVICES, Service};
 use mindpalace_core::{
     model::MindpalaceData,
-    resources::{Content, Resource, modified, provider},
+    resources::{Content, Preview as _, Resource, modified, provider},
 };
 use std::path::{Path, PathBuf};
 
@@ -419,6 +419,7 @@ impl Workspace {
                 ));
                 (if *folder { "folder" } else { "file" }, path.clone())
             }
+            Content::Elsewhere { device } => ("file", trf!("Datei liegt auf {device}", "File is on {device}")),
             _ => {
                 let file = r.clone();
                 actions.push(MenuEntry::item(
@@ -449,7 +450,7 @@ impl Workspace {
                 )
             }
         };
-        if !matches!(r.content, Content::Web(_) | Content::Path { folder: true, .. }) {
+        if !matches!(r.content, Content::Web(_) | Content::Path { folder: true, .. } | Content::Elsewhere { .. }) {
             let file = r.clone();
             actions.insert(0, MenuEntry::item("maximize-2", tr!("Groß öffnen", "Open large"), move |ws, cx| ws.open_resource_large(file.clone(), cx)));
         }

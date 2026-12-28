@@ -2,6 +2,7 @@
 //! Schemas are "strict" compatible (Codex/OpenAI): every property required, no additional props, no nulls.
 
 use crate::model::{Entry, MindpalaceData};
+use crate::time::Captured;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -123,12 +124,13 @@ fn topic_archived(data: &MindpalaceData, id: &str) -> bool {
     false
 }
 
-pub fn build_formulate_prompt(note: &str, data: &MindpalaceData, topic_id: Option<&str>) -> String {
-    build_formulate_prompt_with(note, data, topic_id, None, None)
+pub fn build_formulate_prompt(note: &str, data: &MindpalaceData, topic_id: Option<&str>, captured: Captured) -> String {
+    build_formulate_prompt_with(note, data, topic_id, captured, None, None)
 }
 
 /// ai.ts buildFormulatePrompt with `importIntro` (replaces the intro) and `noteLabel` (imports: "Nachricht").
-pub fn build_formulate_prompt_with(note: &str, data: &MindpalaceData, topic_id: Option<&str>, intro: Option<&str>, note_label: Option<&str>) -> String {
+/// `captured` is when the note was written, not when it is sent: relative dates in it count from there.
+pub fn build_formulate_prompt_with(note: &str, data: &MindpalaceData, topic_id: Option<&str>, captured: Captured, intro: Option<&str>, note_label: Option<&str>) -> String {
     let live: Vec<_> = data.topics.iter().filter(|t| !topic_archived(data, &t.id)).collect();
     let live_ids: HashSet<&str> = live.iter().map(|t| t.id.as_str()).collect();
 
@@ -254,8 +256,8 @@ Bekannte Personen (Kürzel = Name, weitere Namen; in Klammern: Themen, in denen 
 \"\"\"",
         intro = intro.unwrap_or("Du bist der Assistent einer persönlichen Notiz-App („Mindpalace“). Der Nutzer tippt schnelle Stichworte oder diktiert. Deine Aufgabe: die Notiz ausformulieren und als Einträge strukturieren."),
         label = note_label.unwrap_or("Notiz des Nutzers"),
-        weekday = crate::time::weekday_today(),
-        today = crate::time::local_date_stamp(),
+        weekday = captured.weekday(),
+        today = captured.date_stamp(),
         topics = list(&topics, "(noch keine)"),
         people = list(&people, "(keine)"),
     )
@@ -266,13 +268,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn relative_dates_count_from_the_capture() {
+        let p = build_formulate_prompt("morgen anrufen", &MindpalaceData::default(), None, Captured::new(1_798_500_600_000, 60).unwrap());
+        assert!(p.contains("Heute ist Dienstag, der 2026-12-29."));
+    }
+
+    #[test]
     fn prompt_names_people_and_paths() {
         let data = MindpalaceData::from_json(
             r#"{"topics":[{"id":"k","name":"Kunden"},{"id":"l","name":"Nordwind","parentId":"k"},{"id":"p","name":"Produkte","parentId":"l"}],
             "assignees":["EM"],"assigneeInfo":{"EM":{"name":"Erika Muster","aliases":["Eri"]}}}"#,
         )
         .unwrap();
-        let p = build_formulate_prompt("Erika muss das Angebot schicken", &data, None);
+        let p = build_formulate_prompt("Erika muss das Angebot schicken", &data, None, Captured::now());
         assert!(p.contains("EM = Erika Muster, auch „Eri“"), "{p}");
         assert!(p.contains("- Kunden › Nordwind › Produkte"));
     }

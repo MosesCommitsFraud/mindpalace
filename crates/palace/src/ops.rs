@@ -1,7 +1,8 @@
 //! Data operations on topics and the trash (port of the topic / trash part of src/renderer/lib/actions.ts).
 //! Pure functions on `MindpalaceData`; the app wraps each in an undoable commit with a label.
 
-use crate::model::{MindpalaceData, Topic, uid};
+use crate::model::{MindpalaceData, Subtask, Topic, stable_id, uid};
+use crate::reminders;
 use crate::time::now_ms;
 use serde_json::{Value, json};
 
@@ -277,6 +278,48 @@ pub fn place_entry(d: &mut MindpalaceData, id: &str, topic_id: Option<&str>, anc
     unarchive_path(d, topic_id);
 }
 
+/// actions.ts toggleDone: a recurring task checked off creates its next occurrence. The ids of the new task come
+/// from the old one and the new due date: checked off offline on two devices, it still comes back once.
+pub fn toggle_done(d: &mut MindpalaceData, id: &str, default_reminder_time: &str) {
+    let now = now_ms();
+    let Some(x) = d.entries.iter_mut().find(|e| e.id == id) else { return };
+    let repeat = (!x.done && x.is_task())
+        .then(|| x.recurrence.clone())
+        .flatten()
+        .map(|r| reminders::next_occurrence(x.due.as_deref(), &r.kind, r.interval, &crate::time::local_date_stamp()));
+    x.done = !x.done;
+    x.done_at = x.done.then_some(now);
+    x.updated_at = now;
+    let Some(next_due) = repeat else { return };
+    let mut n = x.clone();
+    n.id = stable_id(&["next", &x.id, &next_due]);
+    for r in &mut n.resources {
+        r.id = stable_id(&[&n.id, &r.id]);
+    }
+    n.done = false;
+    n.done_at = None;
+    n.remind_at = reminders::shift_reminder(x.remind_at, x.due.as_deref(), &next_due, default_reminder_time, now);
+    n.due = Some(next_due);
+    n.subtasks = x.subtasks.iter().map(|s| Subtask { id: stable_id(&[&n.id, &s.id]), text: s.text.clone(), done: false }).collect();
+    n.pinned = false;
+    n.created_at = now;
+    n.updated_at = now;
+    // the rule moves on to the new occurrence
+    x.recurrence = None;
+    if d.entries.iter().any(|e| e.id == n.id) {
+        n.id = uid();
+    }
+    d.entries.push(n);
+}
+
+/// actions.ts trashEntry: the entry moves into the trash.
+pub fn trash_entry(d: &mut MindpalaceData, id: &str) {
+    if let Some(i) = d.entries.iter().position(|e| e.id == id) {
+        let removed = d.entries.remove(i);
+        d.trash.push(json!({ "id": uid(), "deletedAt": now_ms(), "type": "entry", "entry": removed }));
+    }
+}
+
 /// Links two entries (symmetric).
 pub fn link_entries(d: &mut MindpalaceData, a: &str, b: &str) {
     if a == b {
@@ -361,6 +404,32 @@ pub fn set_subtasks(e: &mut crate::model::Entry, edited: Vec<crate::model::Subta
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recurring_task_comes_back_with_the_same_ids_everywhere() {
+        let json = r#"{"entries":[{"id":"e","kind":"aufgabe","title":"T","due":"2026-01-05","recurrence":{"kind":"weekly"},
+            "subtasks":[{"id":"s","text":"A","done":true}]}]}"#;
+        let (mut a, mut b) = (MindpalaceData::from_json(json).unwrap(), MindpalaceData::from_json(json).unwrap());
+        toggle_done(&mut a, "e", "09:00");
+        toggle_done(&mut b, "e", "09:00");
+        assert_eq!(a.entries.len(), 2);
+        assert_eq!(a.entries[1].id, b.entries[1].id);
+        assert_eq!(a.entries[1].subtasks[0].id, b.entries[1].subtasks[0].id);
+        assert!(a.entries[0].done && a.entries[0].recurrence.is_none());
+        assert!(!a.entries[1].done && !a.entries[1].subtasks[0].done && a.entries[1].recurrence.is_some());
+        assert_ne!(a.entries[1].id, "e");
+    }
+
+    #[test]
+    fn trashed_entry_comes_back() {
+        let mut d = MindpalaceData::from_json(r#"{"entries":[{"id":"e","title":"T"}]}"#).unwrap();
+        trash_entry(&mut d, "e");
+        assert!(d.entries.is_empty());
+        let t = d.trash[0]["id"].as_str().unwrap().to_string();
+        restore_trash(&mut d, &t);
+        assert_eq!((d.entries.len(), d.trash.len()), (1, 0));
+    }
+
     use crate::model::Entry;
 
     fn data() -> MindpalaceData {

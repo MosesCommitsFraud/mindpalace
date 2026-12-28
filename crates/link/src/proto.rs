@@ -1,0 +1,150 @@
+//! The messages between device and gateway: CBOR, each with its length in front. Every request has its own stream.
+
+use iroh::endpoint::{RecvStream, SendStream};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+
+pub const ALPN: &[u8] = b"mindpalace/1";
+/// Raised when the meaning of a message changes. New optional fields and requests do not need it.
+pub const VERSION: u16 = 1;
+
+/// One portion of encrypted changes.
+pub const MAX_BATCH: usize = 4 * 1024 * 1024;
+/// The whole encrypted palace.
+pub const MAX_SNAPSHOT: usize = 64 * 1024 * 1024;
+pub const MAX_PROMPT: usize = 1024 * 1024;
+const MAX_REQUEST: usize = MAX_SNAPSHOT + 64 * 1024;
+const MAX_REPLY: usize = MAX_SNAPSHOT + 64 * 1024;
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Envelope {
+    pub v: u16,
+    pub req: Request,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub enum Request {
+    /// The operator's invitation: starts a palace here, or brings a device back to one it has the key of.
+    Redeem { code: String, palace: String, name: String },
+    /// A code another device showed. Answered with `Waiting` until that device has agreed.
+    Join { code: String, palace: String, name: String },
+    /// A short-lived code for one more device.
+    NewCode,
+    Decide { device: String, accept: bool },
+    Devices,
+    /// Removes a device; one's own is allowed.
+    Revoke { device: String },
+    /// Deletes everything the gateway holds of this palace, its devices included.
+    Forget,
+    /// Starts over with a new key: other devices are removed, the stored data is dropped.
+    Rekey { palace: String },
+    Push { #[serde(with = "serde_bytes")] data: Vec<u8> },
+    /// Everything after a number.
+    Pull { after: u64 },
+    /// The whole state up to a number; replaces everything up to there.
+    Snapshot { upto: u64, #[serde(with = "serde_bytes")] data: Vec<u8> },
+    /// Keeps the stream open and reports news.
+    Watch,
+    AiInfo,
+    Ai { task: String, prompt: String, schema: String, model: Option<String> },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub enum Reply {
+    Done,
+    Waiting,
+    Code { code: String, expires_in: u64 },
+    Devices(Vec<Device>),
+    Stored { seq: u64 },
+    Changes(Changes),
+    AiInfo { ready: bool, model: String, models: Vec<String> },
+    Ai { json: String, model: Option<String> },
+    Error { code: ErrorCode, text: String },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Changes {
+    /// The whole state up to a number, when the changes before it are gone.
+    pub snapshot: Option<Sealed>,
+    pub batches: Vec<Sealed>,
+    /// The highest number the gateway has.
+    pub latest: u64,
+    /// How much has piled up since the last snapshot.
+    pub loose: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Sealed {
+    pub seq: u64,
+    #[serde(with = "serde_bytes")]
+    pub data: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+    pub added: i64,
+    pub seen: i64,
+    /// Waits for a paired device to agree.
+    pub waiting: bool,
+    /// The device that asks.
+    pub this: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Event {
+    /// There are changes up to this number.
+    Changes(u64),
+    /// A device wants to join, or the list has changed.
+    Devices,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ErrorCode {
+    /// The gateway does not know this device (any more).
+    NotPaired,
+    /// The code is wrong, used or out of date.
+    BadCode,
+    /// The other side speaks another version.
+    Version,
+    /// Too much, too large or too often.
+    Limit,
+    /// No AI is set up at the gateway, or it failed; the text says why.
+    Ai,
+    Internal,
+}
+
+pub async fn send<T: Serialize>(s: &mut SendStream, msg: &T) -> std::io::Result<()> {
+    let mut buf = vec![0; 4];
+    ciborium::into_writer(msg, &mut buf).map_err(std::io::Error::other)?;
+    let len = (buf.len() - 4) as u32;
+    buf[..4].copy_from_slice(&len.to_be_bytes());
+    s.write_all(&buf).await.map_err(std::io::Error::other)
+}
+
+async fn receive<T: DeserializeOwned>(r: &mut RecvStream, max: usize) -> std::io::Result<T> {
+    let mut len = [0; 4];
+    r.read_exact(&mut len).await.map_err(std::io::Error::other)?;
+    let len = u32::from_be_bytes(len) as usize;
+    if len > max {
+        return Err(std::io::Error::other("message too large"));
+    }
+    // grows with what really arrives, not with what was announced
+    let mut buf = Vec::with_capacity(len.min(64 * 1024));
+    while buf.len() < len {
+        let Some(c) = r.read_chunk(len - buf.len()).await.map_err(std::io::Error::other)? else {
+            return Err(std::io::Error::other("message cut off"));
+        };
+        buf.extend_from_slice(&c);
+    }
+    ciborium::from_reader(&buf[..]).map_err(std::io::Error::other)
+}
+
+/// `known`: whether the sender is a paired device. Strangers only get to send small messages.
+pub async fn receive_request(r: &mut RecvStream, known: bool) -> std::io::Result<Envelope> {
+    receive(r, if known { MAX_REQUEST } else { 4096 }).await
+}
+
+pub async fn receive_reply<T: DeserializeOwned>(r: &mut RecvStream) -> std::io::Result<T> {
+    receive(r, MAX_REPLY).await
+}
