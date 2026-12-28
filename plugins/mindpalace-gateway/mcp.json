@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
+  "mcpServers": {
+    "gateway": {
+      "type": "stdio",
+      "command": "docker",
+      "args": [
+        "run", "-i", "--rm",
+        "-v", "mindpalace-gateway:/data",
+        "-e", "AI_BASE_URL",
+        "-e", "AI_MODEL",
+        "-e", "AI_API_KEY",
+        "-e", "AI_SCHEMA_IN_PROMPT",
+        "-e", "RELAY_URL",
+        "-e", "GATEWAY_ADMIN_TOOLS",
+        "ghcr.io/mosescommitsfraud/mindpalace-gateway:0.1.0",
+        "mcp"
+      ]
+    }
+  }
+}

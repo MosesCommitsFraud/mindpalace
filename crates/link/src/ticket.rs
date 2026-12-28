@@ -1,9 +1,11 @@
 //! The code a new device reads: as a QR code or as text.
 
-use crate::net::Gateway;
+use crate::net::{Gateway, Reach};
+use iroh::EndpointId;
 use mindpalace_sync::PalaceKey;
 use mindpalace_sync::seal::{from_text, to_text};
 use serde::{Deserialize, Serialize};
+use serde_bytes::ByteBuf;
 use sha2::{Digest, Sha256};
 
 const PREFIX: &str = "MP1-";
@@ -17,13 +19,9 @@ pub struct Ticket {
     pub key: Option<PalaceKey>,
 }
 
+/// Without field names and with raw bytes: every character makes the QR code finer and harder to read.
 #[derive(Serialize, Deserialize)]
-struct Wire {
-    g: Gateway,
-    c: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    k: Option<serde_bytes::ByteBuf>,
-}
+struct Wire(ByteBuf, Reach, Option<String>, Vec<String>, String, Option<ByteBuf>);
 
 fn sum(b: &[u8]) -> [u8; 3] {
     let h = Sha256::digest(b);
@@ -41,7 +39,11 @@ pub fn palace_id(key: &PalaceKey) -> String {
 
 impl Ticket {
     pub fn to_text(&self) -> String {
-        let w = Wire { g: self.gateway.clone(), c: self.code.clone(), k: self.key.as_ref().map(|k| serde_bytes::ByteBuf::from(k.bytes().to_vec())) };
+        let g = &self.gateway;
+        let id = g.id.parse::<EndpointId>().map(|i| i.as_bytes().to_vec()).unwrap_or_default();
+        // the address inside one's own network saves the detour; two are enough for that
+        let addrs = g.addrs.iter().take(2).cloned().collect();
+        let w = Wire(ByteBuf::from(id), g.reach, g.relay.clone(), addrs, self.code.clone(), self.key.as_ref().map(|k| ByteBuf::from(k.bytes().to_vec())));
         let mut b = vec![];
         ciborium::into_writer(&w, &mut b).expect("writing to memory");
         b.extend(sum(&b));
@@ -57,20 +59,20 @@ impl Ticket {
         if s != sum(body) {
             return None;
         }
-        let w: Wire = ciborium::from_reader(body).ok()?;
-        w.g.addr()?;
-        let key = match w.k {
+        let Wire(id, reach, relay, addrs, code, key) = ciborium::from_reader(body).ok()?;
+        let id = EndpointId::from_bytes(id.as_slice().try_into().ok()?).ok()?;
+        let key = match key {
             Some(k) => Some(PalaceKey::from_bytes(&k)?),
             None => None,
         };
-        Some(Self { gateway: w.g, code: w.c, key })
+        Some(Self { gateway: Gateway { id: id.to_string(), reach, relay, addrs }, code, key })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::net::{Reach, device_id};
+    use crate::net::device_id;
 
     #[test]
     fn code_survives_copying_but_not_typos() {
@@ -80,6 +82,7 @@ mod tests {
             key: Some(PalaceKey::generate()),
         };
         let text = t.to_text();
+        assert!(text.len() < 300, "{}", text.len());
         assert_eq!(Ticket::parse(&format!("  {}\n", text.to_lowercase())).unwrap(), t);
         let broken = text[..text.len() - 9].to_string() + "0" + &text[text.len() - 8..];
         assert!(broken == text || Ticket::parse(&broken).is_none());

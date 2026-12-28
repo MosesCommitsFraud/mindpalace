@@ -1,0 +1,253 @@
+//! Real connections on this computer: pairing, syncing without ever being online together, removal, recovery, AI.
+
+use mindpalace_gateway::config::Config;
+use mindpalace_gateway::server;
+use mindpalace_gateway::store::Store;
+use mindpalace_link::ai::AiServer;
+use mindpalace_link::proto::{ErrorCode, Event};
+use mindpalace_link::sync::{Side, round};
+use mindpalace_link::ticket::palace_id;
+use mindpalace_link::{Link, Reach, Ticket, net};
+use mindpalace_palace::model::{ChatsFile, Entry, MindpalaceData};
+use mindpalace_sync::{Change, PalaceKey, Replica};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+struct Phone {
+    secret: [u8; 32],
+    state: Mutex<(MindpalaceData, Replica)>,
+}
+
+impl Phone {
+    fn new(name: &str) -> Self {
+        Self { secret: net::new_secret(), state: Mutex::new((Default::default(), Replica::new(name))) }
+    }
+    fn write(&self, title: &str) {
+        let mut s = self.state.lock().unwrap();
+        let (d, r) = &mut *s;
+        d.entries.push(Entry { id: format!("{}-{title}", r.device), title: title.into(), ..Default::default() });
+        r.observe(d, &ChatsFile::default(), "Test", 1_000_000);
+    }
+    fn titles(&self) -> Vec<String> {
+        let mut t: Vec<String> = self.state.lock().unwrap().0.entries.iter().map(|e| e.title.clone()).collect();
+        t.sort();
+        t
+    }
+}
+
+impl Side for Phone {
+    fn cursor(&self) -> u64 {
+        self.state.lock().unwrap().1.cursor
+    }
+    fn outbox(&self, max: usize) -> Vec<Change> {
+        self.state.lock().unwrap().1.outbox.iter().take(max).cloned().collect()
+    }
+    fn confirm(&self, n: usize) {
+        self.state.lock().unwrap().1.confirm(n);
+    }
+    fn receive(&self, c: Vec<Change>, cursor: u64) {
+        let mut s = self.state.lock().unwrap();
+        let (d, r) = &mut *s;
+        r.apply(c, 1_000_000);
+        r.cursor = cursor;
+        *d = r.data(d, &ChatsFile::default()).0;
+    }
+    fn everything(&self) -> Vec<Change> {
+        self.state.lock().unwrap().1.snapshot()
+    }
+    fn start_over(&self) {
+        let mut s = self.state.lock().unwrap();
+        s.1.outbox = s.1.snapshot();
+        s.1.cursor = 0;
+    }
+}
+
+struct Dir(PathBuf);
+impl Dir {
+    fn new(name: &str) -> Self {
+        let d = std::env::temp_dir().join(format!("mindpalace-gateway-test-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&d).ok();
+        Self(d)
+    }
+}
+impl Drop for Dir {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+/// An AI server that accepts json_schema without a word and then ignores it.
+async fn fake_ai() -> String {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/v1", l.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = l.accept().await {
+            tokio::spawn(async move {
+                let mut buf = vec![];
+                let mut part = [0; 4096];
+                loop {
+                    let n = s.read(&mut part).await.unwrap_or(0);
+                    buf.extend_from_slice(&part[..n]);
+                    let text = String::from_utf8_lossy(&buf).to_string();
+                    let Some((head, body)) = text.split_once("\r\n\r\n") else { continue };
+                    let len = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length: ").and_then(|v| v.parse().ok())).unwrap_or(0);
+                    if n > 0 && body.len() < len {
+                        continue;
+                    }
+                    let answer = if head.starts_with("GET") {
+                        json!({ "data": [{ "id": "klein" }] })
+                    } else {
+                        let b: Value = serde_json::from_str(body).unwrap();
+                        let says = if b.get("response_format").is_some() { "Gern!".into() } else { json!({ "title": "Klempner" }).to_string() };
+                        json!({ "model": "klein", "choices": [{ "message": { "content": says } }] })
+                    }
+                    .to_string();
+                    s.write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}", answer.len()).as_bytes()).await.ok();
+                    return;
+                }
+            });
+        }
+    });
+    base
+}
+
+fn config(dir: &Dir, ai: &str) -> Config {
+    Config { data: dir.0.clone(), ai: AiServer { base_url: ai.into(), ..Default::default() }, reach: Reach::Direct, relay: None, admin_tools: true }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_devices_that_never_meet() {
+    let dir = Dir::new("meet");
+    let store = Arc::new(Store::open(&dir.0).unwrap());
+    let (router, _s) = server::start(config(&dir, &fake_ai().await), store.clone()).await.unwrap();
+    let (a, b) = (Phone::new("a"), Phone::new("b"));
+    let key = PalaceKey::generate();
+    a.write("Nur auf A");
+
+    // the first device, with the operator's invitation as text
+    let t = Ticket::parse(&server::invite(&store).unwrap().0.to_text()).unwrap();
+    let la = Link::new(&a.secret, t.gateway.clone()).await.unwrap();
+    assert_eq!(la.pull(0).await.unwrap_err().code(), Some(ErrorCode::NotPaired));
+    la.redeem(&t.code, &palace_id(&key), "Telefon").await.unwrap();
+    round(&la, &key, &a).await.unwrap();
+
+    // the second one, with a code of the first
+    let (code, _) = la.new_code().await.unwrap();
+    let t = Ticket::parse(&Ticket { gateway: t.gateway.clone(), code, key: Some(key.clone()) }.to_text()).unwrap();
+    let key_b = t.key.clone().unwrap();
+    let lb = Link::new(&b.secret, t.gateway.clone()).await.unwrap();
+    assert!(!lb.join(&t.code, &palace_id(&key_b), "Rechner").await.unwrap());
+    assert!(round(&lb, &key_b, &b).await.is_err(), "nothing before the first device has agreed");
+    let waiting = la.devices().await.unwrap().into_iter().find(|d| d.waiting).unwrap();
+    assert_eq!((waiting.name.as_str(), waiting.id.as_str()), ("Rechner", net::device_id(&b.secret).as_str()));
+    la.decide(&waiting.id, true).await.unwrap();
+    assert!(lb.join(&t.code, &palace_id(&key_b), "Rechner").await.unwrap());
+
+    // A is gone while B works, then the other way round
+    la.close().await;
+    b.write("Nur auf B");
+    round(&lb, &key_b, &b).await.unwrap();
+    assert_eq!(b.titles(), ["Nur auf A", "Nur auf B"]);
+    lb.close().await;
+    let la = Link::new(&a.secret, t.gateway.clone()).await.unwrap();
+    round(&la, &key, &a).await.unwrap();
+    assert_eq!(a.titles(), b.titles());
+
+    // the gateway holds nothing readable
+    drop(store.pull(&net::device_id(&a.secret), 0).unwrap());
+    for f in std::fs::read_dir(&dir.0).unwrap() {
+        let bytes = std::fs::read(f.unwrap().path()).unwrap();
+        assert!(!bytes.windows(7).any(|w| w == b"Nur auf"));
+    }
+
+    // news reach a waiting device at once
+    let lb = Arc::new(Link::new(&b.secret, t.gateway.clone()).await.unwrap());
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let w = lb.clone();
+    let watcher = tokio::spawn(async move { w.watch(|e| { tx.send(e).ok(); }).await });
+    let before = b.cursor();
+    assert_eq!(rx.recv().await, Some(Event::Changes(before)));
+    a.write("Live");
+    round(&la, &key, &a).await.unwrap();
+    let e = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.unwrap();
+    assert!(matches!(e, Some(Event::Changes(n)) if n > before));
+    round(&lb, &key_b, &b).await.unwrap();
+    assert_eq!(b.titles().len(), 3);
+
+    // AI: a server that ignores the format still yields a usable answer, free tasks are refused
+    let schema = json!({ "type": "object", "required": ["title"] }).to_string();
+    let (ready, _, models) = lb.ai_info().await.unwrap();
+    assert!(ready && models == ["klein"]);
+    let (json, _) = lb.ai("formulate", "Notiz", &schema, None).await.unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&json).unwrap()["title"], "Klempner");
+    assert_eq!(lb.ai("shell", "x", &schema, None).await.unwrap_err().code(), Some(ErrorCode::Version));
+
+    // removed: the open connection ends, further requests are refused
+    la.revoke(&net::device_id(&b.secret)).await.unwrap();
+    let end = tokio::time::timeout(Duration::from_secs(20), watcher).await.unwrap().unwrap();
+    assert_eq!(end.code(), Some(ErrorCode::NotPaired));
+    let lb = Link::new(&b.secret, t.gateway.clone()).await.unwrap();
+    assert_eq!(lb.pull(0).await.unwrap_err().code(), Some(ErrorCode::NotPaired));
+
+    // all devices lost: recovery key and a new invitation bring everything back
+    let c = Phone::new("c");
+    let again = PalaceKey::from_recovery_text(&key.recovery_text()).unwrap();
+    let inv = server::invite(&store).unwrap().0;
+    let lc = Link::new(&c.secret, inv.gateway.clone()).await.unwrap();
+    lc.redeem(&inv.code, &palace_id(&again), "Neues Telefon").await.unwrap();
+    round(&lc, &again, &c).await.unwrap();
+    assert_eq!(c.titles(), a.titles());
+
+    for l in [&la, &lb, &lc] {
+        l.close().await;
+    }
+    router.shutdown().await.ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn packing_restart_and_an_older_gateway_backup() {
+    let dir = Dir::new("pack");
+    let store = Arc::new(Store::open(&dir.0).unwrap());
+    let (router, _s) = server::start(config(&dir, ""), store.clone()).await.unwrap();
+    let id = router.endpoint().id();
+    let (a, key) = (Phone::new("a"), PalaceKey::generate());
+    let inv = server::invite(&store).unwrap().0;
+    let la = Link::new(&a.secret, inv.gateway.clone()).await.unwrap();
+    la.redeem(&inv.code, &palace_id(&key), "A").await.unwrap();
+    for i in 0..205 {
+        a.write(&format!("{i}"));
+        round(&la, &key, &a).await.unwrap();
+    }
+    let me = net::device_id(&a.secret);
+    let c = store.pull(&me, 0).unwrap();
+    assert!(c.snapshot.is_some() && c.loose < 10, "packed: {} loose", c.loose);
+    assert_eq!(la.ai("chat", "x", "{}", None).await.unwrap_err().code(), Some(ErrorCode::Ai));
+
+    // a device that comes later gets all of it
+    let (b, (code, _)) = (Phone::new("b"), la.new_code().await.unwrap());
+    let lb = Link::new(&b.secret, inv.gateway.clone()).await.unwrap();
+    lb.join(&code, &palace_id(&key), "B").await.unwrap();
+    la.decide(&net::device_id(&b.secret), true).await.unwrap();
+    round(&lb, &key, &b).await.unwrap();
+    assert_eq!(b.titles().len(), 205);
+
+    // the wrong key must not write anything into the palace of the device
+    assert!(round(&lb, &PalaceKey::generate(), &Phone::new("x")).await.is_err());
+
+    // the gateway was set back: the device sends everything once more
+    store.rekey(&me, &palace_id(&key).replace(|_: char| true, "D")).unwrap();
+    round(&la, &key, &a).await.unwrap();
+    assert!(store.pull(&me, 0).unwrap().latest > 0);
+
+    // same identity after a restart
+    la.close().await;
+    lb.close().await;
+    router.shutdown().await.ok();
+    drop(store);
+    let (router, _s) = server::start(config(&dir, ""), Arc::new(Store::open(&dir.0).unwrap())).await.unwrap();
+    assert_eq!(router.endpoint().id(), id);
+    router.shutdown().await.ok();
+}
