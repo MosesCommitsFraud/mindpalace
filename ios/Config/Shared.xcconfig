@@ -1,0 +1,5 @@
+// Neutral defaults: enough for the simulator. Your own team and bundle id go into Local.xcconfig (ignored by Git).
+MINDPALACE_BUNDLE_ID = com.example.mindpalace
+CODE_SIGN_STYLE = Automatic
+
+#include? "Local.xcconfig"

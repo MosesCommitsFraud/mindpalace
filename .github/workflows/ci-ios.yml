@@ -1,0 +1,59 @@
+# Checks the iPhone app and the platform-neutral core it shares with the PC app.
+name: CI iPhone
+
+on:
+  push:
+    branches: [master]
+    paths: &paths
+      - "ios/**"
+      - "crates/palace/**"
+      - "crates/app/assets/fonts/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/ci-ios.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  palace-linux:
+    name: palace (linux/arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p mindpalace-palace
+
+  palace-ios:
+    name: palace (iOS)
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p mindpalace-palace --target aarch64-apple-ios --target aarch64-apple-ios-sim
+
+  app:
+    name: iPhone app
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: command -v xcodegen || brew install xcodegen
+      - run: xcodegen
+        working-directory: ios
+      - run: >
+          xcodebuild build -project Mindpalace.xcodeproj -scheme Mindpalace
+          -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO
+        working-directory: ios

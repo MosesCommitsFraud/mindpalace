@@ -71,7 +71,7 @@ die Installation fortsetzen.
 ## Sprachen
 
 Deutsch und Englisch stehen im Code nebeneinander: `tr!("Öffnen", "Open")`, mit Platzhaltern
-`trf!("{n} offen", "{n} open")` (`crates/core/src/i18n.rs`). Sinngemäß übersetzen, nicht Wort für Wort. Dasselbe
+`trf!("{n} offen", "{n} open")` (`crates/palace/src/i18n.rs`). Sinngemäß übersetzen, nicht Wort für Wort. Dasselbe
 deutsche Wort kann je nach Stelle ein anderes englisches brauchen („Fragen“ = „Ask“ als Bereich, „questions“ beim
 Zählen). Screenshots in einer Sprache: `MINDPALACE_DEBUG_LANG=en`.
 
