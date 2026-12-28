@@ -343,7 +343,7 @@ impl Workspace {
             return;
         }
         let saved_at = self.data.entries.iter().find(|e| e.id == id).map(|e| e.updated_at).unwrap_or(0);
-        let prompt = ai::build_formulate_prompt(&note, &self.data, topic.as_deref());
+        let prompt = ai::build_formulate_prompt(&note, &self.data, topic.as_deref(), mindpalace_core::time::Captured::now());
         let settings = self.settings.clone();
         cx.spawn(async move |this, cx| {
             let res = cx.background_spawn(async move { mindpalace_core::run_ai::run_ai(&settings, Task::Formulate, &prompt, &ai::formulate_schema()) }).await;

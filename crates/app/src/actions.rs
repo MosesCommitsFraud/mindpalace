@@ -70,35 +70,7 @@ impl Workspace {
         self.commit_opts(
             label,
             repeat,
-            move |d| {
-                let now = time::now_ms();
-                let Some(x) = d.entries.iter_mut().find(|e| e.id == id) else { return };
-                let repeat = (!x.done && x.is_task())
-                    .then(|| x.recurrence.clone())
-                    .flatten()
-                    .map(|r| reminders::next_occurrence(x.due.as_deref(), &r.kind, r.interval, &time::local_date_stamp()));
-                x.done = !x.done;
-                x.done_at = x.done.then_some(now);
-                x.updated_at = now;
-                if let Some(next_due) = repeat {
-                    let mut n = x.clone();
-                    n.id = uid();
-                    for resource in &mut n.resources {
-                        resource.id = uid();
-                    }
-                    n.done = false;
-                    n.done_at = None;
-                    n.remind_at = reminders::shift_reminder(x.remind_at, x.due.as_deref(), &next_due, &default_time, now);
-                    n.due = Some(next_due);
-                    n.subtasks = x.subtasks.iter().map(|s| Subtask { id: uid(), text: s.text.clone(), done: false }).collect();
-                    n.pinned = false;
-                    n.created_at = now;
-                    n.updated_at = now;
-                    // the rule moves on to the new occurrence
-                    x.recurrence = None;
-                    d.entries.push(n);
-                }
-            },
+            move |d| ops::toggle_done(d, &id, &default_time),
             cx,
         );
     }
@@ -111,12 +83,7 @@ impl Workspace {
         let id = id.to_string();
         self.commit_toast(
             trf!("„{title}“ in den Papierkorb", "Moved “{title}” to the trash"),
-            move |d| {
-                if let Some(i) = d.entries.iter().position(|e| e.id == id) {
-                    let removed = d.entries.remove(i);
-                    d.trash.push(serde_json::json!({ "id": uid(), "deletedAt": time::now_ms(), "type": "entry", "entry": removed }));
-                }
-            },
+            move |d| ops::trash_entry(d, &id),
             cx,
         );
     }

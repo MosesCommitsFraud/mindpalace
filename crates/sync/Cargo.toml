@@ -1,0 +1,16 @@
+[package]
+name = "mindpalace-sync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Finding changes, merging and encrypting them. No network and no files in here: `crates/link` carries the
+# encrypted bytes, the apps store the replica.
+[dependencies]
+mindpalace-palace = { path = "../palace" }
+serde.workspace = true
+serde_json.workspace = true
+chacha20poly1305 = "0.10"
+getrandom = "0.4"
+flate2 = "1"
+zeroize = { version = "1", features = ["derive"] }

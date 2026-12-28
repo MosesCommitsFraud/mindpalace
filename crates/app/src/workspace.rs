@@ -631,7 +631,7 @@ impl Workspace {
         self.composer.update(cx, |s, cx| s.set_value(note.clone(), window, cx));
         let context_topic = self.topic_choice.clone().or_else(|| self.selected_topic().map(str::to_owned));
         let (forced_kind, forced_topic) = (self.kind_choice, self.topic_choice.clone());
-        let prompt = ai::build_formulate_prompt(&note, &self.data, context_topic.as_deref());
+        let prompt = ai::build_formulate_prompt(&note, &self.data, context_topic.as_deref(), mindpalace_core::time::Captured::now());
         let settings = self.settings.clone();
         self.formulating = Formulating::Running;
         cx.notify();

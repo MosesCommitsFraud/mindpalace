@@ -38,6 +38,24 @@ pub fn uid() -> String {
     out + &tail[tail.len().saturating_sub(4)..]
 }
 
+/// An id every device computes the same way from the same parts (FNV-1a, 128 bit), so that two devices doing the
+/// same thing offline create one item, not two.
+pub fn stable_id(parts: &[&str]) -> String {
+    let mut h: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+    for p in parts {
+        for b in p.bytes().chain([0]) {
+            h = (h ^ b as u128).wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b);
+        }
+    }
+    (0..14)
+        .map(|_| {
+            let c = b"0123456789abcdefghijklmnopqrstuvwxyz"[(h % 36) as usize] as char;
+            h /= 36;
+            c
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum EntryKind {
