@@ -1,0 +1,31 @@
+# One instance only: the gateway has one identity and one database.
+# The first invitation: kubectl exec deploy/mindpalace-gateway -- /usr/local/bin/gateway invite
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: mindpalace-gateway }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 2Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: mindpalace-gateway }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: mindpalace-gateway } }
+  template:
+    metadata: { labels: { app: mindpalace-gateway } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 65532, fsGroup: 65532 }
+      containers:
+        - name: gateway
+          image: ghcr.io/mosescommitsfraud/mindpalace-gateway:0.1.0
+          env:
+            - { name: AI_BASE_URL, value: "http://ki-server.example:8000/v1" }
+            - name: AI_API_KEY
+              valueFrom: { secretKeyRef: { name: mindpalace-gateway, key: ai-api-key, optional: true } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: data, mountPath: /data }]
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: mindpalace-gateway } }
