@@ -278,6 +278,41 @@ pub fn place_entry(d: &mut MindpalaceData, id: &str, topic_id: Option<&str>, anc
     unarchive_path(d, topic_id);
 }
 
+/// Topics with the same name in the same place, as they come together when two palaces are joined: (keep, merge in).
+pub fn same_topics(d: &MindpalaceData) -> Vec<(String, String)> {
+    let mut first: std::collections::HashMap<(Option<&str>, String), &Topic> = Default::default();
+    let mut out = vec![];
+    let mut topics: Vec<&Topic> = d.topics.iter().collect();
+    topics.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
+    for t in topics {
+        match first.entry((t.parent_id.as_deref(), crate::capture::norm(&t.name))) {
+            std::collections::hash_map::Entry::Occupied(o) => out.push((o.get().id.clone(), t.id.clone())),
+            std::collections::hash_map::Entry::Vacant(v) => drop(v.insert(t)),
+        }
+    }
+    out
+}
+
+/// Moves everything from one topic into another and puts the emptied one into the trash.
+pub fn merge_topics(d: &mut MindpalaceData, keep: &str, from: &str) {
+    if keep == from || d.topic(keep).is_none() || d.topic(from).is_none() || is_ancestor(d, from, keep) {
+        return;
+    }
+    let now = now_ms();
+    for e in d.entries.iter_mut().filter(|e| e.topic_id.as_deref() == Some(from)) {
+        e.topic_id = Some(keep.into());
+        e.updated_at = now;
+    }
+    for t in d.topics.iter_mut().filter(|t| t.parent_id.as_deref() == Some(from)) {
+        t.parent_id = Some(keep.into());
+    }
+    let moved = d.topics.iter().find(|t| t.id == from).map(|t| t.resources.clone()).unwrap_or_default();
+    if let Some(t) = d.topics.iter_mut().find(|t| t.id == keep) {
+        t.resources.extend(moved);
+    }
+    trash_topic(d, from);
+}
+
 /// actions.ts toggleDone: a recurring task checked off creates its next occurrence. The ids of the new task come
 /// from the old one and the new due date: checked off offline on two devices, it still comes back once.
 pub fn toggle_done(d: &mut MindpalaceData, id: &str, default_reminder_time: &str) {

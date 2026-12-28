@@ -5241,6 +5241,7 @@ dependencies = [
  "serde",
  "serde_json",
  "url",
+ "zip",
 ]
 
 [[package]]

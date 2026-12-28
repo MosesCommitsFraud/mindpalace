@@ -4,10 +4,9 @@
 #[macro_use]
 extern crate mindpalace_palace;
 
-pub use mindpalace_palace::{ai, capture, hints, i18n, icons, markdown, model, ops, people, search, share, time};
+pub use mindpalace_palace::{ai, backup, capture, hints, i18n, icons, markdown, model, ops, people, search, share, time};
 pub use mindpalace_palace::{tr, trf};
 
-pub mod backup;
 pub mod chat;
 pub mod cli_manager;
 pub mod cloud;

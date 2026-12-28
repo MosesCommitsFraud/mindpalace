@@ -356,6 +356,79 @@ pub fn add_drafts(d: &mut MindpalaceData, drafts: &[Draft], original: &str, defa
     ids
 }
 
+/// The entry a note becomes before any AI has seen it: an @-tag makes it a task, otherwise it is a thought.
+/// None when nothing but tags was written.
+pub fn raw_draft(data: &MindpalaceData, note: &str, topic: Option<&str>) -> Option<Draft> {
+    let (clean, assignees) = strip_tags(data, note);
+    let mut lines = clean.lines();
+    let first = lines.next().unwrap_or("").trim().to_string();
+    let long = first.chars().count() > 90;
+    let kind = if assignees.is_empty() { EntryKind::Gedanke } else { EntryKind::Aufgabe };
+    let draft = Draft {
+        kind,
+        title: if long { format!("{} …", first.chars().take(87).collect::<String>()) } else { first },
+        body: if lines.next().is_some() || long { clean.clone() } else { String::new() },
+        topic_path: topic.map(|id| data.topic_path(id)).unwrap_or_default(),
+        urgent: kind == EntryKind::Aufgabe && looks_urgent(note),
+        assignees,
+        ..Default::default()
+    };
+    (!draft.title.trim().is_empty()).then_some(draft)
+}
+
+/// What the AI made of a captured note, ready to be put into place.
+pub fn formulated_drafts(data: &MindpalaceData, answer: crate::ai::Formulated, note: &str, forced_kind: Option<EntryKind>, topic: Option<&str>) -> Vec<Draft> {
+    let resolved = resolve_formulated(answer.entries, data);
+    let mut drafts = to_drafts(resolved, note, data, forced_kind, topic, topic);
+    drafts.retain(|d| !d.title.trim().is_empty());
+    drafts.truncate(8);
+    drafts
+}
+
+/// Writes the first draft into the entry the note was stored as and adds the others. Returns their ids.
+pub fn apply_drafts(d: &mut MindpalaceData, id: &str, drafts: Vec<Draft>, note: &str, reminder_time: &str) -> Vec<String> {
+    let mut drafts = drafts.into_iter();
+    let Some(first) = drafts.next() else { return vec![] };
+    let topic_id = if !first.topic_path.trim().is_empty() {
+        find_topic_by_path(d, &first.topic_path).map(|t| t.id.clone()).or_else(|| ensure_topic_path(d, &first.topic_path))
+    } else {
+        d.entries.iter().find(|e| e.id == id).and_then(|e| e.topic_id.clone())
+    };
+    let task = first.kind == EntryKind::Aufgabe;
+    let who: Vec<String> = if !task {
+        vec![]
+    } else if !first.assignees.is_empty() {
+        first.assignees.clone()
+    } else {
+        inherited_assignee(d, topic_id.as_deref()).into_iter().collect()
+    };
+    for a in &who {
+        if !d.assignees.contains(a) {
+            d.assignees.push(a.clone());
+        }
+    }
+    let now = crate::time::now_ms();
+    let Some(e) = d.entries.iter_mut().find(|e| e.id == id) else { return vec![] };
+    e.kind = first.kind;
+    e.title = first.title.trim().to_string();
+    e.body = first.body.trim().to_string();
+    e.bullets = if task { vec![] } else { first.bullets.iter().filter(|b| !b.trim().is_empty()).cloned().collect() };
+    e.topic_id = topic_id;
+    e.due = (task && !first.due.is_empty()).then(|| first.due.clone());
+    let urgent = task && first.urgent;
+    e.priority = if urgent { 4 } else { 0 };
+    e.urgent = urgent;
+    e.subtasks = if task { first.subtasks.iter().filter(|s| !s.trim().is_empty()).map(|s| Subtask { id: uid(), text: s.trim().to_string(), done: false }).collect() } else { vec![] };
+    e.set_who(who);
+    e.recurrence = if task { first.recurrence.clone() } else { None };
+    if task && e.remind_at.is_none() {
+        e.remind_at = crate::reminders::default_remind_at(e.due.as_deref(), reminder_time, now);
+    }
+    e.updated_at = now;
+    let rest: Vec<Draft> = drafts.collect();
+    if rest.is_empty() { vec![] } else { add_drafts(d, &rest, note, reminder_time) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -3,10 +3,12 @@
 #[macro_use]
 pub mod i18n;
 pub mod ai;
+pub mod backup;
 pub mod capture;
 pub mod chat;
 pub mod hints;
 pub mod icons;
+pub mod lists;
 pub mod llm;
 pub mod markdown;
 pub mod model;

@@ -3,7 +3,7 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [master, ios-app]
   pull_request:
 
 permissions:
