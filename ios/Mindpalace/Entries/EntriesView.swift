@@ -3,28 +3,60 @@ import SwiftUI
 struct EntriesView: View {
     @Environment(PalaceStore.self) private var store
     @State private var filter = EntryFilter.open
+    @State private var person: Person.ID?
     @State private var query = ""
 
     var body: some View {
         List {
             if !query.isEmpty {
                 SearchResults(entries: store.search(query))
-            } else if store.live.isEmpty {
+            } else if store.entries.isEmpty {
                 EmptyPlace(title: "Noch nichts hier", text: "Tippe unten auf das Plus und schreib deinen ersten Gedanken auf. Sortieren kannst du später.")
                     .bareRow()
             } else {
-                EntryGroups(groups: store.groups(filter))
+                EntryGroups(groups: store.groups(filter, person: person))
             }
         }
         .palaceList()
         .contentMargins(.top, 8, for: .scrollContent)
         .animation(.default, value: store.entries)
         .safeAreaBar(edge: .top) {
-            if query.isEmpty && !store.live.isEmpty { FilterBar(filter: $filter) }
+            if query.isEmpty && !store.entries.isEmpty { FilterBar(filter: $filter) }
         }
         .navigationTitle("Einträge")
         .toolbarTitleDisplayMode(.inlineLarge)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Einträge durchsuchen")
+        .toolbar {
+            if !store.people.isEmpty {
+                PersonFilter(people: store.people, selection: $person)
+            }
+        }
+        .onChange(of: store.people.map(\.id)) { _, ids in
+            if let person, !ids.contains(person) { self.person = nil }
+        }
+    }
+}
+
+private struct PersonFilter: View {
+    let people: [Person]
+    @Binding var selection: Person.ID?
+
+    var body: some View {
+        Menu {
+            Picker("Person", selection: $selection) {
+                Text("Alle").tag(Person.ID?.none)
+                ForEach(people) { person in
+                    (person.isMe ? Text("Meine Aufgaben") : Text(verbatim: person.name.isEmpty ? person.id : person.name))
+                        .tag(Person.ID?.some(person.id))
+                }
+            }
+        } label: {
+            if let selection {
+                Text(verbatim: selection).font(.mono(.subheadline, weight: .medium))
+            } else {
+                Label("Nach Person filtern", systemImage: "person.2")
+            }
+        }
     }
 }
 
@@ -40,9 +72,7 @@ private struct EntryGroups: View {
             Section {
                 ForEach(group.entries) { EntryRow(entry: $0) }
             } header: {
-                if let label = group.label {
-                    GroupHeader(title: label, count: group.entries.count)
-                }
+                GroupHeader(title: group.label, count: group.entries.count)
             }
         }
     }
@@ -71,7 +101,7 @@ private struct FilterBar: View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(EntryFilter.allCases) { item in
-                    FilterChip(label: item.label, count: store.count(item), selected: item == filter) { filter = item }
+                    FilterChip(label: item.label, count: store.counts[item] ?? 0, selected: item == filter) { filter = item }
                 }
             }
             .padding(.horizontal, 16)

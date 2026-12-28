@@ -5,15 +5,17 @@ struct TopicDraft: Identifiable {
     /// nil = a new topic
     var topicID: Topic.ID?
     var name = ""
-    var icon = "folder"
+    var icon: String?
     var parentID: Topic.ID?
+    /// Who gets new tasks in this topic.
+    var assignee: Person.ID?
 
     init(parentID: Topic.ID? = nil) {
         self.parentID = parentID
     }
 
     init(_ topic: Topic) {
-        (topicID, name, icon, parentID) = (topic.id, topic.name, topic.icon, topic.parentID)
+        (topicID, name, icon, parentID, assignee) = (topic.id, topic.name, topic.icon, topic.parentID, topic.defaultAssignee)
     }
 }
 
@@ -21,9 +23,8 @@ struct TopicEditor: View {
     @Environment(PalaceStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State var draft: TopicDraft
+    @State private var iconQuery = ""
     @FocusState private var naming: Bool
-
-    private var name: String { draft.name.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
         NavigationStack {
@@ -34,18 +35,26 @@ struct TopicEditor: View {
                     Menu {
                         TopicChoices(none: "Oberste Ebene", excluded: draft.topicID) { draft.parentID = $0 }
                     } label: {
-                        LabeledContent("Liegt in") {
-                            Text(draft.parentID == nil ? String(localized: "Oberste Ebene") : store.path(draft.parentID))
+                        PropertyRow(label: "Liegt in", value: store.topic(draft.parentID)?.path ?? String(localized: "Oberste Ebene"))
+                    }
+                    if !store.people.isEmpty {
+                        Picker(selection: $draft.assignee) {
+                            Text("Niemand").tag(Person.ID?.none)
+                            ForEach(store.people) { Text(verbatim: $0.name.isEmpty ? $0.id : $0.name).tag(Person.ID?.some($0.id)) }
+                        } label: {
+                            Text("Neue Aufgaben gehen an").foregroundStyle(.inkMuted)
                         }
                     }
                 }
                 .plateRow()
                 Section {
-                    IconGrid(selection: $draft.icon)
-                        .plateRow()
+                    TextField("Symbol suchen, z. B. „Haus“", text: $iconQuery)
+                        .autocorrectionDisabled()
+                    IconGrid(names: icons, selection: $draft.icon)
                 } header: {
                     GroupHeader(title: "Symbol")
                 }
+                .plateRow()
             }
             .scrollContentBackground(.hidden)
             .background(Color.canvas)
@@ -56,8 +65,10 @@ struct TopicEditor: View {
                     Button("Abbrechen", systemImage: "xmark", role: .cancel) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Sichern", systemImage: "checkmark", action: save)
-                        .disabled(name.isEmpty)
+                    Button("Sichern", systemImage: "checkmark") {
+                        if store.save(draft) { dismiss() }
+                    }
+                    .disabled(draft.name.allSatisfy(\.isWhitespace))
                 }
             }
         }
@@ -65,31 +76,32 @@ struct TopicEditor: View {
         .onAppear { naming = draft.topicID == nil }
     }
 
-    private func save() {
-        if let id = draft.topicID {
-            store.updateTopic(id, name: name, icon: draft.icon, parent: draft.parentID)
-        } else {
-            store.addTopic(name: name, icon: draft.icon, parent: draft.parentID)
-        }
-        dismiss()
+    private var icons: [String] {
+        guard iconQuery.allSatisfy(\.isWhitespace) else { return Array(store.findIcons(iconQuery).filter(IconLibrary.has).prefix(60)) }
+        // the current one stays visible even if it is a rare one
+        let current = draft.icon.map { IconLibrary.suggestions.contains($0) ? [] : [$0] } ?? []
+        return current + IconLibrary.suggestions
     }
 }
 
 private struct IconGrid: View {
-    @Binding var selection: String
+    let names: [String]
+    @Binding var selection: String?
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 44))], spacing: 6) {
-            ForEach(topicIconNames, id: \.self) { name in
+            ForEach(names, id: \.self) { name in
+                let selected = name == selection ?? IconLibrary.fallback
                 Button { selection = name } label: {
                     TopicIcon(name: name)
-                        .foregroundStyle(name == selection ? .onInk : .ink)
+                        .foregroundStyle(selected ? .onInk : .ink)
                         .frame(width: 44, height: 44)
-                        .background(name == selection ? Color.ink : .clear, in: .rect(cornerRadius: 12))
+                        .background(selected ? Color.ink : .clear, in: .rect(cornerRadius: 12))
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(verbatim: name))
-                .accessibilityAddTraits(name == selection ? .isSelected : [])
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .padding(.vertical, 4)

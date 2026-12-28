@@ -52,7 +52,7 @@ struct EntryActions: View {
     let pinned: Bool
 
     var body: some View {
-        Button(pinned ? "Lösen" : "Anpinnen", systemImage: pinned ? "pin.slash" : "pin") { store.togglePinned(id) }
+        Button(pinned ? "Lösen" : "Anpinnen", systemImage: pinned ? "pin.slash" : "pin") { store.setPinned(id, !pinned) }
         Menu("Verschieben", systemImage: "folder") {
             TopicChoices { store.move(id, to: $0) }
         }
@@ -70,16 +70,15 @@ struct TopicChoices: View {
     var excluded: Topic.ID?
     let choose: (Topic.ID?) -> Void
 
-    private var rows: [TopicRow] {
-        let hidden = excluded.map(store.subtree) ?? []
-        return store.rows(expanded: Set(store.topics.map(\.id))).filter { !hidden.contains($0.id) }
+    private var topics: [Topic] {
+        store.topics.filter { topic in !topic.archived && excluded.map { !store.isInside(topic, $0) } ?? true }
     }
 
     var body: some View {
         Button { choose(nil) } label: { Text(none) }
-        ForEach(rows) { row in
-            Button { choose(row.id) } label: {
-                Label { Text(store.path(row.id)) } icon: { Image("Topic/\(row.topic.icon)") }
+        ForEach(topics) { topic in
+            Button { choose(topic.id) } label: {
+                Label { Text(verbatim: topic.path) } icon: { IconLibrary.image(topic.icon) }
             }
         }
     }
@@ -146,13 +145,16 @@ private struct EntryMeta: View {
                     WorkingDots()
                     Text("Wird ausformuliert")
                 }
+            case .waiting:
+                Label("Wartet auf die KI", systemImage: "clock")
+                    .labelStyle(TightLabel())
             case .proposed:
                 Label("Vorschlag prüfen", systemImage: "sparkles")
                     .labelStyle(TightLabel())
                     .foregroundStyle(.ink)
             case .none:
                 if let topic {
-                    Label { Text(topic.name) } icon: { TopicIcon(name: topic.icon).scaleEffect(0.8) }
+                    Label { Text(topic.name) } icon: { TopicIcon(name: topic.icon, size: 14) }
                         .labelStyle(TightLabel())
                         .layoutPriority(-1)
                 }
@@ -161,10 +163,16 @@ private struct EntryMeta: View {
                         .font(.mono(.caption))
                         .foregroundStyle(overdue ? .danger : .inkMuted)
                 }
-                if entry.recurrence != .never {
+                if let recurrence = entry.recurrence {
                     Image(systemName: "repeat")
                         .imageScale(.small)
-                        .accessibilityLabel(Text(entry.recurrence.label))
+                        .accessibilityLabel(Text(recurrence.label))
+                }
+                if !entry.versions.isEmpty {
+                    Image(systemName: "arrow.triangle.branch")
+                        .imageScale(.small)
+                        .foregroundStyle(.danger)
+                        .accessibilityLabel("Zwei Fassungen")
                 }
                 if !entry.subtasks.isEmpty {
                     Text(verbatim: "\(entry.subtasksDone)/\(entry.subtasks.count)")

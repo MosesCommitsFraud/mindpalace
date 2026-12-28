@@ -152,9 +152,23 @@ impl Palace {
         i.group(list)
     }
 
-    /// The entries of a topic itself, without its subtopics; None = without a topic.
-    pub fn topic_groups(&self, topic: Option<String>) -> Vec<GroupView> {
+    /// The entries of a topic itself (None = without a topic). With a filter: the matching ones including those of
+    /// its subtopics, as the topic's figures count them.
+    pub fn topic_groups(&self, topic: Option<String>, filter: Option<ListFilter>) -> Vec<GroupView> {
         let i = self.lock();
+        if let Some(f) = filter {
+            let inside: Option<HashSet<String>> = topic.as_deref().map(|t| i.data.subtree_ids(t).into_iter().collect());
+            let list = lists::live(&i.data)
+                .into_iter()
+                .filter(|e| lists::matches(e, f.into()))
+                .filter(|e| match (&inside, &e.topic_id) {
+                    (Some(ids), Some(t)) => ids.contains(t),
+                    (None, t) => t.as_ref().is_none_or(|t| i.data.topic(t).is_none()),
+                    _ => false,
+                })
+                .collect();
+            return i.group(list);
+        }
         let known: HashSet<&str> = i.data.topics.iter().map(|t| t.id.as_str()).collect();
         let list = i
             .data

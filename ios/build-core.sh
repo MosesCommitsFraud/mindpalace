@@ -15,12 +15,12 @@ for t in $targets; do
   cargo rustc -p mindpalace-mobile --lib --crate-type staticlib --profile $profile --target $t
 done
 gen=target/palace-core
-rm -rf $gen && mkdir -p $gen/headers/PalaceCoreFFI
+rm -rf $gen && mkdir -p $gen/headers/mindpalace_mobileFFI
 lib=target/$targets[1]/$folder/libmindpalace_mobile.a
 cargo run -q -p mindpalace-mobile --features bindgen --bin uniffi-bindgen-swift -- --swift-sources $lib $gen
-cargo run -q -p mindpalace-mobile --features bindgen --bin uniffi-bindgen-swift -- --headers $lib $gen/headers/PalaceCoreFFI
-cargo run -q -p mindpalace-mobile --features bindgen --bin uniffi-bindgen-swift -- --modulemap --xcframework \
-  --module-name PalaceCoreFFI --modulemap-filename module.modulemap $lib $gen/headers/PalaceCoreFFI
+cargo run -q -p mindpalace-mobile --features bindgen --bin uniffi-bindgen-swift -- --headers $lib $gen/headers/mindpalace_mobileFFI
+cargo run -q -p mindpalace-mobile --features bindgen --bin uniffi-bindgen-swift -- --modulemap \
+  --module-name mindpalace_mobileFFI --modulemap-filename module.modulemap $lib $gen/headers/mindpalace_mobileFFI
 args=()
 for t in $targets; do
   args+=(-library target/$t/$folder/libmindpalace_mobile.a -headers $gen/headers)

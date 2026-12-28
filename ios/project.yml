@@ -15,6 +15,10 @@ settings:
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
     SWIFT_EMIT_LOC_STRINGS: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
+packages:
+  # the Rust core; run ios/build-core.sh first
+  PalaceCore:
+    path: PalaceCore
 targets:
   Mindpalace:
     type: application
@@ -25,6 +29,8 @@ targets:
       - path: ../crates/app/assets/fonts
         buildPhase: resources
         includes: ["FunnelSans.ttf", "GeistMono-*.ttf", "OFL-FunnelSans.txt", "OFL-GeistMono.txt"]
+    dependencies:
+      - package: PalaceCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(MINDPALACE_BUNDLE_ID)
@@ -45,3 +51,14 @@ targets:
           UIColorName: Canvas
         UIAppFonts: [FunnelSans.ttf, GeistMono-Regular.ttf, GeistMono-Medium.ttf]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSCameraUsageDescription: Zum Scannen des Codes, mit dem du ein weiteres Gerät koppelst.
+        NSLocalNetworkUsageDescription: Um dein Gateway oder deinen KI-Server im eigenen Netz direkt zu erreichen.
+        # a KI server in one's own network rarely has a certificate; the core refuses public addresses without https
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [$(PRODUCT_BUNDLE_IDENTIFIER).sync]
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleURLSchemes: [mindpalace]
+        ITSAppUsesNonExemptEncryption: false

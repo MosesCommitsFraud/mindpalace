@@ -11,9 +11,7 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use mindpalace_core::capture::{self, Draft};
-use mindpalace_core::model::EntryKind;
-use mindpalace_core::{ai, providers::Task, time};
+use mindpalace_core::{ai, capture, providers::Task};
 use std::time::Duration;
 
 const WIDTH: f32 = 680.;

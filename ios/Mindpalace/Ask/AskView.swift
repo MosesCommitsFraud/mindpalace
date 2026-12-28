@@ -5,7 +5,7 @@ struct AskView: View {
 
     var body: some View {
         ZStack {
-            if store.ai == .off { AskWithoutAI() } else { ChatView() }
+            if !store.aiReady && store.chat.isEmpty { AskWithoutAI() } else { ChatView() }
         }
         .navigationTitle("Fragen")
         .toolbarTitleDisplayMode(.inlineLarge)
@@ -39,13 +39,14 @@ private struct AskWithoutAI: View {
 private struct ChatView: View {
     @Environment(PalaceStore.self) private var store
     @State private var question = ""
+    @State private var searchesArchive = false
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
                 if store.chat.isEmpty {
                     EmptyPlace(title: "Was willst du wissen?", text: "Die Antwort stützt sich nur auf deine Einträge und verweist auf sie.")
-                    ChatSuggestions { store.ask($0) }
+                    ChatSuggestions(ask: ask)
                 }
                 ForEach(store.chat) { ChatBubble(message: $0) }
                 if store.answering {
@@ -64,14 +65,52 @@ private struct ChatView: View {
         .background(Color.canvas)
         .safeAreaBar(edge: .bottom) {
             QuestionField(question: $question, disabled: store.answering) {
-                store.ask(question)
+                ask(question)
                 question = ""
             }
         }
         .toolbar {
-            if !store.chat.isEmpty {
-                Button("Neuer Chat", systemImage: "square.and.pencil", action: store.clearChat)
+            ToolbarItem {
+                Menu("Chats", systemImage: "clock.arrow.circlepath") {
+                    Toggle("Archiv mit durchsuchen", systemImage: "archivebox", isOn: $searchesArchive)
+                    if !store.chats.isEmpty {
+                        ChatHistory(chats: store.chats, current: store.chatID)
+                    }
+                }
             }
+            if !store.chat.isEmpty {
+                ToolbarItem {
+                    Button("Neuer Chat", systemImage: "square.and.pencil") { store.openChat(nil) }
+                        .disabled(store.answering)
+                }
+            }
+        }
+    }
+
+    private func ask(_ question: String) {
+        Task { await store.ask(question, archive: searchesArchive) }
+    }
+}
+
+private struct ChatHistory: View {
+    @Environment(PalaceStore.self) private var store
+    let chats: [ChatInfo]
+    let current: String?
+
+    var body: some View {
+        Section("Frühere Chats") {
+            ForEach(chats.prefix(12)) { chat in
+                Button { store.openChat(chat.id) } label: {
+                    if chat.id == current {
+                        Label { Text(verbatim: chat.title) } icon: { Image(systemName: "checkmark") }
+                    } else {
+                        Text(verbatim: chat.title)
+                    }
+                }
+            }
+        }
+        if let current {
+            Button("Diesen Chat löschen", systemImage: "trash", role: .destructive) { store.deleteChat(current) }
         }
     }
 }
@@ -81,7 +120,7 @@ private struct ChatSuggestions: View {
     private let questions = [
         String(localized: "Was ist diese Woche dringend?"),
         String(localized: "Was ist überfällig?"),
-        String(localized: "Worauf warte ich bei Nordwind?"),
+        String(localized: "Was habe ich zuletzt notiert?"),
     ]
 
     var body: some View {
@@ -114,6 +153,7 @@ private struct ChatBubble: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
             } else {
                 Text(message.text)
+                    .foregroundStyle(message.failed ? .danger : .ink)
                     .textSelection(.enabled)
                 ForEach(message.citations.compactMap(store.entry)) { CitationLink(id: $0.id, title: $0.title, due: $0.due) }
             }

@@ -12,7 +12,7 @@ let package = Package(
             name: "PalaceCore",
             dependencies: ["PalaceCoreFFI"],
             swiftSettings: [.swiftLanguageMode(.v5)],
-            linkerSettings: [.linkedFramework("SystemConfiguration"), .linkedFramework("Network"), .linkedFramework("Security")]
+            linkerSettings: [.linkedLibrary("resolv"), .linkedFramework("SystemConfiguration"), .linkedFramework("Network"), .linkedFramework("Security")]
         ),
     ]
 )
