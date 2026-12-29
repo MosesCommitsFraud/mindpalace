@@ -9,7 +9,7 @@ Startet das Mindpalace-Gateway in einem eigenen Container: verschlüsselter Abgl
 | `AI_API_KEY` | Nur wenn der Server einen verlangt |
 | `AI_SCHEMA_IN_PROMPT` | `on`, wenn der Server `response_format` ignoriert |
 | `DICTATION_BASE_URL` | Sprachmodell für das Diktat (`/v1/audio/transcriptions`), z. B. `http://ki-server.example:8001/v1`. Leer = kein Mikrofon-Knopf in der App |
-| `DICTATION_MODEL` | Sprachmodell. Leer = das erste, das der Server nennt |
+| `DICTATION_MODEL` | Sprachmodell. Leer = das Gateway erkennt es selbst |
 | `DICTATION_API_KEY` | Nur wenn der Server einen verlangt |
 | `RELAY_URL` | Eigenes Relay. Leer = öffentliche iroh-Relays, `off` = nur im selben Netz |
 | `STORAGE_LIMIT_MB` | Speicher pro Person für Einträge und Dateien zusammen, in MB. Leer = 2048 |

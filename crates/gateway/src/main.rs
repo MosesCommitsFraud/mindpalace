@@ -66,8 +66,8 @@ async fn check(c: &Config) -> Result<()> {
     }
     if c.has_dictation() {
         let started = Instant::now();
-        c.dictation.transcribe(&ai::silence(), Some("en"), Duration::from_secs(120)).await.map_err(anyhow::Error::msg).context("dictation")?;
-        println!("Dictation: ok, {} ms", started.elapsed().as_millis());
+        let (_, model) = c.dictation.transcribe(&ai::silence(), Some("en"), Duration::from_secs(120)).await.map_err(anyhow::Error::msg).context("dictation")?;
+        println!("Dictation: ok, {model}, {} ms", started.elapsed().as_millis());
     }
     println!("Everything works.");
     Ok(())

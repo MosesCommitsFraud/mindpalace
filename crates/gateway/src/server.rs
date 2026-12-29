@@ -247,7 +247,7 @@ impl Server {
         let own = self.slots_of(device)?;
         let _own = own.acquire().await?;
         let _slot = self.ai_slots.acquire().await?;
-        let text = self.config.dictation.transcribe(audio, language, DICTATION_TIMEOUT).await.map_err(|e| Refused(ErrorCode::Ai, e))?;
+        let (text, _) = self.config.dictation.transcribe(audio, language, DICTATION_TIMEOUT).await.map_err(|e| Refused(ErrorCode::Ai, e))?;
         Ok(Reply::Text { text })
     }
 

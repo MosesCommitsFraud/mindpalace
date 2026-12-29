@@ -42,7 +42,7 @@ docker compose -f compose.example.yml up -d
 | `AI_API_KEY` | Nur wenn der Server einen verlangt |
 | `AI_SCHEMA_IN_PROMPT` | `on`, wenn der Server `response_format` ignoriert |
 | `DICTATION_BASE_URL` | Server mit einem Sprachmodell für das Diktat, z. B. `http://ki-server.example:8001/v1`. Leer = kein Diktat |
-| `DICTATION_MODEL` | Sprachmodell. Leer = das erste, das der Server nennt |
+| `DICTATION_MODEL` | Sprachmodell. Leer = das Gateway fragt den Server und nimmt das Modell, das umschreiben kann. Auch ein eingetragener Name gilt nur, solange der Server ihn kennt |
 | `DICTATION_API_KEY` | Nur wenn der Server einen verlangt |
 | `RELAY_URL` | Eigenes Relay. Leer = öffentliche iroh-Relays, `off` = nur im selben Netz |
 | `STORAGE_LIMIT_MB` | Speicher pro Person für Einträge und Dateien zusammen, in MB. Leer = 2048 |
@@ -119,7 +119,7 @@ docker run --rm ghcr.io/mosescommitsfraud/mindpalace-gateway:0.4.0 try MP1-…
 
 ## Verwaltungsseite
 
-Das Plugin bringt eine Seite für den Betreiber mit, nach dem Standard [MCP Apps](https://github.com/modelcontextprotocol/ext-apps). Plattformen, die ihn unterstützen, zeigen sie an, zum Beispiel Talos unter **Administration › Plugins**. Dort gibt es:
+Das Plugin bringt eine Seite für den Betreiber mit, nach dem Standard [MCP Apps](https://github.com/modelcontextprotocol/ext-apps). Plattformen, die ihn unterstützen, zeigen sie im Verwaltungsbereich an. Dort gibt es:
 
 - **Übersicht:** belegter Speicher insgesamt, nach Art der Dateien und pro Person, Größe der Datenbank, Zustand von Gateway und KI
 - **Dateien:** Größe, Art, Person und Datum, mit Filter und Löschen

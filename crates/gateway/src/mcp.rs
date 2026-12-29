@@ -233,9 +233,10 @@ impl Tools {
         let d = &self.config.dictation;
         out.push(if self.config.has_dictation() {
             match d.models().await {
-                Ok(m) if d.model.is_empty() => format!("Dictation: reachable, uses {}", m.first().map_or("no model", |m| m)),
                 Ok(m) if m.contains(&d.model) => format!("Dictation: reachable, uses {}", d.model),
-                Ok(m) => format!("Dictation: reachable, but it does not have the model {} (DICTATION_MODEL). Available: {}", d.model, m.join(", ")),
+                Ok(m) if m.is_empty() => "Dictation: reachable, but the server names no model".into(),
+                // the first of them that can listen
+                Ok(m) => format!("Dictation: reachable, uses {}", m.join(" / ")),
                 Err(e) => format!("Dictation: {e}"),
             }
         } else {
