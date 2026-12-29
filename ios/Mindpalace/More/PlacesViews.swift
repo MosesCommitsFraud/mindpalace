@@ -55,7 +55,7 @@ private struct PersonRow: View {
     }
 }
 
-private struct PersonDraft: Identifiable {
+struct PersonDraft: Identifiable {
     let id = UUID()
     /// nil = a new person
     var old: Person.ID?
@@ -64,14 +64,16 @@ private struct PersonDraft: Identifiable {
     var aliases = ""
     var isMe = false
 
-    init() {}
+    init(isMe: Bool = false) {
+        self.isMe = isMe
+    }
 
     init(_ p: Person) {
         (old, code, name, aliases, isMe) = (p.id, p.id, p.name, p.aliases, p.isMe)
     }
 }
 
-private struct PersonEditor: View {
+struct PersonEditor: View {
     @Environment(PalaceStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State var draft: PersonDraft
@@ -92,7 +94,12 @@ private struct PersonEditor: View {
                     if let problem {
                         Text(verbatim: problem).font(.ui(.footnote)).foregroundStyle(.danger)
                     } else {
-                        GroupFooter(text: "An Namen und Spitznamen erkennt die KI, wer gemeint ist.")
+                        VStack(alignment: .leading, spacing: 8) {
+                            GroupFooter(text: "An Namen und Spitznamen erkennt die KI, wer gemeint ist.")
+                            if draft.isMe && store.sync.isPaired {
+                                GroupFooter(text: "Deinen eigenen Namen sieht auch, wer das Gateway betreibt.")
+                            }
+                        }
                     }
                 }
                 .plateRow()

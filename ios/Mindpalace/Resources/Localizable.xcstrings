@@ -1273,6 +1273,16 @@
         }
       }
     },
+    "Deinen eigenen Namen sieht auch, wer das Gateway betreibt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Whoever runs the gateway also sees your own name."
+          }
+        }
+      }
+    },
     "Den Code zeigt das Gateway als Einladung oder ein schon gekoppeltes Gerät." : {
       "localizations" : {
         "en" : {
@@ -1613,12 +1623,12 @@
         }
       }
     },
-    "Einträge, Dateien und ihre Namen liegen dort verschlüsselt. Wer das Gateway betreibt, legt die Grenze fest, sieht Größe und Art der Dateien und kann sie dort löschen." : {
+    "Einträge, Dateien und ihre Namen liegen dort verschlüsselt. Wer das Gateway betreibt, legt die Grenze fest und kann Dateien löschen. Sichtbar sind dort Größe und Art der Dateien, die Namen deiner Geräte und dein Name aus „Das bin ich“." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Entries, files and their names are encrypted there. Whoever runs the gateway sets the limit, sees the size and kind of files, and can delete them there."
+            "value" : "Entries, files and their names are encrypted there. Whoever runs the gateway sets the limit and can delete files. Visible there are the size and kind of files, the names of your devices and your name from “This is me”."
           }
         }
       }
@@ -2780,6 +2790,16 @@
         }
       }
     },
+    "Namen festlegen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set your name"
+          }
+        }
+      }
+    },
     "Nein, ich fange neu an" : {
       "localizations" : {
         "en" : {
@@ -3777,6 +3797,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unsorted"
+          }
+        }
+      }
+    },
+    "Unter diesem Namen sieht dich, wer das Gateway betreibt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Whoever runs the gateway sees you under this name."
+          }
+        }
+      }
+    },
+    "Unter diesem Namen sieht dich, wer das Gateway betreibt. Ohne Namen stehen dort nur deine Geräte." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Whoever runs the gateway sees you under this name. Without a name, only your devices are listed there."
           }
         }
       }
