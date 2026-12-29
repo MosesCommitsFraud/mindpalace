@@ -3,6 +3,7 @@
 use mindpalace_gateway::config::Config;
 use mindpalace_gateway::server;
 use mindpalace_gateway::store::Store;
+use mindpalace_link::ai::{silence, AiServer};
 use mindpalace_link::Reach;
 use mindpalace_mobile::*;
 use std::collections::HashMap;
@@ -53,7 +54,7 @@ impl OnDeviceModel for App {
         assert!(schema.contains("properties"));
         Ok(if schema.contains("topicPath") {
             r#"{"entries":[{"kind":"aufgabe","title":"Klempner anrufen","body":"Hahn tropft.","bullets":[],"topicPath":"","due":"2030-01-02","urgent":true,"subtasks":["Nummer suchen"],"assignee":"","recurrence":""},
-                {"kind":"gedanke","title":"Neuer Hahn","body":"","bullets":[],"topicPath":"","due":"","urgent":false,"subtasks":[],"assignee":"","recurrence":""}]}"#
+                {"kind":"gedanke","title":"Neuer Hahn","body":"","bullets":[],"topicPath":"Haus › Bad","due":"","urgent":false,"subtasks":[],"assignee":"","recurrence":""}]}"#
         } else {
             r#"{"answer":"Ja.","citations":[]}"#
         }
@@ -198,17 +199,22 @@ async fn the_ai_proposes_and_the_user_decides() {
     p.restart();
     p.app.1.store(false, Ordering::Relaxed);
     p.core.work_on_notes();
-    until("the proposal", || p.entry(&id).draft == DraftState::Proposed { more: 1 }).await;
+    until("the proposal", || matches!(&p.entry(&id).draft, DraftState::Proposed { added } if added.len() == 1)).await;
     let e = p.entry(&id);
     assert_eq!((e.title.as_str(), e.due.as_deref(), e.priority), ("Klempner anrufen", Some("2031-03-03"), 4), "the date set by hand stays");
     assert_eq!(e.resources.len(), 1, "the photo stays with the entry");
+    assert_eq!(p.core.state().topics.len(), 2, "the AI may make up topics");
+    p.core.update_entry(e.clone(), EntryView { body: "Von Hand".into(), ..e });
+    assert!(matches!(&p.entry(&id).draft, DraftState::Proposed { .. }), "editing does not settle it");
     p.core.settle_proposal(id.clone(), false);
+    assert!(p.core.state().topics.is_empty(), "nobody needs them any more");
     let e = p.entry(&id);
     assert_eq!((e.title.as_str(), e.draft, p.core.state().entries.len()), ("Klempner dringend, Hahn tropft", DraftState::None, 1));
 
     let id = p.core.capture(c).unwrap().unwrap();
     until("the second proposal", || matches!(p.entry(&id).draft, DraftState::Proposed { .. })).await;
     p.core.settle_proposal(id.clone(), true);
+    assert_eq!(p.core.state().topics.len(), 2, "in use, so they stay");
     assert_eq!((p.entry(&id).draft, p.core.state().entries.len()), (DraftState::None, 3));
 
     p.core.ask("Alles gut?".into(), false).await.unwrap();
@@ -397,6 +403,54 @@ async fn two_phones_and_a_gateway() {
 
     a.core.unpair(true).await.unwrap();
     assert!(store.all_devices().unwrap().is_empty());
+    router.shutdown().await.ok();
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A speech model that understands the same sentence every time.
+async fn fake_ears() -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/v1", l.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = l.accept().await {
+            let (mut buf, mut part) = (vec![], [0; 4096]);
+            // the form ends with its closing boundary
+            while !buf.ends_with(b"--\r\n") {
+                match s.read(&mut part).await {
+                    Ok(n) if n > 0 => buf.extend_from_slice(&part[..n]),
+                    _ => break,
+                }
+            }
+            let answer = r#"{"text":" Milch kaufen. "}"#;
+            s.write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}", answer.len()).as_bytes()).await.ok();
+        }
+    });
+    base
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn speech_becomes_text_over_the_gateway() {
+    let dir = std::env::temp_dir().join(format!("mindpalace-phone-speech-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    let store = Arc::new(Store::open(&dir).unwrap());
+    let dictation = AiServer { base_url: fake_ears().await, model: "ohr".into(), ..Default::default() };
+    let config = Config { data: dir.clone(), reach: Reach::Direct, dictation, ..Default::default() };
+    let (router, _s) = server::start(config, store.clone()).await.unwrap();
+
+    let mut a = Phone::new();
+    assert!(!a.core.dictation_ready());
+    a.core.transcribe(silence(), None).await.unwrap_err();
+    a.core.pair(server::invite(&store).unwrap().0.to_text(), "A".into(), None).await.unwrap();
+    until("the speech model is known", || a.core.dictation_ready()).await;
+    assert_eq!(a.core.transcribe(silence(), Some("de".into())).await.unwrap(), "Milch kaufen.");
+    a.core.transcribe(b"kein Ton".to_vec(), None).await.unwrap_err();
+
+    // the button is there right after a start, before the gateway has answered
+    a.restart();
+    assert!(a.core.dictation_ready());
+    a.core.unpair(false).await.unwrap();
+    assert!(!a.core.dictation_ready());
     router.shutdown().await.ok();
     std::fs::remove_dir_all(&dir).ok();
 }

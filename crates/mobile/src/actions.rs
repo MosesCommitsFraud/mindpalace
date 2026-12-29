@@ -99,6 +99,17 @@ fn apply(d: &mut MindpalaceData, before: &EntryView, after: &EntryView) {
     });
 }
 
+/// Removes the topics that hold nothing and that nobody has touched since the AI made them up.
+fn drop_unused(d: &mut MindpalaceData, topics: &[String]) {
+    // a subtopic comes after the topic it lies in
+    for id in topics.iter().rev() {
+        let used = d.entries.iter().any(|e| e.topic_id.as_ref() == Some(id)) || d.topics.iter().any(|t| t.parent_id.as_ref() == Some(id));
+        if !used {
+            d.topics.retain(|t| &t.id != id || t.icon.is_some() || t.summary.is_some() || !t.resources.is_empty());
+        }
+    }
+}
+
 /// Fills in what only the capture form knows and a draft does not carry.
 fn finish(d: &mut MindpalaceData, id: &str, c: &Chosen) {
     if let Some(at) = c.remind_at
@@ -178,12 +189,8 @@ impl Palace {
         if before == after || before.id != after.id {
             return;
         }
-        {
-            // edited by hand: the proposal is settled, and a note still waiting stays as it is now
-            let mut i = self.lock();
-            i.phone.proposals.retain(|p| p.entry != after.id);
-            i.phone.notes.retain(|n| n.entry != after.id);
-        }
+        // edited by hand: a note still waiting stays as it is now. A proposal may be edited until it is settled.
+        self.lock().phone.notes.retain(|n| n.entry != after.id);
         let group = format!("edit {}", after.id);
         self.commit(tr!("Änderung", "Edit"), Some(group), |d| apply(d, &before, &after));
     }
@@ -440,6 +447,7 @@ impl Palace {
             i.phone.proposals.remove(at)
         };
         if accept {
+            self.commit(tr!("Vorschlag übernommen", "Draft accepted"), None, |d| drop_unused(d, &p.new_topics));
             self.after_change();
             return;
         }
@@ -450,6 +458,7 @@ impl Palace {
                 let (links, resources) = (std::mem::take(&mut e.links), std::mem::take(&mut e.resources));
                 *e = Entry { links, resources, updated_at: now_ms(), ..p.before };
             }
+            drop_unused(d, &p.new_topics);
         });
     }
 

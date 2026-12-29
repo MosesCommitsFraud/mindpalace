@@ -11,6 +11,12 @@ nonisolated struct Palette: Sendable {
 
     let canvas: Color
     let card: Color
+    /// A card on the backdrop: a little of it shines through.
+    let plate: Color
+    /// One's own words in a chat.
+    let bubble: Color
+    /// What the controls above the keyboard lie on.
+    let dock: Color
     let fill: Color
     let line: Color
     let ink: Color
@@ -21,8 +27,11 @@ nonisolated struct Palette: Sendable {
     init(canvas: Pair, card: Pair, ink: Pair) {
         self.canvas = Self.color { Self.rgb($0.isDark ? canvas.dark : canvas.light) }
         self.card = Self.color { Self.rgb($0.isDark ? card.dark : card.light) }
+        plate = Self.color { t in t.isDark ? Self.rgb(ink.dark, alpha: t.wantsContrast ? 0.14 : 0.085) : Self.rgb(card.light, alpha: t.wantsContrast ? 1 : 0.76) }
+        bubble = Self.color { Self.rgb($0.isDark ? ink.dark : ink.light, alpha: $0.isDark ? 0.15 : 0.09) }
         self.ink = Self.color { Self.rgb($0.isDark ? ink.dark : ink.light) }
         onInk = Self.color { Self.rgb($0.isDark ? canvas.dark : canvas.light) }
+        dock = Self.color { $0.isDark ? Self.rgb(Self.mix(canvas.dark, ink.dark, 0.1)) : Self.rgb(Self.mix(canvas.light, ink.light, 0.1)) }
         fill = Self.color { Self.rgb($0.isDark ? ink.dark : ink.light, alpha: $0.isDark ? 0.07 : 0.055) }
         line = Self.color { Self.rgb($0.isDark ? ink.dark : ink.light, alpha: $0.wantsContrast ? 0.45 : 0.1) }
         /// The ink, taken back towards the canvas.
@@ -50,6 +59,26 @@ nonisolated struct Palette: Sendable {
             let (x, y) = (Double((a >> shift) & 0xFF), Double((b >> shift) & 0xFF))
             return sum | UInt32((x + (y - x) * amount).rounded()) << shift
         }
+    }
+
+    /// Background and text for a person's code: the desktop app's hues (`assignee_tint` in crates/app/src/entries.rs).
+    static func person(_ code: String) -> (Color, Color) {
+        let hash = code.uppercased().utf8.reduce(UInt32(0x811C_9DC5)) { ($0 ^ UInt32($1)) &* 0x0100_0193 }
+        let hue = [25.0, 55, 85, 135, 160, 190, 215, 245, 270, 295, 320, 350][Int(hash % 12)]
+        return (color { $0.isDark ? oklch(0.36, 0.07, hue) : oklch(0.94, 0.035, hue) },
+                color { $0.isDark ? oklch(0.86, 0.09, hue) : oklch(0.42, 0.11, hue) })
+    }
+
+    private static func oklch(_ light: Double, _ chroma: Double, _ hue: Double) -> UIColor {
+        let (a, b) = (chroma * cos(hue * .pi / 180), chroma * sin(hue * .pi / 180))
+        let l = pow(light + 0.39633778 * a + 0.21580376 * b, 3)
+        let m = pow(light - 0.105561346 * a - 0.06385417 * b, 3)
+        let s = pow(light - 0.08948418 * a - 1.2914855 * b, 3)
+        func part(_ x: Double) -> Double { min(1, max(0, x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1 / 2.4) - 0.055)) }
+        return UIColor(
+            red: part(4.0767417 * l - 3.3077116 * m + 0.23096994 * s),
+            green: part(-1.268438 * l + 2.6097574 * m - 0.34131938 * s),
+            blue: part(-0.0041960863 * l - 0.7034186 * m + 1.7076147 * s), alpha: 1)
     }
 
     // the same in every scheme: these colours mean something
@@ -108,6 +137,9 @@ final class Theme {
 extension Color {
     static var canvas: Color { Theme.shared.current.palette.canvas }
     static var card: Color { Theme.shared.current.palette.card }
+    static var plate: Color { Theme.shared.current.palette.plate }
+    static var bubble: Color { Theme.shared.current.palette.bubble }
+    static var dock: Color { Theme.shared.current.palette.dock }
     static var fill: Color { Theme.shared.current.palette.fill }
     static var line: Color { Theme.shared.current.palette.line }
     static var ink: Color { Theme.shared.current.palette.ink }
@@ -122,6 +154,7 @@ extension Color {
 extension ShapeStyle where Self == Color {
     static var canvas: Color { Color.canvas }
     static var card: Color { Color.card }
+    static var plate: Color { Color.plate }
     static var fill: Color { Color.fill }
     static var line: Color { Color.line }
     static var ink: Color { Color.ink }

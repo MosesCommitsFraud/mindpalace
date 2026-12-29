@@ -3,8 +3,8 @@
 use mindpalace_gateway::config::Config;
 use mindpalace_gateway::server;
 use mindpalace_gateway::store::Store;
-use mindpalace_link::ai::AiServer;
-use mindpalace_link::proto::{ErrorCode, Event, PIECE};
+use mindpalace_link::ai::{AiServer, silence};
+use mindpalace_link::proto::{ErrorCode, Event, MAX_AUDIO, PIECE};
 use mindpalace_link::sync::{Side, round};
 use mindpalace_link::ticket::palace_id;
 use mindpalace_link::{Link, Reach, Ticket, net};
@@ -97,7 +97,10 @@ async fn fake_ai() -> String {
                     if n > 0 && body.len() < len {
                         continue;
                     }
-                    let answer = if head.starts_with("GET") {
+                    let answer = if head.starts_with("POST /v1/audio/transcriptions ") {
+                        assert!(body.contains("name=\"model\"\r\n\r\nklein\r\n") && body.contains("RIFF"));
+                        json!({ "text": format!(" Diktiert, {} ", if body.contains("name=\"language\"\r\n\r\nde\r\n") { "deutsch" } else { "?" }) })
+                    } else if head.starts_with("GET") {
                         json!({ "data": [{ "id": "klein" }] })
                     } else {
                         let b: Value = serde_json::from_str(body).unwrap();
@@ -115,7 +118,7 @@ async fn fake_ai() -> String {
 }
 
 fn config(dir: &Dir, ai: &str) -> Config {
-    Config { data: dir.0.clone(), ai: AiServer { base_url: ai.into(), ..Default::default() }, reach: Reach::Direct, relay: None, admin_tools: true, storage_limit: 5 * 1024 * 1024 }
+    Config { data: dir.0.clone(), ai: AiServer { base_url: ai.into(), ..Default::default() }, dictation: AiServer { base_url: ai.into(), ..Default::default() }, reach: Reach::Direct, relay: None, admin_tools: true, storage_limit: 5 * 1024 * 1024 }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -184,6 +187,14 @@ async fn two_devices_that_never_meet() {
     let (json, _) = lb.ai("formulate", "Notiz", &schema, None).await.unwrap();
     assert_eq!(serde_json::from_str::<Value>(&json).unwrap()["title"], "Klempner");
     assert_eq!(lb.ai("shell", "x", &schema, None).await.unwrap_err().code(), Some(ErrorCode::Version));
+
+    // speech: only recordings, and nothing that would break out of the form
+    assert!(lb.dictation_ready().await.unwrap());
+    assert_eq!(lb.transcribe(silence(), Some("de")).await.unwrap(), "Diktiert, deutsch");
+    assert_eq!(lb.transcribe(silence(), None).await.unwrap(), "Diktiert, ?");
+    lb.transcribe(silence(), Some("de\r\nx")).await.unwrap_err();
+    lb.transcribe(b"kein Ton".to_vec(), None).await.unwrap_err();
+    assert_eq!(lb.transcribe([silence(), vec![0; MAX_AUDIO]].concat(), None).await.unwrap_err().code(), Some(ErrorCode::Limit));
 
     // files: in pieces, encrypted, complete or not at all
     let file: Vec<u8> = (0..PIECE + 10).map(|i| (i % 251) as u8).collect();

@@ -4,7 +4,7 @@ use mindpalace_gateway::mcp::{Running, State, Tools};
 use mindpalace_gateway::server::{self, log};
 use mindpalace_gateway::store::Store;
 use mindpalace_link::ticket::palace_id;
-use mindpalace_link::{Link, Ticket, net};
+use mindpalace_link::{Link, Ticket, ai, net};
 use mindpalace_sync::seal::Kind;
 use mindpalace_sync::{Change, PalaceKey, Stamp};
 use serde_json::json;
@@ -26,13 +26,13 @@ gateway [--config gateway.toml] <command>
   revoke-team-code <id>
   devices          list the paired devices
   revoke <id>      remove a device
-  check            try the AI server: connection, model, answers in JSON
+  check            try the AI server (connection, model, answers in JSON) and the speech model
   status           what is running and what is missing
   try <code>       on another computer: use an invitation once to try the way to the gateway,
-                   store and read something, ask the AI, and clean up again
+                   store and read something, ask the AI and the speech model, and clean up again
 
-Settings: AI_BASE_URL, AI_MODEL, AI_API_KEY, AI_SCHEMA_IN_PROMPT, RELAY_URL, STORAGE_LIMIT_MB, GATEWAY_DATA,
-GATEWAY_ADMIN_TOOLS";
+Settings: AI_BASE_URL, AI_MODEL, AI_API_KEY, AI_SCHEMA_IN_PROMPT, DICTATION_BASE_URL, DICTATION_MODEL,
+DICTATION_API_KEY, RELAY_URL, STORAGE_LIMIT_MB, GATEWAY_DATA, GATEWAY_ADMIN_TOOLS";
 
 /// Two gateways on the same data would answer with the same identity and lose devices to each other.
 fn lock(dir: &Path) -> Result<Option<File>> {
@@ -57,9 +57,22 @@ async fn stop_signal() {
 }
 
 async fn check(c: &Config) -> Result<()> {
-    if !c.has_ai() {
-        bail!("AI_BASE_URL is not set");
+    if !c.has_ai() && !c.has_dictation() {
+        bail!("neither AI_BASE_URL nor DICTATION_BASE_URL is set");
     }
+    if c.has_ai() {
+        check_ai(c).await?;
+    }
+    if c.has_dictation() {
+        let started = Instant::now();
+        c.dictation.transcribe(&ai::silence(), Some("en"), Duration::from_secs(120)).await.map_err(anyhow::Error::msg).context("dictation")?;
+        println!("Dictation: ok, {} ms", started.elapsed().as_millis());
+    }
+    println!("Everything works.");
+    Ok(())
+}
+
+async fn check_ai(c: &Config) -> Result<()> {
     let models = c.ai.models().await.map_err(anyhow::Error::msg)?;
     println!("Connection: ok\nModels: {}", models.join(", "));
     if !c.ai.model.is_empty() && !models.contains(&c.ai.model) {
@@ -71,7 +84,6 @@ async fn check(c: &Config) -> Result<()> {
     if !c.ai.schema_in_prompt && !a.structured {
         println!("The server does not keep to response_format. It works, but AI_SCHEMA_IN_PROMPT=on saves the failed attempts.");
     }
-    println!("Everything works.");
     Ok(())
 }
 
@@ -101,6 +113,14 @@ async fn try_out(code: &str) -> Result<()> {
             println!("AI: ok, {} ms, {}: {json}", started.elapsed().as_millis(), model.unwrap_or_default());
         } else {
             println!("AI: not set up at the gateway");
+        }
+        // a gateway before 0.3 does not know the question
+        if link.dictation_ready().await.unwrap_or(false) {
+            let started = Instant::now();
+            link.transcribe(ai::silence(), Some("en")).await?;
+            println!("Dictation: ok, {} ms", started.elapsed().as_millis());
+        } else {
+            println!("Dictation: not set up at the gateway");
         }
         println!("Way: {}", match link.is_direct().await { Some(true) => "direct", Some(false) => "over the relay", None => "unknown" });
         Ok(())

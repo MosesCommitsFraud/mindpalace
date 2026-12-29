@@ -57,7 +57,7 @@ extension Entry {
         case .none: .none
         case .working: .working
         case .waiting(let reason): .waiting(reason: reason)
-        case .proposed(let more): .proposed(more: Int(more))
+        case .proposed(let added): .proposed(added: added)
         }
     }
 }

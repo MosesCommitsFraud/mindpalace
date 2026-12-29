@@ -10,24 +10,16 @@ struct EntryView: View {
     @State private var working = false
 
     var body: some View {
-        @Bindable var store = store
         let entry = store[entry: id]
         List {
             EntryNotice(id: id, draft: entry.draft, original: entry.original)
             ForEach(entry.versions) { version in
                 VersionCard(version: version) { store.settleVersion(id, version.id, take: $0) }
             }
-            EntryText(entry: $store[entry: id])
-            if entry.isTask {
-                SubtaskSection(subtasks: $store[entry: id].subtasks)
-            } else {
-                BulletSection(bullets: $store[entry: id].bullets)
-            }
-            EntryProperties(entry: $store[entry: id], topicPath: store.topic(entry.topicID)?.path)
+            EntryFields(id: id)
             if !entry.links.isEmpty {
                 ConnectionSection(id: id, links: entry.links.compactMap(store.entry))
             }
-            ResourceSection(owner: id, resources: entry.resources)
             if !entry.original.isEmpty && ![entry.title, "\(entry.title)\n\(entry.body)"].contains(entry.original) {
                 OriginalNote(text: entry.original)
             }
@@ -37,13 +29,10 @@ struct EntryView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Tastatur schließen", systemImage: "keyboard.chevron.compact.down") { Keyboard.close() }
-            }
+            KeyboardClose()
             if entry.isTask {
                 ToolbarItem {
-                    Button(entry.done ? "Wieder öffnen" : "Erledigen", systemImage: entry.done ? "arrow.uturn.left" : "checkmark") {
+                    Button(entry.done ? "Wieder öffnen" : "Erledigen", systemImage: entry.done ? "arrow.uturn.backward" : "checkmark") {
                         store.toggleDone(id)
                     }
                 }
@@ -93,6 +82,25 @@ struct EntryView: View {
     }
 }
 
+/// Everything of an entry that can be changed, as sections of a list.
+struct EntryFields: View {
+    @Environment(PalaceStore.self) private var store
+    let id: Entry.ID
+
+    var body: some View {
+        @Bindable var store = store
+        let entry = store[entry: id]
+        EntryText(entry: $store[entry: id])
+        if entry.isTask {
+            SubtaskSection(subtasks: $store[entry: id].subtasks)
+        } else {
+            BulletSection(bullets: $store[entry: id].bullets)
+        }
+        EntryProperties(entry: $store[entry: id], topicPath: store.topic(entry.topicID)?.path)
+        ResourceSection(owner: id, resources: entry.resources)
+    }
+}
+
 /// What the AI has done or still has to do with this note.
 private struct EntryNotice: View {
     @Environment(PalaceStore.self) private var store
@@ -104,7 +112,7 @@ private struct EntryNotice: View {
         switch draft {
         case .none:
             EmptyView()
-        case .working:
+        case .working, .waiting(reason: ""):
             HStack(spacing: 8) {
                 WorkingDots()
                 Text("Wird ausformuliert").foregroundStyle(.inkMuted)
@@ -114,7 +122,7 @@ private struct EntryNotice: View {
             VStack(alignment: .leading, spacing: 10) {
                 Label("Wartet auf die KI", systemImage: "clock")
                     .font(.ui(.subheadline, weight: .semibold))
-                Text(verbatim: reason.isEmpty ? String(localized: "Wird ausformuliert, sobald die KI erreichbar ist.") : reason)
+                Text(verbatim: reason)
                     .font(.ui(.subheadline))
                     .foregroundStyle(.inkMuted)
                 HStack {
@@ -126,15 +134,16 @@ private struct EntryNotice: View {
             }
             .padding(.vertical, 6)
             .plateRow()
-        case .proposed(let more):
+        case .proposed(let added):
+            let more = added.count { store.entry($0) != nil }
             VStack(alignment: .leading, spacing: 12) {
-                Label("Von der KI ausformuliert", systemImage: "pencil.line")
+                Label("Von der KI ausformuliert", systemImage: "brain")
                     .font(.ui(.subheadline, weight: .semibold))
                 Text("Deine Notiz: \(original)")
                     .font(.ui(.subheadline))
                     .foregroundStyle(.inkMuted)
                 if more > 0 {
-                    Text(more == 1 ? "Daraus ist noch ein weiterer Eintrag entstanden." : "Daraus sind noch \(more) weitere Einträge entstanden.")
+                    Text("Daraus sind noch \(more) weitere Einträge entstanden.")
                         .font(.ui(.subheadline))
                         .foregroundStyle(.inkMuted)
                 }
@@ -173,22 +182,6 @@ private struct VersionCard: View {
         }
         .padding(.vertical, 6)
         .plateRow()
-    }
-}
-
-/// Matte button for actions inside the content (glass is for what floats above it).
-struct PlateButton: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-    let filled: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.ui(.subheadline, weight: .medium))
-            .foregroundStyle(filled ? .onInk : .ink)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(filled ? Color.ink : .fill, in: .capsule)
-            .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.7 : 1)
     }
 }
 
@@ -324,26 +317,26 @@ private struct EntryProperties: View {
             Menu {
                 TopicChoices { entry.topicID = $0 }
             } label: {
-                PropertyRow(label: "Thema", value: topicPath ?? String(localized: "Unsortiert"))
+                PropertyRow(icon: "folder", label: "Thema", value: topicPath ?? String(localized: "Unsortiert"))
             }
             if entry.isTask {
-                DateRow(label: "Fällig", date: $entry.due, components: .date)
+                DateRow(icon: "calendar", label: "Fällig", date: $entry.due, components: .date)
                 Picker(selection: $entry.priority) {
                     ForEach(Priority.allCases) { Text($0.label).tag($0) }
                 } label: {
-                    Text("Priorität").foregroundStyle(.inkMuted)
+                    PropertyLabel(icon: "flag", label: "Priorität")
                 }
                 Menu {
                     RepeatPicker(recurrence: $entry.recurrence)
                 } label: {
-                    PropertyRow(label: "Wiederholung", value: entry.recurrence.map { String(localized: $0.label) } ?? String(localized: "Nicht wiederholen"))
+                    PropertyRow(icon: "repeat", label: "Wiederholung", value: entry.recurrence.map { String(localized: $0.label) } ?? String(localized: "Nie"))
                 }
-                DateRow(label: "Erinnerung", date: $entry.remindAt, components: [.date, .hourAndMinute])
+                DateRow(icon: "bell", label: "Erinnerung", date: $entry.remindAt, components: [.date, .hourAndMinute])
                 if !store.people.isEmpty {
                     Menu {
                         PeopleToggles(people: store.people, assignees: $entry.assignees)
                     } label: {
-                        PropertyRow(label: "Bearbeiter", value: entry.assignees.isEmpty ? String(localized: "Niemand") : entry.assignees.joined(separator: ", "))
+                        PropertyRow(icon: "person", label: "Bearbeiter", value: entry.assignees.isEmpty ? String(localized: "Niemand") : entry.assignees.joined(separator: ", "))
                     }
                     .menuActionDismissBehavior(.disabled)
                 }
@@ -352,7 +345,7 @@ private struct EntryProperties: View {
                 Text("Aufgabe").tag(Entry.Kind.task)
                 Text("Gedanke").tag(Entry.Kind.thought)
             } label: {
-                Text("Art").foregroundStyle(.inkMuted)
+                PropertyLabel(icon: entry.isTask ? "checkmark.circle" : "lightbulb", label: "Art")
             }
         } header: {
             GroupHeader(title: "Details")
@@ -363,14 +356,37 @@ private struct EntryProperties: View {
     }
 }
 
+struct PropertyLabel: View {
+    let icon: String
+    let label: LocalizedStringResource
+
+    var body: some View {
+        Label { Text(label) } icon: { Image(systemName: icon).imageScale(.medium).frame(width: 22) }
+            .labelStyle(PropertyLabelStyle())
+            .foregroundStyle(.inkMuted)
+    }
+}
+
+private struct PropertyLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 10) {
+            configuration.icon
+            // beside a date and a time there is little room, and a single word has no good place to break
+            configuration.title
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+    }
+}
+
 struct PropertyRow: View {
+    var icon: String?
     let label: LocalizedStringResource
     let value: String
 
     var body: some View {
         HStack {
-            Text(label)
-                .foregroundStyle(.inkMuted)
+            if let icon { PropertyLabel(icon: icon, label: label) } else { Text(label).foregroundStyle(.inkMuted) }
             Spacer()
             Text(verbatim: value)
                 .foregroundStyle(.ink)
@@ -382,19 +398,19 @@ struct PropertyRow: View {
 
 /// A date that can be missing: a button sets it, a cross clears it.
 private struct DateRow: View {
+    let icon: String
     let label: LocalizedStringResource
     @Binding var date: Date?
     let components: DatePickerComponents
 
     var body: some View {
         HStack {
-            Text(label)
-                .foregroundStyle(.inkMuted)
+            PropertyLabel(icon: icon, label: label)
             Spacer()
             if let value = date {
                 DatePicker(selection: Binding { value } set: { date = $0 }, displayedComponents: components) { Text(label) }
                     .labelsHidden()
-                Button("Entfernen", systemImage: "xmark") { date = nil }
+                Button("Entfernen", systemImage: "xmark.circle.fill") { date = nil }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.plain)
                     .foregroundStyle(.inkFaint)
@@ -416,7 +432,7 @@ private struct ConnectionSection: View {
             ForEach(links) { other in
                 NavigationLink(value: Route.entry(other.id)) {
                     HStack(spacing: 12) {
-                        Image(systemName: other.isTask ? (other.done ? "checkmark.square" : "square") : "lightbulb")
+                        Image(systemName: other.isTask ? (other.done ? "checkmark.circle.fill" : "circle") : "lightbulb")
                             .foregroundStyle(.inkMuted)
                             .accessibilityHidden(true)
                         Text(verbatim: other.title).lineLimit(2)
@@ -498,7 +514,7 @@ private struct EntryPicker: View {
     }
 }
 
-private struct OriginalNote: View {
+struct OriginalNote: View {
     let text: String
 
     var body: some View {

@@ -15,14 +15,14 @@ struct TopicsView: View {
         ScrollView {
             if !query.isEmpty {
                 if found.isEmpty {
-                    EmptyPlace(title: "Kein Thema gefunden", text: "Versuch es mit einem anderen Wort.")
+                    EmptyPlace(icon: "magnifyingglass", title: "Kein Thema gefunden", text: "Versuch es mit einem anderen Wort.")
                 } else {
                     TopicGrid(topics: found, showsPath: true) { editing = $0 }
                         .padding(16)
                 }
             } else {
                 if store.topics.isEmpty {
-                    EmptyPlace(title: "Noch keine Themen", text: "Themen ordnen deine Einträge, auch ineinander verschachtelt. Ohne Thema landet alles unter Unsortiert.") {
+                    EmptyPlace(icon: "folder", title: "Noch keine Themen", text: "Themen ordnen deine Einträge, auch ineinander verschachtelt. Ohne Thema landet alles unter Unsortiert.") {
                         Button("Thema anlegen") { editing = TopicDraft() }
                             .buttonStyle(PlateButton(filled: true))
                     }
@@ -31,13 +31,13 @@ struct TopicsView: View {
                     .padding(16)
             }
         }
-        .background(Color.canvas)
+        .background { Backdrop() }
         .animation(.default, value: store.topics)
         .navigationTitle("Themen")
         .toolbarTitleDisplayMode(.inlineLarge)
         .searchable(text: $query, prompt: "Themen durchsuchen")
         .toolbar {
-            Button("Neues Thema", systemImage: "plus") { editing = TopicDraft() }
+            Button("Neues Thema", systemImage: "folder.badge.plus") { editing = TopicDraft() }
         }
         .sheet(item: $editing) { TopicEditor(draft: $0) }
     }

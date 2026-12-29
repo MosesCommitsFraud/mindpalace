@@ -49,7 +49,7 @@ private struct TopicCardLink: View {
         .modifier(GrowsIntoPage(id: topic.id))
         .contextMenu {
             Button("Bearbeiten", systemImage: "pencil") { edit(TopicDraft(topic)) }
-            Button("Unterthema anlegen", systemImage: "plus.square.on.square") { edit(TopicDraft(parentID: topic.id)) }
+            Button("Unterthema anlegen", systemImage: "folder.badge.plus") { edit(TopicDraft(parentID: topic.id)) }
             Button("Archivieren", systemImage: "archivebox") { store.setTopicArchived(topic.id, true) }
             Button("Löschen", systemImage: "trash", role: .destructive) { confirming = true }
         }
@@ -74,11 +74,11 @@ private struct TopicCard: View {
                 Spacer()
                 if figures.open > 0 {
                     Text(figures.open, format: .number)
-                        .font(.mono(.title2, weight: .medium))
-                        .accessibilityLabel(figures.open == 1 ? "1 offene Aufgabe" : "\(figures.open) offene Aufgaben")
+                        .font(.mono(.title3, weight: .medium))
+                        .accessibilityLabel("\(figures.open) offene Aufgaben")
                 }
             }
-            Spacer(minLength: 14)
+            Spacer(minLength: 12)
             Text(name)
                 .font(.ui(.title3, weight: .semibold))
                 // one long word would break somewhere in the middle, so it gets smaller instead
@@ -96,10 +96,10 @@ private struct TopicCard: View {
         }
         .multilineTextAlignment(.leading)
         .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 172, alignment: .leading)
-        .background(Color.card, in: .rect(cornerRadius: 22))
-        .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(.line) }
-        .contentShape(.rect(cornerRadius: 22))
+        .frame(maxWidth: .infinity, minHeight: 152, alignment: .leading)
+        .background(Color.plate, in: .rect(cornerRadius: 20))
+        .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Color.line) }
+        .contentShape(.rect(cornerRadius: 20))
         .accessibilityElement(children: .combine)
     }
 }
@@ -109,10 +109,7 @@ private struct TopicStatus: View {
     let figures: Topic.Figures
 
     var body: some View {
-        HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 2)
-                .fill(figures.overdue > 0 ? .danger : figures.soon > 0 ? .ink : .inkFaint)
-                .frame(width: 6, height: 6)
+        Group {
             if figures.overdue > 0 {
                 Text("\(figures.overdue) überfällig").foregroundStyle(.danger)
             } else if figures.soon > 0 {
@@ -120,7 +117,7 @@ private struct TopicStatus: View {
             } else if figures.open > 0 {
                 Text("Nichts eilig").foregroundStyle(.inkMuted)
             } else if figures.thoughts > 0 {
-                Text(figures.thoughts == 1 ? "1 Gedanke" : "\(figures.thoughts) Gedanken").foregroundStyle(.inkMuted)
+                Text("\(figures.thoughts) Gedanken").foregroundStyle(.inkMuted)
             } else {
                 Text("Leer").foregroundStyle(.inkFaint)
             }

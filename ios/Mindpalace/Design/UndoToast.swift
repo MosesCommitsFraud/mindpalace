@@ -10,8 +10,8 @@ struct UndoToast: View {
             if let toast = store.toast {
                 HStack(spacing: 16) {
                     Text(toast.message)
-                    if toast.canUndo {
-                        Button("Rückgängig", action: store.undoLast)
+                    if toast.undoes > 0 {
+                        Button("Rückgängig") { store.undo(toast.undoes) }
                             .fontWeight(.semibold)
                     }
                 }

@@ -1,54 +1,94 @@
 import SwiftUI
 
-/// Quick capture. On top one sheet of paper to write on, below it everything else at a glance: nothing is hidden in
-/// a menu that is needed often, and each choice takes one tap while the keyboard stays open.
+/// Quick capture: a whole page to write on, and everything else in a bar that belongs to the keyboard. With an AI the
+/// words are enough: it finds title, date, priority, steps and topic, and what it made can be changed right away.
 struct CaptureView: View {
+    private enum Stage: Equatable {
+        case writing
+        case reviewing(Entry.ID)
+    }
+
     @Environment(PalaceStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @AppStorage("captureWithAI") private var wantsAI = true
     @State private var note: Note
-    @State private var height: CGFloat = 0
-    @State private var writing = false
-    @FocusState private var step: Subtask.ID?
+    @State private var stage = Stage.writing
+    @State private var dictation = Dictation()
 
     init(topicID: Topic.ID?) {
         // launch argument for screenshots: -note "Text"
         _note = State(initialValue: Note(text: UserDefaults.standard.string(forKey: "note") ?? "", topicID: topicID))
     }
 
-    private var usesAI: Bool { store.aiReady && wantsAI }
-    /// The choices stay in view above the keyboard where there is room; otherwise they follow the text.
-    private var docked: Bool { height > 640 && !typeSize.isAccessibilitySize }
+    var body: some View {
+        ZStack {
+            switch stage {
+            case .writing: NotePage(note: $note, usesAI: store.aiReady, dictation: dictation, send: send)
+            case .reviewing(let id): CaptureReview(id: id)
+            }
+        }
+        .paper()
+        .presentationDetents([.large])
+        .presentationDragIndicator(.hidden)
+        .interactiveDismissDisabled(stage == .writing && !note.isEmpty || dictation.isActive)
+        .onDisappear {
+            PickedFile.tidy()
+            dictation.cancel()
+        }
+    }
+
+    private func send(useAI: Bool) {
+        guard let id = store.capture(note, useAI: useAI) else { return }
+        if useAI {
+            Keyboard.close()
+            withAnimation(.snappy) { stage = .reviewing(id) }
+        } else {
+            dismiss()
+        }
+    }
+}
+
+extension Entry {
+    /// The AI has not finished its version yet.
+    var isBeingWritten: Bool {
+        switch draft {
+        case .working, .waiting: true
+        case .none, .proposed: false
+        }
+    }
+}
+
+private struct NotePage: View {
+    @Environment(PalaceStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @Binding var note: Note
+    let usesAI: Bool
+    let dictation: Dictation
+    let send: (_ useAI: Bool) -> Void
+    @State private var writing = false
+    @FocusState private var step: Subtask.ID?
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    CapturePaper(note: $note, writing: $writing, step: $step, addStep: addStep)
-                    if typeSize.isAccessibilitySize { KindTrack(note: $note, usesAI: usesAI).padding(.top, 20) }
-                    if !docked { CapturePanel(note: $note).padding(.top, 20) }
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 8)
+                CapturePaper(note: $note, usesAI: usesAI, writing: $writing, step: $step, addStep: addStep)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
             }
-            .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
-            .background {
-                // the empty rest of the paper is for writing too
-                Color.canvas.contentShape(.rect).onTapGesture { writing = true }
-            }
+            .background { Backdrop().contentShape(.rect).onTapGesture { writing = true } }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 12) {
-                    if docked { CapturePanel(note: $note) }
-                    CaptureBar(
-                        note: $note, wantsAI: $wantsAI, canUseAI: store.aiReady, typing: writing || step != nil,
-                        closeKeyboard: { (writing, step) = (false, nil) }, addStep: addStep, save: save)
+                KeyboardDock {
+                    if !usesAI { CaptureDetails(note: $note) }
+                    ZStack {
+                        if dictation.isActive {
+                            DictationBar(dictation: dictation, finish: dictated)
+                        } else {
+                            actions
+                        }
+                    }
+                    .animation(.snappy(duration: 0.25), value: dictation.isActive)
+                    .padding(.horizontal, 12)
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .background(Color.canvas)
-                .overlay(alignment: .top) { Rectangle().fill(.line).frame(height: 0.5) }
             }
             .navigationTitle("Erfassen")
             .navigationBarTitleDisplayMode(.inline)
@@ -56,26 +96,44 @@ struct CaptureView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Abbrechen", systemImage: "xmark", role: .cancel) { dismiss() }
                 }
-                if !typeSize.isAccessibilitySize {
-                    ToolbarItem(placement: .principal) {
-                        KindTrack(note: $note, usesAI: usesAI).frame(width: usesAI ? 268 : 210)
+            }
+        }
+        .onAppear { writing = true }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 8) {
+            AttachMenu { note.files += $0 } label: { RoundIcon(icon: "paperclip") }
+                .accessibilityLabel("Datei anhängen")
+            if usesAI {
+                TopicField(topicID: $note.topicID, none: "Thema: automatisch", noneIcon: "folder.badge.gearshape")
+            } else {
+                Button(action: addStep) { RoundIcon(icon: "checklist") }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Schritt hinzufügen")
+            }
+            Spacer(minLength: 0)
+            MicButton(dictation: dictation)
+            Button { send(usesAI) } label: { RoundIcon(icon: "arrow.up", style: .filled) }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.return, modifiers: .command)
+                .accessibilityLabel(usesAI ? "Senden" : "Sichern")
+                .disabled(note.isEmpty)
+                .opacity(note.isEmpty ? 0.35 : 1)
+                .contextMenu {
+                    if usesAI && !note.isEmpty {
+                        Button("Ohne KI sichern", systemImage: "tray.and.arrow.down") { send(false) }
                     }
                 }
-            }
         }
-        // without the keyboard, or the choices would jump when it comes and goes
-        .background {
-            GeometryReader { space in
-                Color.clear.onChange(of: space.size.height, initial: true) { _, new in height = new }
-            }
-            .ignoresSafeArea(.keyboard)
+    }
+
+    private func dictated(_ sends: Bool) {
+        Task {
+            guard let words = await dictation.finish(send: sends, with: store) else { return }
+            note.text.dictate(words)
+            if sends { send(usesAI) }
         }
-        .paper()
-        .presentationDetents([.large])
-        .presentationBackground(Color.canvas)
-        .interactiveDismissDisabled(!note.isEmpty)
-        .onAppear { writing = true }
-        .onDisappear { PickedFile.tidy() }
     }
 
     private func addStep() {
@@ -85,31 +143,62 @@ struct CaptureView: View {
         // the field has to exist before it can take the keyboard
         Task { step = new.id }
     }
+}
 
-    private func save() {
-        if store.capture(note, useAI: usesAI) { dismiss() }
+/// Holds the controls and goes on behind the keyboard, so that both are one piece.
+private struct KeyboardDock<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 10) { content }
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .background {
+                UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
+                    .fill(Color.dock)
+                    .ignoresSafeArea()
+            }
+    }
+}
+
+private struct FileStrip: View {
+    @Binding var files: [PickedFile]
+
+    var body: some View {
+        if !files.isEmpty {
+            ScrollView(.horizontal) {
+                HStack(spacing: 10) {
+                    ForEach(files) { file in
+                        CaptureFile(file: file) { files.removeAll { $0.id == file.id } }
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+        }
     }
 }
 
 private struct CapturePaper: View {
     @Binding var note: Note
+    let usesAI: Bool
     @Binding var writing: Bool
     @FocusState.Binding var step: Subtask.ID?
     let addStep: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            PaperEditor(text: $note.text, isFocused: $writing)
+            PaperEditor(text: $note.text, isFocused: $writing, titled: !usesAI)
                 .overlay(alignment: .topLeading) {
                     if note.text.isEmpty {
-                        Text("Was geht dir durch den Kopf?")
-                            .font(.ui(.title2, weight: .semibold))
-                            .foregroundStyle(.inkFaint)
+                        Text(usesAI ? "Gedanke oder Aufgabe …" : "Was geht dir durch den Kopf?")
+                            .font(usesAI ? .ui(.body) : .ui(.title2, weight: .semibold))
+                            .foregroundStyle(usesAI ? .inkMuted : .inkFaint)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
                 }
-            if !note.text.contains(where: \.isNewline) {
+            if !usesAI && !note.text.contains(where: \.isNewline) {
                 Text("Neue Zeile für die Beschreibung")
                     .foregroundStyle(.inkFaint)
                     .contentShape(.rect)
@@ -123,18 +212,8 @@ private struct CapturePaper: View {
                 CaptureStep(text: $item.text, next: addStep) { note.subtasks.removeAll { [id = item.id] in $0.id == id } }
                     .focused($step, equals: item.id)
             }
-            if !note.files.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 10) {
-                        ForEach(note.files) { file in
-                            CaptureFile(file: file) { note.files.removeAll { $0.id == file.id } }
-                        }
-                    }
-                }
-                .scrollIndicators(.hidden)
-                .scrollClipDisabled()
+            FileStrip(files: $note.files)
                 .padding(.top, 6)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -147,9 +226,7 @@ private struct CaptureStep: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 5)
-                .strokeBorder(.inkFaint, lineWidth: 1.5)
-                .frame(width: 18, height: 18)
+            CheckBox(done: false, size: 20)
                 .accessibilityHidden(true)
             TextField("Schritt", text: $text)
                 .submitLabel(.next)
@@ -183,43 +260,12 @@ private struct CaptureFile: View {
                 .contentShape(.rect)
         }
         .padding(6)
-        .background(Color.card, in: .rect(cornerRadius: 14))
-        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.line) }
+        .background(Color.fill, in: .rect(cornerRadius: 16))
     }
 }
 
-/// Thought or task. Stands where other pages have their title.
-private struct KindTrack: View {
-    @Binding var note: Note
-    let usesAI: Bool
-
-    private var kind: Entry.Kind? {
-        note.kind ?? (note.hasTaskDetails ? .task : usesAI ? nil : .thought)
-    }
-
-    private func choose(_ new: Entry.Kind?) {
-        note.kind = new
-        if new == .thought {
-            (note.priority, note.due, note.recurrence, note.remindAt, note.assignees, note.subtasks) = (.none, nil, nil, nil, [], [])
-        }
-    }
-
-    var body: some View {
-        Track {
-            if usesAI {
-                Choice(selected: kind == nil) { choose(nil) } label: { Text("Automatisch") }
-            }
-            Choice(selected: kind == .thought) { choose(.thought) } label: { Text("Gedanke") }
-            Choice(selected: kind == .task) { choose(.task) } label: { Text("Aufgabe") }
-        }
-        .font(.ui(.footnote, weight: .medium))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Art")
-    }
-}
-
-/// Every choice with its options side by side. A second tap takes a choice back.
-private struct CapturePanel: View {
+/// Every choice by hand in one line that scrolls: open one, pick, and it shows what was picked.
+private struct CaptureDetails: View {
     @Environment(PalaceStore.self) private var store
     @Binding var note: Note
 
@@ -234,11 +280,12 @@ private struct CapturePanel: View {
     }
 
     var body: some View {
-        VStack(spacing: 8) {
-            DueTrack(due: task(\.due))
-            PriorityTrack(priority: task(\.priority))
-            TopicField(topicID: $note.topicID)
+        ScrollView(.horizontal) {
             HStack(spacing: 8) {
+                KindTile(note: $note)
+                DueTile(due: task(\.due))
+                PriorityTile(priority: task(\.priority))
+                TopicField(topicID: $note.topicID, none: "Ohne Thema", noneIcon: "tray")
                 if !store.people.isEmpty {
                     Menu {
                         PeopleToggles(people: store.people, assignees: task(\.assignees))
@@ -247,121 +294,121 @@ private struct CapturePanel: View {
                     }
                     .menuActionDismissBehavior(.disabled)
                 }
+                ReminderTile(date: task(\.remindAt))
                 Menu {
                     RepeatPicker(recurrence: task(\.recurrence))
                 } label: {
                     MoreTile(icon: "repeat", title: "Wiederholen", value: note.recurrence.map { String(localized: $0.label) })
                 }
-                ReminderTile(date: task(\.remindAt))
             }
+            .padding(.horizontal, 12)
         }
-        .font(.ui(.subheadline, weight: .medium))
+        .scrollIndicators(.hidden)
     }
 }
 
-/// Options in one strip, all the same width.
-private struct Track<Content: View>: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @ViewBuilder let content: Content
+/// Thought or task: a tap changes it.
+private struct KindTile: View {
+    @Binding var note: Note
 
     var body: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
-        layout { content }
-            .padding(3)
-            .background(Color.fill, in: .rect(cornerRadius: 13))
-    }
-}
-
-private struct Choice<Content: View>: View {
-    let selected: Bool
-    var tint = Color.ink
-    let action: () -> Void
-    @ViewBuilder let label: Content
-
-    var body: some View {
-        Button(action: action) {
-            label
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .foregroundStyle(selected ? .onInk : .ink)
-                .padding(.horizontal, 4)
-                .frame(maxWidth: .infinity, minHeight: 32)
-                .background(selected ? tint : .clear, in: .rect(cornerRadius: 10))
-                .contentShape(.rect)
+        let isTask = (note.kind ?? (note.hasTaskDetails ? .task : .thought)) == .task
+        Button {
+            note.kind = isTask ? .thought : .task
+            if isTask {
+                (note.priority, note.due, note.recurrence, note.remindAt, note.assignees, note.subtasks) = (.none, nil, nil, nil, [], [])
+            }
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: isTask ? "checkmark.square" : "lightbulb")
+                    .contentTransition(.symbolEffect(.replace))
+                Text(isTask ? "Aufgabe" : "Gedanke")
+            }
+            .font(.ui(.subheadline, weight: .medium))
+            .modifier(Pill())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .sensoryFeedback(.selection, trigger: selected)
+        .sensoryFeedback(.selection, trigger: isTask)
+        .accessibilityHint("Wechselt zwischen Aufgabe und Gedanke")
     }
 }
 
-private struct DueTrack: View {
+private struct DueTile: View {
     @Binding var due: Date?
     @State private var choosing = false
 
-    private var days: Int? { due.map(daysUntil) }
-    private var isOther: Bool { days.map { ![0, 1, 7].contains($0) } ?? false }
-
     var body: some View {
-        Track {
-            Choice(selected: days == 0) { toggle(0) } label: { Text("Heute") }
-            Choice(selected: days == 1) { toggle(1) } label: { Text("Morgen") }
-            Choice(selected: days == 7) { toggle(7) } label: { Text("In 1 Woche") }
-            Choice(selected: isOther) { choosing = true } label: {
-                if isOther, let due {
-                    Text(due, format: .dateTime.day().month(.abbreviated))
-                } else {
-                    Label("Datum", systemImage: "calendar").labelStyle(TightLabel())
-                }
-            }
+        Menu {
+            Button("Heute") { due = .at(days: 0) }
+            Button("Morgen") { due = .at(days: 1) }
+            Button("In 1 Woche") { due = .at(days: 7) }
+            Button("Datum wählen …") { choosing = true }
+            if due != nil { Button("Entfernen", role: .destructive) { due = nil } }
+        } label: {
+            MoreTile(icon: "calendar", title: "Fällig", value: due.map(dueLabel))
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Fällig")
         .sheet(isPresented: $choosing) {
             DateSheet(title: "Fällig", date: due ?? .now, withTime: false, isSet: due != nil) { due = $0 }
         }
     }
-
-    private func toggle(_ n: Int) {
-        due = days == n ? nil : Date.at(days: n)
-    }
 }
 
-private struct PriorityTrack: View {
+private struct PriorityTile: View {
     @Binding var priority: Priority
 
     var body: some View {
-        Track {
-            ForEach(Priority.allCases.filter { $0 != .none }) { p in
-                Choice(selected: priority == p, tint: p == .urgent ? .danger : .ink) { priority = priority == p ? .none : p } label: { Text(p.label) }
+        Menu {
+            Picker("Priorität", selection: $priority) {
+                ForEach(Priority.allCases) { Text($0.label).tag($0) }
             }
+        } label: {
+            MoreTile(icon: "chart.bar", title: "Priorität", value: priority == .none ? nil : String(localized: priority.label))
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Priorität")
     }
 }
 
+/// The topic, chosen from all with their full paths.
 private struct TopicField: View {
     @Environment(PalaceStore.self) private var store
     @Binding var topicID: Topic.ID?
+    let none: LocalizedStringResource
+    let noneIcon: String
 
     var body: some View {
         let topic = store.topic(topicID)
         Menu {
-            TopicChoices(none: "Ohne Thema") { topicID = $0 }
+            TopicChoices(none: none, noneIcon: noneIcon) { topicID = $0 }
         } label: {
-            HStack(spacing: 8) {
-                TopicIcon(name: topic?.icon, size: 16)
-                if let topic { Text(verbatim: topic.path).lineLimit(1).truncationMode(.head) } else { Text("Thema wählen") }
-                Spacer(minLength: 0)
+            HStack(spacing: 7) {
+                if let topic {
+                    TopicIcon(name: topic.icon, size: 16)
+                    Text(verbatim: topic.path).truncationMode(.head)
+                } else {
+                    Image(systemName: noneIcon).imageScale(.small).accessibilityHidden(true)
+                    Text(none)
+                }
                 Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(.inkFaint).accessibilityHidden(true)
             }
+            .font(.ui(.subheadline, weight: .medium))
             .foregroundStyle(topic == nil ? .inkMuted : .ink)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 38)
-            .background(Color.fill, in: .rect(cornerRadius: 13))
-            .contentShape(.rect)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .modifier(Pill())
         }
+    }
+}
+
+/// One choice in the bar, filled with ink once it was made.
+private struct Pill: ViewModifier {
+    var filled = false
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(filled ? .onInk : .ink)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(filled ? Color.ink : .fill, in: .capsule)
+            .contentShape(.capsule)
     }
 }
 
@@ -372,12 +419,16 @@ private struct ReminderTile: View {
     var body: some View {
         Menu {
             Button("In einer Stunde") { date = .now.addingTimeInterval(3600) }
-            Button("Heute Abend, 18:00") { date = .at(days: 0, hour: 18) }.disabled((.at(days: 0, hour: 18) ?? .now) < Date.now)
-            Button("Morgen früh, 9:00") { date = .at(days: 1, hour: 9) }
+            if let evening = Date.at(days: 0, hour: 18), evening > .now {
+                Button("Heute Abend, \(evening.formatted(date: .omitted, time: .shortened))") { date = evening }
+            }
+            if let morning = Date.at(days: 1, hour: 9) {
+                Button("Morgen früh, \(morning.formatted(date: .omitted, time: .shortened))") { date = morning }
+            }
             Button("Datum wählen …") { choosing = true }
             if date != nil { Button("Entfernen", role: .destructive) { date = nil } }
         } label: {
-            MoreTile(icon: "bell", title: "Erinnern", value: date.map { "\(dueLabel($0)), \($0.formatted(date: .omitted, time: .shortened))" })
+            MoreTile(icon: "bell", title: "Erinnern", value: date.map(momentLabel))
         }
         .sheet(isPresented: $choosing) {
             DateSheet(title: "Erinnerung", date: date ?? .at(days: 1, hour: 9) ?? .now, withTime: true, isSet: date != nil) { date = $0 }
@@ -395,73 +446,13 @@ private struct MoreTile: View {
             Image(systemName: icon).imageScale(.small).accessibilityHidden(true)
             if let value { Text(verbatim: value) } else { Text(title) }
         }
+        .font(.ui(.subheadline, weight: .medium))
         .lineLimit(1)
-        .minimumScaleFactor(0.75)
-        .foregroundStyle(value == nil ? .inkMuted : .onInk)
-        .padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, minHeight: 38)
-        .background(value == nil ? Color.fill : .ink, in: .rect(cornerRadius: 13))
-        .contentShape(.rect)
+        .fixedSize()
+        .modifier(Pill(filled: value != nil))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title))
         .accessibilityValue(value ?? "")
-    }
-}
-
-/// Always at the same place above the keyboard: put it away, attach, add a step, and store.
-private struct CaptureBar: View {
-    @Binding var note: Note
-    @Binding var wantsAI: Bool
-    let canUseAI: Bool
-    let typing: Bool
-    let closeKeyboard: () -> Void
-    let addStep: () -> Void
-    let save: () -> Void
-
-    var body: some View {
-        HStack(spacing: 4) {
-            if typing {
-                KeyboardDownButton(action: closeKeyboard).frame(width: 42, height: 44)
-            }
-            AttachMenu { note.files += $0 } label: {
-                Image(systemName: "paperclip").frame(width: 42, height: 44).contentShape(.rect)
-            }
-            .accessibilityLabel("Datei anhängen")
-            Button(action: addStep) {
-                Image(systemName: "checklist").frame(width: 42, height: 44).contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Schritt hinzufügen")
-            Spacer(minLength: 4)
-            if canUseAI {
-                Button { wantsAI.toggle() } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: wantsAI ? "checkmark.square.fill" : "square")
-                        Text("Ausformulieren")
-                    }
-                    .font(.ui(.footnote, weight: .medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .foregroundStyle(wantsAI ? .ink : .inkMuted)
-                    .frame(minHeight: 44)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Von der KI ausformulieren lassen")
-                .accessibilityAddTraits(wantsAI ? .isSelected : [])
-                Spacer(minLength: 4)
-            }
-            Button("Sichern", action: save)
-                .font(.ui(.body, weight: .semibold))
-                .foregroundStyle(.onInk)
-                .padding(.horizontal, 22)
-                .frame(minHeight: 44)
-                .background(Color.ink.opacity(note.isEmpty ? 0.3 : 1), in: .capsule)
-                .contentShape(.capsule)
-                .buttonStyle(.plain)
-                .disabled(note.isEmpty)
-        }
-        .foregroundStyle(.ink)
     }
 }
 

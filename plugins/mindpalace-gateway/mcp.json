@@ -11,10 +11,13 @@
         "-e", "AI_MODEL",
         "-e", "AI_API_KEY",
         "-e", "AI_SCHEMA_IN_PROMPT",
+        "-e", "DICTATION_BASE_URL",
+        "-e", "DICTATION_MODEL",
+        "-e", "DICTATION_API_KEY",
         "-e", "RELAY_URL",
         "-e", "STORAGE_LIMIT_MB",
         "-e", "GATEWAY_ADMIN_TOOLS",
-        "ghcr.io/mosescommitsfraud/mindpalace-gateway:0.2.0",
+        "ghcr.io/mosescommitsfraud/mindpalace-gateway:0.3.0",
         "mcp"
       ]
     }

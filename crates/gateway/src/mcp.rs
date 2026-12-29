@@ -93,7 +93,7 @@ impl Tools {
     fn list(&self) -> Value {
         let none = json!({ "type": "object", "properties": {}, "additionalProperties": false });
         let mut t = vec![
-            json!({ "name": "gateway_status", "description": "Shows whether the Mindpalace gateway is running, whether the AI server can be reached and which setting is missing.",
+            json!({ "name": "gateway_status", "description": "Shows whether the Mindpalace gateway is running, whether the AI server and the speech model can be reached and which setting is missing.",
                 "inputSchema": none, "annotations": { "readOnlyHint": true } }),
             json!({ "name": "list_devices", "description": "Lists the devices paired with the gateway.", "inputSchema": none, "annotations": { "readOnlyHint": true } }),
         ];
@@ -133,6 +133,17 @@ impl Tools {
         } else {
             out.push("AI: not set up, only sync is available. Missing setting: AI_BASE_URL".into());
         }
+        let d = &self.config.dictation;
+        out.push(if self.config.has_dictation() {
+            match d.models().await {
+                Ok(m) if d.model.is_empty() => format!("Dictation: reachable, uses {}", m.first().map_or("no model", |m| m)),
+                Ok(m) if m.contains(&d.model) => format!("Dictation: reachable, uses {}", d.model),
+                Ok(m) => format!("Dictation: reachable, but it does not have the model {} (DICTATION_MODEL). Available: {}", d.model, m.join(", ")),
+                Err(e) => format!("Dictation: {e}"),
+            }
+        } else {
+            "Dictation: not set up. Setting: DICTATION_BASE_URL".into()
+        });
         Ok(out.join("\n"))
     }
 

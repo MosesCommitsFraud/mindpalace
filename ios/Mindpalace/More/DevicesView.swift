@@ -46,7 +46,7 @@ struct DevicesView: View {
                 KeySection(isConnected: store.sync.status == .current) { recoveryKey = $0 }
                 LeaveSection()
             } else {
-                EmptyPlace(title: "Mehrere Geräte", text: "Dieses iPhone funktioniert für sich allein. Mit einem eigenen Gateway gleicht es sich mit deinen anderen Geräten ab. Lesen können deine Einträge nur die Geräte, das Gateway nicht.") {
+                EmptyPlace(icon: "macbook.and.iphone", title: "Mehrere Geräte", text: "Dieses iPhone funktioniert für sich allein. Mit einem eigenen Gateway gleicht es sich mit deinen anderen Geräten ab. Lesen können deine Einträge nur die Geräte, das Gateway nicht.") {
                     Button("Code eingeben") { pairing = true }
                         .buttonStyle(PlateButton(filled: true))
                     Text("Den Code zeigt das Gateway als Einladung oder ein schon gekoppeltes Gerät.")
@@ -106,7 +106,7 @@ private struct StatusSection: View {
                 LabeledContent("Letzter Abgleich") { Text(last, format: .relative(presentation: .named)) }
             }
             if sync.pending > 0 {
-                LabeledContent("Noch zu senden") { Text(sync.pending, format: .number).font(.mono(.subheadline)) }
+                LabeledContent("Noch zu senden") { Text(sync.pending, format: .number).monospacedDigit() }
             }
             if let direct = sync.direct {
                 LabeledContent("Verbindung") { Text(direct ? "Direkt" : "Über ein Relay") }
@@ -211,7 +211,7 @@ private struct NewDeviceView: View {
                 .padding(24)
                 .frame(maxWidth: .infinity)
             }
-            .background(Color.canvas)
+            .background { Backdrop() }
             .navigationTitle("Gerät hinzufügen")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -318,15 +318,14 @@ private struct RecoveryKeyView: View {
                         .textSelection(.enabled)
                         .padding(18)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.card, in: .rect(cornerRadius: 18))
-                        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(.line) }
+                        .background(Color.plate, in: .rect(cornerRadius: 26))
                         .privacySensitive()
                     ShareLink("In einem Passwortmanager sichern", item: key.text)
                         .buttonStyle(PlateButton(filled: false))
                 }
                 .padding(24)
             }
-            .background(Color.canvas)
+            .background { Backdrop() }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig", systemImage: "checkmark") { dismiss() }

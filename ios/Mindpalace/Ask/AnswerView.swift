@@ -7,6 +7,14 @@ struct AnswerView: View {
     let message: ChatMessage
     /// Only the last answer can be asked for again.
     let again: (() -> Void)?
+    /// Only an answer that has just come runs in; an earlier one is simply there.
+    @State private var arrival: (parts: [ArrivalTime], end: Double)?
+
+    init(message: ChatMessage, again: (() -> Void)?) {
+        self.message = message
+        self.again = again
+        _arrival = State(initialValue: message.isNew ? ArrivalTime.plan(message.blocks.map(\.length)) : nil)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -18,10 +26,11 @@ struct AnswerView: View {
                         .buttonStyle(PlateButton(filled: false))
                 }
             } else {
-                AnswerText(blocks: message.blocks, citations: message.citations)
+                AnswerText(blocks: message.blocks, citations: message.citations, arrival: arrival?.parts)
                 let cited = message.citations.enumerated().compactMap { i, id in store.entry(id).map { Source(number: i + 1, entry: $0) } }
-                if !cited.isEmpty { SourceList(sources: cited) }
+                if !cited.isEmpty { SourceList(sources: cited).risesIn(after: arrival?.end) }
                 AnswerActions(message: message, again: again)
+                    .risesIn(after: arrival.map { $0.end + 0.15 })
             }
         }
         .environment(\.openURL, OpenURLAction { url in
@@ -46,12 +55,14 @@ private enum Citation {
 private struct AnswerText: View {
     let blocks: [ChatBlock]
     let citations: [Entry.ID]
+    let arrival: [ArrivalTime]?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             // an answer does not change any more, its blocks have no identity but their place
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+            ForEach(Array(blocks.enumerated()), id: \.offset) { i, block in
                 BlockView(block: block, citations: citations)
+                    .arrives(arrival?[i])
             }
         }
         .textSelection(.enabled)
@@ -75,12 +86,12 @@ private struct BlockView: View {
         case .item(let depth, let marker, let checked, let runs):
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if let checked {
-                    Image(systemName: checked ? "checkmark.square.fill" : "square")
+                    Image(systemName: checked ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(.inkMuted)
                         .accessibilityLabel(checked ? "Erledigt" : "Offen")
                 } else {
                     Text(verbatim: marker)
-                        .font(marker == "•" ? .ui(.body) : .mono(.subheadline))
+                        .monospacedDigit()
                         .foregroundStyle(.inkFaint)
                 }
                 Text(line(runs)).lineSpacing(3)
@@ -113,8 +124,7 @@ private struct BlockView: View {
                 .padding(14)
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .background(Color.card, in: .rect(cornerRadius: 16))
-            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(.line) }
+            .background(Color.plate, in: .rect(cornerRadius: 20))
         case .rule:
             Divider().overlay(Color.line)
         }
@@ -127,7 +137,7 @@ private struct BlockView: View {
                 // the number stands close to its word
                 if all.characters.last == " " { all.characters.removeLast() }
                 part = AttributedString("\u{2009}\(number)")
-                part.font = .mono(.caption2, weight: .medium)
+                part.font = .ui(.caption2, weight: .medium)
                 part.baselineOffset = 5
                 part.foregroundColor = .inkMuted
                 if citations.indices.contains(number - 1) { part.link = Citation.url(citations[number - 1]) }
@@ -209,7 +219,8 @@ private struct SourceRow: View {
                     }
                     Spacer(minLength: 0)
                     Text(source.number, format: .number)
-                        .font(.mono(.caption2, weight: .medium))
+                        .font(.ui(.caption2, weight: .medium))
+                        .monospacedDigit()
                         .foregroundStyle(.inkFaint)
                         .accessibilityHidden(true)
                 }
@@ -247,10 +258,6 @@ private struct AnswerActions: View {
             if let again {
                 Button("Nochmal fragen", systemImage: "arrow.clockwise", action: again)
             }
-            Spacer()
-            Text(message.at, format: .dateTime.hour().minute())
-                .font(.mono(.caption2))
-                .foregroundStyle(.inkFaint)
         }
         .buttonStyle(QuietIconButton())
         .padding(.leading, -10)

@@ -58,6 +58,23 @@
           }
         }
       }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zum Diktieren. Die Aufnahme geht an dein Gateway, das Sprachmodell dort macht Text daraus. Gespeichert wird sie nicht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For dictation. The recording goes to your gateway, where the speech model turns it into text. It is not stored."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

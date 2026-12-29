@@ -99,7 +99,7 @@ impl Link {
     }
 
     async fn call(&self, req: Request) -> Result<Reply, LinkError> {
-        let wait = if matches!(req, Request::Ai { .. }) { AI_ANSWER } else { ANSWER };
+        let wait = if matches!(req, Request::Ai { .. } | Request::Transcribe { .. }) { AI_ANSWER } else { ANSWER };
         let new = req.is_new();
         let msg = Envelope { v: VERSION, req };
         let work = async {
@@ -212,6 +212,22 @@ impl Link {
     pub async fn ai(&self, task: &str, prompt: &str, schema: &str, model: Option<&str>) -> Result<(String, Option<String>), LinkError> {
         match self.call(Request::Ai { task: task.into(), prompt: prompt.into(), schema: schema.into(), model: model.map(String::from) }).await? {
             Reply::Ai { json, model } => Ok((json, model)),
+            _ => Self::odd(),
+        }
+    }
+
+    /// Whether the gateway turns speech into text. Refused with `Version` by a gateway before 0.3.
+    pub async fn dictation_ready(&self) -> Result<bool, LinkError> {
+        match self.call(Request::DictationInfo).await? {
+            Reply::Dictation { ready } => Ok(ready),
+            _ => Self::odd(),
+        }
+    }
+
+    /// Dropping the future cancels the request at the gateway as well.
+    pub async fn transcribe(&self, audio: Vec<u8>, language: Option<&str>) -> Result<String, LinkError> {
+        match self.call(Request::Transcribe { audio, language: language.map(String::from) }).await? {
+            Reply::Text { text } => Ok(text),
             _ => Self::odd(),
         }
     }

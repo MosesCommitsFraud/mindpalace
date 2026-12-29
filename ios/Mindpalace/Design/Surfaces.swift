@@ -13,16 +13,24 @@ extension View {
         font(.ui(.body)).foregroundStyle(.ink).tint(.ink)
     }
 
-    /// Lists in Mindpalace's look: matte plates on the canvas, no glass below the bars.
+    /// Lists in Mindpalace's look: plates on the backdrop.
     func palaceList() -> some View {
         listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(Color.canvas)
+            .background { Backdrop() }
     }
 
     func plateRow() -> some View {
-        listRowBackground(Color.card)
+        listRowBackground(Color.plate)
             .listRowSeparatorTint(.line)
+    }
+
+    /// An entry in a list: only a hairline to the next one.
+    func canvasRow() -> some View {
+        listRowBackground(Color.clear)
+            .listRowSeparatorTint(.line)
+            .listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4))
+            .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
     }
 
     /// A row that sits on the canvas itself.
@@ -33,21 +41,85 @@ extension View {
     }
 }
 
+/// Above the keyboard on pages with many fields.
+struct KeyboardClose: ToolbarContent {
+    var body: some ToolbarContent {
+        ToolbarItemGroup(placement: .keyboard) {
+            Spacer()
+            Button("Tastatur schließen", systemImage: "keyboard.chevron.compact.down") { Keyboard.close() }
+        }
+    }
+}
+
+/// Behind every page. Calm on purpose: glass belongs to what can be touched and shows what scrolls beneath it.
+struct Backdrop: View {
+    var body: some View {
+        Color.canvas
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Everything that can be touched is made of the same glass; what is chosen is filled with ink.
+    func glass(_ shape: some Shape = .capsule, filled: Bool = false, tint: Color = .ink) -> some View {
+        glassEffect(filled ? .regular.tint(tint).interactive() : .regular.interactive(), in: shape)
+    }
+}
+
+/// An icon in a circle, big enough to hit. Glass where it stands on a page; on glass it is soft or bare, because
+/// glass on glass turns grey.
+struct RoundIcon: View {
+    enum Style { case soft, plain, glass, filled, record }
+
+    let icon: String
+    var style = Style.soft
+
+    var body: some View {
+        let face = Image(systemName: icon)
+            .font(.system(.body, weight: style == .filled ? .semibold : .medium))
+            .imageScale(style == .record ? .small : .medium)
+            .foregroundStyle(foreground)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        ZStack {
+            switch style {
+            case .glass: face.frame(width: 44, height: 44).glass(.circle)
+            case .soft: face.frame(width: 44, height: 44).background(Color.fill, in: .circle)
+            case .plain: face
+            case .filled: face.frame(width: 36, height: 36).background(Color.ink, in: .circle)
+            case .record: face.frame(width: 36, height: 36).background(Color.danger, in: .circle)
+            }
+        }
+        .frame(width: 44, height: 44)
+        .contentShape(.rect)
+    }
+
+    private var foreground: Color {
+        switch style {
+        case .soft, .plain, .glass: .ink
+        case .filled: .onInk
+        case .record: .canvas
+        }
+    }
+}
+
+/// Small capitals in mono, the label over every group on the PC too.
 struct GroupHeader: View {
     let title: LocalizedStringResource
+    var color = Color.inkMuted
     var count: Int?
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Text(title)
-                .font(.ui(.footnote, weight: .medium))
+                .textCase(.uppercase)
+                .kerning(0.9)
             if let count {
-                Text(count, format: .number)
-                    .font(.mono(.caption))
-                    .foregroundStyle(.inkFaint)
+                Text(count, format: .number).opacity(0.65)
             }
         }
-        .foregroundStyle(.inkMuted)
+        .font(.mono(.caption, weight: .medium))
+        .foregroundStyle(color)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -63,17 +135,37 @@ struct GroupFooter: View {
     }
 }
 
-/// Explains an empty place, with the dot-matrix cards as its picture.
+/// The button for actions inside a page.
+struct PlateButton: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    let filled: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.ui(.subheadline, weight: .medium))
+            .foregroundStyle(filled ? .onInk : .ink)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .contentShape(.capsule)
+            .glass(filled: filled)
+            .opacity(isEnabled ? 1 : 0.4)
+    }
+}
+
+/// Explains an empty place.
 struct EmptyPlace<Actions: View>: View {
+    let icon: String
     let title: LocalizedStringResource
     let text: LocalizedStringResource
     @ViewBuilder var actions: Actions
 
     var body: some View {
         VStack(spacing: 12) {
-            DotCards()
-                .frame(width: 116, height: 92)
-                .padding(.bottom, 8)
+            Image(systemName: icon)
+                .font(.system(size: 44, weight: .light))
+                .foregroundStyle(.inkMuted)
+                .padding(.bottom, 6)
+                .accessibilityHidden(true)
             Text(title)
                 .font(.ui(.title3, weight: .semibold))
             Text(text)
@@ -90,7 +182,7 @@ struct EmptyPlace<Actions: View>: View {
 }
 
 extension EmptyPlace where Actions == EmptyView {
-    init(title: LocalizedStringResource, text: LocalizedStringResource) {
-        self.init(title: title, text: text) { EmptyView() }
+    init(icon: String, title: LocalizedStringResource, text: LocalizedStringResource) {
+        self.init(icon: icon, title: title, text: text) { EmptyView() }
     }
 }

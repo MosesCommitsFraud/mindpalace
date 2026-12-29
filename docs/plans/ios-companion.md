@@ -1,6 +1,6 @@
 # Plan: Mindpalace fürs iPhone
 
-Stand: 29.12.2026 · Status: iPhone-App, Abgleich und Gateway gebaut und gekoppelt getestet, dazu Dateien, Speicheranzeige, Teamcode, Farbschemata und Englisch. **In Arbeit:** Diktat über das Gateway und die neue Oberfläche der iPhone-App (Version 0.3.0, [Phase 9](#phase-9-iphone-extras)). Offen: Abgleich in der PC-App (Phase 8), Phase 9
+Stand: 29.12.2026 · Status: iPhone-App, Abgleich und Gateway gebaut und gekoppelt getestet, dazu Dateien, Speicheranzeige, Teamcode, Farbschemata und Englisch. Seit 0.3.0 auch Diktat über das Gateway und eine neue Oberfläche der iPhone-App. Offen: Abgleich in der PC-App (Phase 8), Phase 9
 
 Dieses Dokument reicht aus, um an einem anderen Rechner weiterzumachen. Einstieg: [Womit es losgeht](#12-womit-es-losgeht).
 
@@ -248,8 +248,8 @@ Voraussetzung ist ein Server mit OpenAI-kompatibler Schnittstelle (`/v1/models`,
 Entschieden am 29.12.2026: Diktiert wird über denselben Weg wie die eigene KI. Das Sprachmodell läuft auf dem eigenen Rechner (z. B. neben dem KI-Server), eingetragen wird es im Gateway, nicht in der App.
 
 - **Gateway ab 0.3.0:** eigene Einstellungen `DICTATION_BASE_URL`, `DICTATION_MODEL` und `DICTATION_API_KEY`, weil Sprachmodell und KI meist auf verschiedenen Ports laufen. Der Server braucht `POST /v1/audio/transcriptions` (OpenAI-kompatibel, z. B. vLLM), dieselbe Schnittstelle wie beim Diktat am PC (`crates/dictation/src/server.rs`). `gateway check` und `gateway_status` prüfen ihn mit.
-- **Protokoll:** zwei neue Anfragen, `DictationInfo` (gibt es ein Sprachmodell?) und `Transcribe` (Aufnahme hinein, Text zurück). Die Protokollversion bleibt; ältere Gateways antworten mit „bitte aktualisieren“, die App blendet den Knopf dann aus.
-- **App:** Mikrofon-Knopf im Erfassen-Feld und bei „Fragen“, nur sichtbar, wenn das Gateway ein Sprachmodell anbietet. Aufgenommen wird WAV, 16 kHz, mono, höchstens 5 Minuten. Der Text landet im Feld und wird erst auf Tippen abgeschickt. Schlägt es fehl, bleibt die Aufnahme zum Wiederholen da.
+- **Protokoll:** zwei neue Anfragen, `DictationInfo` (gibt es ein Sprachmodell?) und `Transcribe` (Aufnahme hinein, Text zurück). Die Protokollversion bleibt; ältere Gateways antworten mit „bitte aktualisieren“, der Knopf erklärt dann, was fehlt.
+- **App:** Mikrofon-Knopf im Erfassen-Feld und bei „Fragen“, immer sichtbar; bietet das Gateway kein Sprachmodell an, sagt er, was fehlt. Aufgenommen wird WAV, 16 kHz, mono, höchstens 5 Minuten. Der rote Knopf beendet die Aufnahme und legt den Text ins Feld, der Pfeil daneben schickt ihn gleich ab. Schlägt es fehl, bleibt die Aufnahme zum Wiederholen da.
 - **Datenschutz:** Die Aufnahme geht verschlüsselt ans Gateway und von dort im Klartext an das Sprachmodell. Das Gateway speichert sie nicht und schreibt keine Inhalte ins Protokoll.
 
 ### Gateway als Plugin mit MCP-Server
@@ -289,7 +289,7 @@ flowchart LR
   "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
   "name": "mindpalace-gateway",
   "displayName": "Mindpalace Gateway",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Encrypted sync and access to your own AI for Mindpalace devices",
   "license": "MIT"
 }
@@ -308,7 +308,7 @@ flowchart LR
         "run", "-i", "--rm",
         "-v", "mindpalace-gateway:/data",
         "-e", "AI_BASE_URL", "-e", "AI_MODEL", "-e", "AI_API_KEY", "-e", "RELAY_URL",
-        "ghcr.io/mosescommitsfraud/mindpalace-gateway:0.2.0", "mcp"
+        "ghcr.io/mosescommitsfraud/mindpalace-gateway:0.3.0", "mcp"
       ]
     }
   }
@@ -418,7 +418,7 @@ Einträge   Themen   ( + )   Fragen   Mehr
 - **Fragen:** KI-Chat mit Verweisen auf Einträge.
 - **Mehr:** Personen, Archiv, Papierkorb, Einstellungen, KI, Geräte koppeln. Ohne eingerichtete KI erklärt „Fragen“ die Möglichkeiten und bietet die normale Suche an.
 
-**Erfassen:** Die Notiz ist sofort gespeichert, danach formuliert die KI sie aus. Ohne eingerichtete KI ist sie ein normaler Eintrag, den der Nutzer selbst einsortiert, ohne Wartestatus. Ist die KI nur gerade nicht erreichbar, bleibt sie als Rohtext und wird später nachgeholt. Wer den Eintrag inzwischen geändert hat, behält seine Fassung, genau wie bei der Schnellerfassung am PC. Damit nur ein Gerät ausformuliert, übernimmt das erfassende Gerät.
+**Erfassen:** Mit KI gibt es nur ein Feld und die Themenwahl („Thema: automatisch“); Titel, Termin, Priorität, Schritte und Thema legt die KI fest. Danach zeigt dasselbe Fenster das Ergebnis zum Anpassen. Die Notiz ist sofort gespeichert, danach formuliert die KI sie aus. Ohne eingerichtete KI ist sie ein normaler Eintrag, den der Nutzer selbst einsortiert, ohne Wartestatus. Ist die KI nur gerade nicht erreichbar, bleibt sie als Rohtext und wird später nachgeholt. Wer den Eintrag inzwischen geändert hat, behält seine Fassung, genau wie bei der Schnellerfassung am PC. Damit nur ein Gerät ausformuliert, übernimmt das erfassende Gerät.
 
 ### 8.2 Funktionen
 
@@ -462,11 +462,17 @@ Einträge   Themen   ( + )   Fragen   Mehr
 
 ### 8.4 Gestaltung
 
-Seit 0.3.0 wirkt die App wie eine App von Apple: Alles, was man antippt, ist Liquid Glass, und alle Symbole sind SF Symbols. Von Mindpalace bleiben Schrift, Farbschemata und App-Icon.
+Seit 0.3.0 gilt: Bedienung wie bei Apple, Ruhe wie bei [opencode-mobile](https://github.com/anomalyco/opencode-mobile) (nur Ideen, eigener Code), und auf den ersten Blick dieselbe App wie am PC.
 
-- **Glas:** Leisten, Knöpfe, Filter, Themenkarten und Auswahlen. Dahinter liegt ein weicher Farbverlauf des Farbschemas (`Backdrop`), damit das Glas etwas zu brechen hat. Gewähltes ist mit der Textfarbe gefüllt.
-- **Listen:** leicht durchscheinende Flächen auf dem Verlauf, kein Glas in jeder Zeile. Glas auf Glas wird unruhig und schlecht lesbar.
-- **Bausteine statt Einzellösungen:** `glass()`, `PlateButton`, `GroupHeader`, `EmptyPlace` in `ios/Mindpalace/Design/Surfaces.swift`, Kreis zum Abhaken und Priorität in `Marks.swift`.
+- **Glas nur für das, was man antippt:** untere Leiste mit dem Plus in der Ecke, Knöpfe, Filter, Eingabefeld. Der Hintergrund ist eine ruhige Fläche ohne Verlauf, Inhalte liegen nie auf Glas.
+- **Listen** stehen direkt auf dem Hintergrund, mit Haarlinien dazwischen. Karten und Gruppen haben eine feine Kante wie am PC.
+- **Erkennungszeichen der Desktop-App:** Logo mit Schriftzug über der Liste, eckige Haken in Textfarbe, Prioritätsbalken und rotes Quadrat für „Dringend“, farbige Personenkürzel (gleiche Farbe wie am PC, `Palette.person`), Gruppennamen in kleinen Mono-Versalien, Termine und Zahlen in Geist Mono, Fortschritt als schmale Linie mit „3/8“.
+- **Die KI ist eine Kugel aus Punkten** (`Orb`), frei auf der Seite, ohne Scheibe oder Rahmen: Sie glimmt in Ruhe, folgt beim Diktat der Stimme und kreist, während sie arbeitet. Punkte gibt es nur dort, nicht für Aufgaben oder Zahlen.
+- **Diktat** zeigt dieselbe Pille mit neun Balken wie die Desktop-App (`VoicePill`, dort `level_plate`).
+- **Erfassen** ist eine ganze Seite. Alle Knöpfe liegen in einer Leiste, die hinter der Tastatur weitergeht (`KeyboardDock`), damit beide ein Stück sind.
+- **Keine Sparkles für KI.** In den Einstellungen steht `brain`, wie am PC. Einen Schalter „Mit KI“ gibt es nicht: Ist eine KI eingerichtet, formuliert sie aus; „Ohne KI sichern“ liegt hinter langem Drücken auf „Senden“.
+- **Bewegung:** Fragen fliegen aus dem Eingabefeld in den Chat, Antworten laufen Buchstabe für Buchstabe ein (`Arrival.swift`), Abgehaktes wird erst durchgestrichen und geht dann. Mit „Bewegung reduzieren“ entfällt das.
+- **Bausteine statt Einzellösungen:** `glass()`, `PlateButton`, `GroupHeader`, `EmptyPlace` in `ios/Mindpalace/Design/Surfaces.swift`, Haken, Priorität, Personenkürzel und Schriftzug in `Marks.swift`.
 - „Transparenz reduzieren“ und „Kontrast erhöhen“ in allen Farbschemata testen.
 
 | Token (`crates/app/src/theme.rs`) | Hell | Dunkel |
@@ -557,8 +563,8 @@ Phase 1 bis 4 ergeben die eigenständige App. Sie hängen weder von der PC-App n
 **Fertig, wenn** zwei PC-Instanzen mit getrenntem `MINDPALACE_USER_DATA` und eigenem Datenordner sauber synchronisieren, ohne je gleichzeitig zu laufen, und ein vorher eigenständig genutztes iPhone ohne Verlust dazukommt. **Nur mit Kopien echter Daten testen.**
 
 ### Phase 9: iPhone-Extras
-- [ ] Diktat über das Gateway, mit Mikrofon-Knopf beim Erfassen und Fragen (Abschnitt 6, in Arbeit seit 29.12.2026)
-- [ ] Neue Oberfläche: Liste, Abhaken mit Animation, Vorschau bei langem Drücken, Erfassen mit KI in einem Feld (in Arbeit seit 29.12.2026)
+- [x] Diktat über das Gateway, mit Mikrofon-Knopf beim Erfassen und Fragen (Abschnitt 6). Mit einem nachgestellten Sprachmodell getestet, mit einem echten noch nicht
+- [x] Neue Oberfläche: Liste, Abhaken mit Animation, Vorschau bei langem Drücken, Erfassen mit KI in einem Feld, Erkennungszeichen der Desktop-App (8.4)
 - [ ] Teilen-Menü, Widget, Siri und Aktionstaste
 - [ ] Direkter Abgleich ohne Gateway (5.4), falls gewünscht
 - [ ] Stille Push-Nachrichten ohne Inhalt. Der Apple-Schlüssel dafür gehört zum Herausgeber der App; fremde Gateways brauchen einen eigenen App-Build oder verzichten darauf

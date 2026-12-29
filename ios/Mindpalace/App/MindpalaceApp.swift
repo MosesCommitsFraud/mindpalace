@@ -48,9 +48,9 @@ private struct StartView: View {
         case .failure(let error):
             // Never start empty over a palace that could not be read
             ScrollView {
-                EmptyPlace(title: "Dein Palace lässt sich nicht öffnen", text: "\(message(of: error)) Es wurde nichts verändert oder gelöscht.")
+                EmptyPlace(icon: "exclamationmark.triangle", title: "Dein Palace lässt sich nicht öffnen", text: "\(message(of: error)) Es wurde nichts verändert oder gelöscht.")
             }
-            .background(Color.canvas)
+            .background { Backdrop() }
         }
     }
 }

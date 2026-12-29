@@ -16,6 +16,16 @@ ai_api_key = ""
 # true for servers that ignore response_format; `gateway check` tells. [AI_SCHEMA_IN_PROMPT]
 ai_schema_in_prompt = false
 
+# A server that turns speech into text (/v1/audio/transcriptions), for the microphone button in the app.
+# Usually a model of its own on another port. Without one the button does not appear. [DICTATION_BASE_URL]
+dictation_base_url = ""
+
+# Empty = the first model the server names. [DICTATION_MODEL]
+dictation_model = ""
+
+# [DICTATION_API_KEY]
+dictation_api_key = ""
+
 # Empty = the public iroh relays, an https:// address = one's own relay,
 # "off" = no relay, for devices in the same network only. [RELAY_URL]
 relay_url = ""

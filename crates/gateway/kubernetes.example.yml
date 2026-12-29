@@ -20,13 +20,17 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 65532, fsGroup: 65532 }
       containers:
         - name: gateway
-          image: ghcr.io/mosescommitsfraud/mindpalace-gateway:0.2.0
+          image: ghcr.io/mosescommitsfraud/mindpalace-gateway:0.3.0
           env:
             - { name: AI_BASE_URL, value: "http://ki-server.example:8000/v1" }
+            # speech to text for the microphone button; leave out if there is none
+            - { name: DICTATION_BASE_URL, value: "http://ki-server.example:8001/v1" }
             # what one person may store; the volume above has to fit everybody
             - { name: STORAGE_LIMIT_MB, value: "1024" }
             - name: AI_API_KEY
               valueFrom: { secretKeyRef: { name: mindpalace-gateway, key: ai-api-key, optional: true } }
+            - name: DICTATION_API_KEY
+              valueFrom: { secretKeyRef: { name: mindpalace-gateway, key: dictation-api-key, optional: true } }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           volumeMounts: [{ name: data, mountPath: /data }]
       volumes:

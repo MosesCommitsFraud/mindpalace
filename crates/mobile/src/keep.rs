@@ -84,6 +84,8 @@ pub struct Proposal {
     pub before: Entry,
     /// Further entries the AI made of the same note.
     pub added: Vec<String>,
+    /// Topics that did not exist before. Those still empty in the end go away again.
+    pub new_topics: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, uniffi::Enum)]
@@ -128,6 +130,8 @@ pub struct Pairing {
     pub waiting: Option<String>,
     pub device_name: String,
     pub last_sync: i64,
+    /// The gateway turns speech into text; as it said last.
+    pub dictation: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

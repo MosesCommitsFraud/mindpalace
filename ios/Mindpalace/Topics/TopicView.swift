@@ -34,10 +34,10 @@ struct TopicView: View {
             }
             if groups.isEmpty {
                 if filter != nil {
-                    EmptyPlace(title: "Nichts dabei", text: "Für diesen Filter gibt es hier keine Einträge.")
+                    EmptyPlace(icon: "line.3.horizontal.decrease", title: "Nichts dabei", text: "Für diesen Filter gibt es hier keine Einträge.")
                         .bareRow()
                 } else if children.isEmpty {
-                    EmptyPlace(title: "Keine Einträge", text: "Was du hier erfasst, landet direkt in diesem Thema.") {
+                    EmptyPlace(icon: "tray", title: "Keine Einträge", text: "Was du hier erfasst, landet direkt in diesem Thema.") {
                         Button("Erfassen") { capturing = true }
                             .buttonStyle(PlateButton(filled: true))
                     }
@@ -49,7 +49,8 @@ struct TopicView: View {
                     // a filter also shows entries of subtopics, so the row says where they lie
                     ForEach(group.entries) { EntryRow(entry: $0, showsTopic: filter != nil && $0.topicID != id) }
                 } header: {
-                    GroupHeader(title: group.label, count: group.entries.count)
+                    GroupHeader(title: group.label, color: group.id == .overdue ? .danger : .inkMuted, count: group.entries.count)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 6, trailing: 4))
                 }
             }
         }
@@ -88,9 +89,9 @@ private struct TopicMenu: View {
     var body: some View {
         Menu {
             Button("Bearbeiten", systemImage: "pencil") { edit(TopicDraft(topic)) }
-            Button("Unterthema anlegen", systemImage: "plus.square.on.square") { edit(TopicDraft(parentID: topic.id)) }
+            Button("Unterthema anlegen", systemImage: "folder.badge.plus") { edit(TopicDraft(parentID: topic.id)) }
             if store.aiReady {
-                Button(topic.summary == nil ? "Zusammenfassen" : "Neu zusammenfassen", systemImage: "text.alignleft") {
+                Button(topic.summary == nil ? "Zusammenfassen" : "Neu zusammenfassen", systemImage: "text.line.3.summary") {
                     summarizing = true
                     Task {
                         await store.summarize(topic.id)
@@ -146,7 +147,7 @@ private struct FigureTile: View {
         Button { selection = selected ? nil : filter } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(count, format: .number)
-                    .font(.mono(.title2, weight: .medium))
+                    .font(.mono(.title3, weight: .medium))
                     .foregroundStyle(selected ? .onInk : count == 0 ? .inkFaint : color)
                 Text(label)
                     .font(.ui(.caption, weight: .medium))
@@ -156,9 +157,8 @@ private struct FigureTile: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .background(selected ? Color.ink : .card, in: .rect(cornerRadius: 16))
-            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(selected ? .clear : .line) }
-            .contentShape(.rect(cornerRadius: 16))
+            .contentShape(.rect(cornerRadius: 18))
+            .glass(.rect(cornerRadius: 18), filled: selected)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])

@@ -7,7 +7,7 @@ struct PeopleView: View {
     var body: some View {
         List {
             if store.people.isEmpty {
-                EmptyPlace(title: "Noch keine Personen", text: "Mit einem Kürzel wie @EM weist du Aufgaben jemandem zu.") {
+                EmptyPlace(icon: "person.2", title: "Noch keine Personen", text: "Mit einem Kürzel wie @EM weist du Aufgaben jemandem zu.") {
                     Button("Person anlegen") { editing = PersonDraft() }
                         .buttonStyle(PlateButton(filled: true))
                 }
@@ -35,11 +35,8 @@ private struct PersonRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(verbatim: person.id)
-                .font(.mono(.footnote, weight: .medium))
-                .padding(.horizontal, 8)
-                .frame(minWidth: 38, minHeight: 30)
-                .background(Color.fill, in: .rect(cornerRadius: 8))
+            PersonTag(code: person.id, style: .footnote)
+                .frame(minWidth: 38, alignment: .leading)
             Text(verbatim: person.name)
             if person.isMe {
                 Text("Ich")
@@ -48,9 +45,10 @@ private struct PersonRow: View {
             }
             Spacer()
             Text(person.open, format: .number)
-                .font(.mono(.footnote))
+                .font(.ui(.subheadline))
+                .monospacedDigit()
                 .foregroundStyle(.inkMuted)
-                .accessibilityLabel(person.open == 1 ? "1 offene Aufgabe" : "\(person.open) offene Aufgaben")
+                .accessibilityLabel("\(person.open) offene Aufgaben")
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
@@ -100,7 +98,7 @@ private struct PersonEditor: View {
                 .plateRow()
             }
             .scrollContentBackground(.hidden)
-            .background(Color.canvas)
+            .background { Backdrop() }
             .navigationTitle(draft.old == nil ? "Neue Person" : "Person bearbeiten")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -136,7 +134,7 @@ struct ArchiveView: View {
         let topics = store.topics.filter { $0.archived && store.topic($0.parentID)?.archived != true }
         List {
             if entries.isEmpty && topics.isEmpty {
-                EmptyPlace(title: "Archiv ist leer", text: "Archiviertes stört nicht mehr, bleibt aber erhalten.")
+                EmptyPlace(icon: "archivebox", title: "Archiv ist leer", text: "Archiviertes stört nicht mehr, bleibt aber erhalten.")
                     .bareRow()
             }
             if !topics.isEmpty {
@@ -170,7 +168,7 @@ struct TrashView: View {
     var body: some View {
         List {
             if store.trash.isEmpty {
-                EmptyPlace(title: "Papierkorb ist leer", text: "Gelöschtes liegt hier, bis du es endgültig entfernst.")
+                EmptyPlace(icon: "trash", title: "Papierkorb ist leer", text: "Gelöschtes liegt hier, bis du es endgültig entfernst.")
                     .bareRow()
             }
             ForEach(store.trash) { item in
@@ -231,7 +229,7 @@ struct TidyView: View {
         let topics = store.sameTopics()
         List {
             if pairs.isEmpty && topics.isEmpty {
-                EmptyPlace(title: "Alles aufgeräumt", text: "Hier erscheinen Einträge, die dasselbe sagen, und Themen, die es doppelt gibt.")
+                EmptyPlace(icon: "checkmark.circle", title: "Alles aufgeräumt", text: "Hier erscheinen Einträge, die dasselbe sagen, und Themen, die es doppelt gibt.")
                     .bareRow()
             }
             ForEach(topics) { pair in

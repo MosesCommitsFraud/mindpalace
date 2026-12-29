@@ -54,7 +54,7 @@ private struct ResourceRow: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(verbatim: resource.name).lineLimit(2)
                         HStack(spacing: 6) {
-                            Text(size, format: .byteCount(style: .memory, spellsOutZero: false)).font(.mono(.caption))
+                            Text(size, format: .byteCount(style: .memory, spellsOutZero: false)).monospacedDigit()
                             if !resource.isHere { Text("Wird beim Öffnen geladen") }
                         }
                         .font(.ui(.caption))
