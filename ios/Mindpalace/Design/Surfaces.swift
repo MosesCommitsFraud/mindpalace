@@ -85,7 +85,7 @@ extension View {
 /// An icon in a circle, big enough to hit. Glass where it stands on a page; on glass it is soft or bare, because
 /// glass on glass turns grey.
 struct RoundIcon: View {
-    enum Style { case soft, plain, glass, filled, record }
+    enum Style { case soft, plain, faint, glass, filled, record }
 
     let icon: String
     var style = Style.soft
@@ -100,7 +100,7 @@ struct RoundIcon: View {
             switch style {
             case .glass: face.frame(width: 44, height: 44).glass(.circle)
             case .soft: face.frame(width: 44, height: 44).background(Color.fill, in: .circle)
-            case .plain: face
+            case .plain, .faint: face
             case .filled: face.frame(width: 36, height: 36).background(Color.ink, in: .circle)
             case .record: face.frame(width: 36, height: 36).background(Color.danger, in: .circle)
             }
@@ -112,6 +112,7 @@ struct RoundIcon: View {
     private var foreground: Color {
         switch style {
         case .soft, .plain, .glass: .ink
+        case .faint: .inkMuted
         case .filled: .onInk
         case .record: .canvas
         }

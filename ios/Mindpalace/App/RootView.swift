@@ -111,7 +111,12 @@ private struct DeviceRequests: ViewModifier {
 private extension TabRole {
     /// Stands in a glass circle of its own beside the bar. Before iOS 27 only the search could do that.
     static var apart: TabRole {
+        // Xcode 26 does not know it yet, and the CI builds with that
+        #if compiler(>=6.4)
         if #available(iOS 27, *) { .prominent } else { .search }
+        #else
+        .search
+        #endif
     }
 }
 

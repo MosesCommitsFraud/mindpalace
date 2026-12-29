@@ -4,11 +4,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The ways to a file: camera, photos and the Files app. What is chosen is copied and handed over.
-struct AttachMenu<MenuLabel: View>: View {
+struct AttachMenu<More: View, MenuLabel: View>: View {
     @Environment(PalaceStore.self) private var store
-    /// Offers a step as well, where there is a place for one.
-    var addStep: (() -> Void)?
     let add: ([PickedFile]) -> Void
+    /// What else can be added here, above the files.
+    @ViewBuilder let more: More
     @ViewBuilder let label: MenuLabel
     @State private var shooting = false
     @State private var choosingPhotos = false
@@ -18,10 +18,7 @@ struct AttachMenu<MenuLabel: View>: View {
 
     var body: some View {
         Menu {
-            if let addStep {
-                Button("Schritt hinzufügen", systemImage: "checklist", action: addStep)
-                Divider()
-            }
+            more
             Button("Dateien", systemImage: "folder") { choosingFiles = true }
             Button("Fotos und Videos", systemImage: "photo.on.rectangle") { choosingPhotos = true }
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
@@ -72,6 +69,12 @@ struct AttachMenu<MenuLabel: View>: View {
             }
         }
         if !files.isEmpty { add(files) }
+    }
+}
+
+extension AttachMenu where More == EmptyView {
+    init(add: @escaping ([PickedFile]) -> Void, @ViewBuilder label: () -> MenuLabel) {
+        self.init(add: add, more: { EmptyView() }, label: label)
     }
 }
 

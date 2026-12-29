@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Quick capture: one piece of glass over the keyboard that holds the words and grows with them. With an AI the words are
 /// enough: it finds title, date, priority, steps and topic, and what it made can be changed right away. Without one, the
-/// choices stand above it as small pills.
+/// choices are icons in the same field, and only what was chosen is written out.
 struct CaptureView: View {
     private enum Stage: Equatable {
         case writing
@@ -67,6 +67,7 @@ private struct NotePage: View {
     let send: (_ useAI: Bool) -> Void
     @State private var writing = false
     @FocusState private var step: Subtask.ID?
+    @State private var choosingDate: DateChoice?
 
     private var typing: Bool { writing || step != nil }
 
@@ -78,13 +79,10 @@ private struct NotePage: View {
                     .contentShape(.rect)
                     .onTapGesture { if typing { Keyboard.close() } else { writing = true } }
                 // the words take the room they need, the greeting gets what is left
-                VStack(spacing: 2) {
-                    if !usesAI { CaptureDetails(note: $note, edge: typing ? 8 : 16) }
-                    composer
-                        .padding(.horizontal, typing ? 8 : 16)
-                }
-                .padding(.bottom, 8)
-                .layoutPriority(1)
+                composer
+                    .padding(.horizontal, typing ? 8 : 16)
+                    .padding(.bottom, 8)
+                    .layoutPriority(1)
             }
             .animation(.snappy(duration: 0.25), value: typing)
             .background { Backdrop() }
@@ -97,6 +95,7 @@ private struct NotePage: View {
             }
         }
         .onAppear { writing = true }
+        .sheet(item: $choosingDate) { DateSheet(choice: $0, note: $note) }
     }
 
     private var composer: some View {
@@ -104,6 +103,10 @@ private struct NotePage: View {
             GrowingScroll {
                 CapturePaper(note: $note, usesAI: usesAI, writing: $writing, step: $step, addStep: addStep)
                     .padding(EdgeInsets(top: 14, leading: 16, bottom: 6, trailing: 16))
+            }
+            if !usesAI {
+                CaptureFacts(note: $note, choosingDate: $choosingDate)
+                    .padding(.horizontal, 16)
             }
             ZStack {
                 if dictation.isActive {
@@ -123,12 +126,18 @@ private struct NotePage: View {
 
     private var actions: some View {
         HStack(spacing: 0) {
-            AttachMenu(addStep: usesAI ? nil : { addStep() }, add: { note.files += $0 }) {
+            AttachMenu {
+                note.files += $0
+            } more: {
+                if !usesAI { RareChoices(note: $note, choosingDate: $choosingDate, addStep: addStep) }
+            } label: {
                 RoundIcon(icon: "plus", style: .plain)
             }
             .accessibilityLabel("Hinzufügen")
             if usesAI {
-                TopicField(topicID: $note.topicID, none: "Thema: automatisch", noneIcon: "folder.badge.gearshape", isBare: true)
+                TopicField(topicID: $note.topicID)
+            } else {
+                CaptureChoices(note: $note, choosingDate: $choosingDate)
             }
             Spacer(minLength: 0)
             MicButton(dictation: dictation)
@@ -231,6 +240,13 @@ private struct CapturePaper: View {
     let addStep: () -> Void
 
     var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            if !usesAI { KindMark(note: $note) }
+            words
+        }
+    }
+
+    private var words: some View {
         VStack(alignment: .leading, spacing: 10) {
             PaperEditor(text: $note.text, isFocused: $writing, titled: !usesAI)
                 .overlay(alignment: .topLeading) {
@@ -308,133 +324,23 @@ private struct CaptureFile: View {
     }
 }
 
-/// Every choice by hand in one line that scrolls: open one, pick, and it shows what was picked.
-private struct CaptureDetails: View {
-    @Environment(PalaceStore.self) private var store
-    @Binding var note: Note
-    let edge: CGFloat
-
-    /// Choosing something only tasks have makes it a task.
-    private func task<T>(_ path: WritableKeyPath<Note, T>) -> Binding<T> {
-        Binding {
-            note[keyPath: path]
-        } set: { new in
-            note[keyPath: path] = new
-            if note.kind == .thought && note.hasTaskDetails { note.kind = .task }
-        }
-    }
-
-    var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                KindTile(note: $note)
-                DueTile(due: task(\.due))
-                PriorityTile(priority: task(\.priority))
-                TopicField(topicID: $note.topicID, none: "Ohne Thema", noneIcon: "tray")
-                if !store.people.isEmpty {
-                    Menu {
-                        PeopleToggles(people: store.people, assignees: task(\.assignees))
-                    } label: {
-                        MoreTile(icon: "person", title: "Person", value: note.assignees.isEmpty ? nil : note.assignees.joined(separator: ", "))
-                    }
-                    .menuActionDismissBehavior(.disabled)
-                }
-                ReminderTile(date: task(\.remindAt))
-                Menu {
-                    RepeatPicker(recurrence: task(\.recurrence))
-                } label: {
-                    MoreTile(icon: "repeat", title: "Wiederholen", value: note.recurrence.map { String(localized: $0.label) })
-                }
-            }
-            .padding(.horizontal, edge)
-        }
-        .scrollIndicators(.hidden)
-        // the glass throws a shadow and swells when it is touched
-        .scrollClipDisabled()
-    }
-}
-
-/// Thought or task: a tap changes it.
-private struct KindTile: View {
-    @Binding var note: Note
-
-    var body: some View {
-        let isTask = (note.kind ?? (note.hasTaskDetails ? .task : .thought)) == .task
-        Button {
-            note.kind = isTask ? .thought : .task
-            if isTask {
-                (note.priority, note.due, note.recurrence, note.remindAt, note.assignees, note.subtasks) = (.none, nil, nil, nil, [], [])
-            }
-        } label: {
-            HStack(spacing: 7) {
-                Image(systemName: isTask ? "checkmark.square" : "lightbulb")
-                    .contentTransition(.symbolEffect(.replace))
-                Text(isTask ? "Aufgabe" : "Gedanke")
-            }
-            .font(.ui(.subheadline, weight: .medium))
-            .modifier(Pill())
-        }
-        .buttonStyle(.plain)
-        .sensoryFeedback(.selection, trigger: isTask)
-        .accessibilityHint("Wechselt zwischen Aufgabe und Gedanke")
-    }
-}
-
-private struct DueTile: View {
-    @Binding var due: Date?
-    @State private var choosing = false
-
-    var body: some View {
-        Menu {
-            Button("Heute") { due = .at(days: 0) }
-            Button("Morgen") { due = .at(days: 1) }
-            Button("In 1 Woche") { due = .at(days: 7) }
-            Button("Datum wählen …") { choosing = true }
-            if due != nil { Button("Entfernen", role: .destructive) { due = nil } }
-        } label: {
-            MoreTile(icon: "calendar", title: "Fällig", value: due.map(dueLabel))
-        }
-        .sheet(isPresented: $choosing) {
-            DateSheet(title: "Fällig", date: due ?? .now, withTime: false, isSet: due != nil) { due = $0 }
-        }
-    }
-}
-
-private struct PriorityTile: View {
-    @Binding var priority: Priority
-
-    var body: some View {
-        Menu {
-            Picker("Priorität", selection: $priority) {
-                ForEach(Priority.allCases) { Text($0.label).tag($0) }
-            }
-        } label: {
-            MoreTile(icon: "chart.bar", title: "Priorität", value: priority == .none ? nil : String(localized: priority.label))
-        }
-    }
-}
-
-/// The topic, chosen from all with their full paths.
+/// The topic for the AI, or its own choice.
 private struct TopicField: View {
     @Environment(PalaceStore.self) private var store
     @Binding var topicID: Topic.ID?
-    let none: LocalizedStringResource
-    let noneIcon: String
-    /// Inside the glass of the field: only the words.
-    var isBare = false
 
     var body: some View {
         let topic = store.topic(topicID)
         Menu {
-            TopicChoices(none: none, noneIcon: noneIcon) { topicID = $0 }
+            TopicChoices(none: "Thema: automatisch", noneIcon: "folder.badge.gearshape") { topicID = $0 }
         } label: {
             HStack(spacing: 7) {
                 if let topic {
                     TopicIcon(name: topic.icon, size: 16)
                     Text(verbatim: topic.path).truncationMode(.head)
                 } else {
-                    Image(systemName: noneIcon).imageScale(.small).accessibilityHidden(true)
-                    Text(none)
+                    Image(systemName: "folder.badge.gearshape").imageScale(.small).accessibilityHidden(true)
+                    Text("Thema: automatisch")
                 }
                 Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(.inkFaint).accessibilityHidden(true)
             }
@@ -442,153 +348,9 @@ private struct TopicField: View {
             .foregroundStyle(topic == nil ? .inkMuted : .ink)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
-            .modifier(Pill(isBare: isBare))
+            .padding(.horizontal, 4)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
         }
-    }
-}
-
-/// One choice above the field: slim glass that is easy to hit, filled with ink once it was made.
-private struct Pill: ViewModifier {
-    var filled = false
-    var isBare = false
-
-    func body(content: Content) -> some View {
-        let face = content
-            .foregroundStyle(filled ? .onInk : .ink)
-            .padding(.horizontal, isBare ? 4 : 13)
-            .frame(minHeight: 36)
-            .contentShape(.capsule)
-        ZStack {
-            if isBare { face } else { face.glass(filled: filled) }
-        }
-        .padding(.vertical, 4)
-        .contentShape(.rect)
-    }
-}
-
-private struct ReminderTile: View {
-    @Binding var date: Date?
-    @State private var choosing = false
-
-    var body: some View {
-        Menu {
-            Button("In einer Stunde") { date = .now.addingTimeInterval(3600) }
-            if let evening = Date.at(days: 0, hour: 18), evening > .now {
-                Button("Heute Abend, \(evening.formatted(date: .omitted, time: .shortened))") { date = evening }
-            }
-            if let morning = Date.at(days: 1, hour: 9) {
-                Button("Morgen früh, \(morning.formatted(date: .omitted, time: .shortened))") { date = morning }
-            }
-            Button("Datum wählen …") { choosing = true }
-            if date != nil { Button("Entfernen", role: .destructive) { date = nil } }
-        } label: {
-            MoreTile(icon: "bell", title: "Erinnern", value: date.map(momentLabel))
-        }
-        .sheet(isPresented: $choosing) {
-            DateSheet(title: "Erinnerung", date: date ?? .at(days: 1, hour: 9) ?? .now, withTime: true, isSet: date != nil) { date = $0 }
-        }
-    }
-}
-
-private struct MoreTile: View {
-    let icon: String
-    let title: LocalizedStringResource
-    let value: String?
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: icon).imageScale(.small).accessibilityHidden(true)
-            if let value { Text(verbatim: value) } else { Text(title) }
-        }
-        .font(.ui(.subheadline, weight: .medium))
-        .lineLimit(1)
-        .fixedSize()
-        .modifier(Pill(filled: value != nil))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(title))
-        .accessibilityValue(value ?? "")
-    }
-}
-
-private extension Date {
-    static func at(days: Int, hour: Int = 0) -> Date? {
-        let calendar = Calendar.current
-        return calendar.date(byAdding: .day, value: days, to: .now).flatMap { calendar.date(bySettingHour: hour, minute: 0, second: 0, of: $0) }
-    }
-}
-
-struct RepeatPicker: View {
-    @Binding var recurrence: Recurrence?
-
-    var body: some View {
-        Picker("Wiederholung", selection: $recurrence) {
-            Text("Nicht wiederholen").tag(Recurrence?.none)
-            ForEach(Recurrence.choices, id: \.self) { Text($0.label).tag(Recurrence?.some($0)) }
-            // an unusual rule from another device stays selectable
-            if let recurrence, !Recurrence.choices.contains(recurrence) {
-                Text(recurrence.label).tag(Recurrence?.some(recurrence))
-            }
-        }
-    }
-}
-
-struct PeopleToggles: View {
-    let people: [Person]
-    @Binding var assignees: [Person.ID]
-
-    var body: some View {
-        ForEach(people) { person in
-            Toggle(isOn: Binding {
-                assignees.contains(person.id)
-            } set: { on in
-                if on { assignees.append(person.id) } else { assignees.removeAll { $0 == person.id } }
-            }) {
-                Text(verbatim: person.name.isEmpty ? person.id : "\(person.name) (\(person.id))")
-            }
-        }
-    }
-}
-
-private struct DateSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    let title: LocalizedStringResource
-    @State var date: Date
-    let withTime: Bool
-    var isSet = false
-    let choose: (Date?) -> Void
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                DatePicker(selection: $date, displayedComponents: withTime ? [.date, .hourAndMinute] : .date) { Text(title) }
-                    .datePickerStyle(.graphical)
-                    .padding(.horizontal)
-            }
-            .safeAreaInset(edge: .bottom) {
-                if isSet {
-                    Button("Datum entfernen", role: .destructive) {
-                        choose(nil)
-                        dismiss()
-                    }
-                    .foregroundStyle(.danger)
-                    .padding()
-                }
-            }
-            .navigationTitle(Text(title))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Abbrechen", systemImage: "xmark", role: .cancel) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Übernehmen", systemImage: "checkmark") {
-                        choose(date)
-                        dismiss()
-                    }
-                }
-            }
-        }
-        .paper()
-        .presentationDetents([.height(560), .large])
     }
 }
