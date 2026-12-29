@@ -23,9 +23,13 @@ final class AskDraft {
     var isWriting = false
     /// The tab bar has made itself small.
     var barIsSmall = false
+    /// The chat goes on below what is on screen.
+    var hasMoreBelow = false
 
     var isEmpty: Bool { text.allSatisfy(\.isWhitespace) }
     var isOpen: Bool { isWriting || dictation.isActive }
+    /// The button to the end of the chat: only where there is a way to go, and not beside a small bar.
+    var showsArrow: Bool { isOnPage && hasMoreBelow && (isOpen || !barIsSmall) }
 
     func send(with store: PalaceStore) {
         ask(text, with: store)
@@ -81,6 +85,13 @@ private struct ChatPage: View {
                     .padding(.vertical, 20)
             }
         }
+        // the distance and not just yes or no: of two changes in one frame SwiftUI reports only the first, and a yes that
+        // was taken back at once would stay
+        .onScrollGeometryChange(for: CGFloat.self) { g in
+            (g.contentSize.height - g.visibleRect.maxY + g.contentInsets.bottom).rounded()
+        } action: { _, below in
+            if draft.hasMoreBelow != (below > 24) { draft.hasMoreBelow = below > 24 }
+        }
         // an earlier chat opens at its end
         .id(store.chatID)
         .scrollPosition($position)
@@ -101,14 +112,14 @@ private struct ChatPage: View {
         .overlay(alignment: .bottomTrailing) {
             // floats over the text and never moves it
             ZStack {
-                if !store.chat.isEmpty && (draft.isOpen || !draft.barIsSmall) {
+                if draft.showsArrow {
                     Button { withAnimation(.smooth(duration: 0.5)) { position.scrollTo(edge: .bottom) } } label: { RoundIcon(icon: "arrow.down", style: .glass) }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Zum Ende")
                         .transition(.opacity.combined(with: .scale(scale: 0.8)))
                 }
             }
-            .animation(.snappy(duration: 0.25), value: draft.barIsSmall)
+            .animation(.snappy(duration: 0.25), value: draft.showsArrow)
             // right above the send button, which is right above the plus
             .padding(.trailing, draft.isWriting ? 12 : draft.isOpen ? 20 : 30)
             .padding(.bottom, 8)

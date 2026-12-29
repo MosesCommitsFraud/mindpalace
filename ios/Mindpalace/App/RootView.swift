@@ -144,7 +144,6 @@ final class Navigator {
 
 /// The navigation stack of one tab with all destinations and the undo message.
 private struct TabRoot<Content: View>: View {
-    @Environment(PalaceStore.self) private var store
     @Environment(AskDraft.self) private var askDraft
     @State private var navigator = Navigator(path: Route.launchPath)
     @Namespace private var cards
@@ -157,11 +156,8 @@ private struct TabRoot<Content: View>: View {
         }
         .environment(navigator)
         .environment(\.topicCards, cards)
-        .safeAreaInset(edge: .bottom) { UndoToast(aboveBar: navigator.showsEntry || showsArrow) }
+        .safeAreaInset(edge: .bottom) { UndoToast(aboveBar: navigator.showsEntry || askDraft.showsArrow) }
     }
-
-    /// The button to the end of the chat stands where a message would appear.
-    private var showsArrow: Bool { askDraft.isOnPage && !store.chat.isEmpty }
 }
 
 enum Route: Hashable {
@@ -183,6 +179,7 @@ enum Route: Hashable {
         case "data": [.data]
         case "storage": [.storage]
         case "look": [.look]
+        case "about": [.about]
         default: []
         }
     }

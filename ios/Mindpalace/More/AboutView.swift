@@ -1,14 +1,15 @@
 import SwiftUI
 
 struct AboutView: View {
-    private var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    private func info(_ key: String) -> String {
+        Bundle.main.object(forInfoDictionaryKey: key) as? String ?? ""
     }
 
     var body: some View {
         List {
             Section {
-                LabeledContent("Version") { Text(version).font(.mono(.subheadline)) }
+                LabeledContent("Version") { Text(verbatim: info("CFBundleShortVersionString")).font(.mono(.subheadline)) }
+                LabeledContent("Build") { Text(verbatim: info("CFBundleVersion")).font(.mono(.subheadline)) }
             } footer: {
                 GroupFooter(text: "Deine Daten liegen auf diesem iPhone. Sie verlassen es nur, wenn du ein Gerät koppelst oder eine KI einrichtest. Kein Konto, keine Werbung, keine Auswertung.")
             }

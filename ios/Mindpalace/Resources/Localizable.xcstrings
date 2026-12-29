@@ -913,6 +913,16 @@
         }
       }
     },
+    "Build" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Build"
+          }
+        }
+      }
+    },
     "Chats durchsuchen" : {
       "localizations" : {
         "en" : {
