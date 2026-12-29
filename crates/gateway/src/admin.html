@@ -423,8 +423,8 @@ function render() {
       h('button', { class: 'right', disabled: state.busy, title: T.reload, 'aria-label': T.reload, onclick: () => run(async () => {}) }, '↻')),
     ...[state.error && h('p', { class: 'error', role: 'alert' }, state.error), state.note && h('p', { class: 'muted', role: 'status', style: 'margin-bottom:12px' }, state.note)].filter(Boolean),
     h('div', { role: 'tabpanel', 'aria-busy': String(state.busy) }, state.data ? TABS[state.tab]() : !state.error && h('p', { class: 'muted' }, T.loading)));
-  // the button that asked is gone: the keyboard goes on in the question
-  if (state.ask) document.querySelector('.ask[role=alertdialog] button')?.focus({ preventScroll: true });
+  // the button that asked is gone: the keyboard goes on in the question, where Enter must not delete at once
+  if (state.ask) document.querySelector('.ask[role=alertdialog] button:last-child')?.focus({ preventScroll: true });
 }
 
 (async () => {
