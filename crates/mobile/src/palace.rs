@@ -6,7 +6,7 @@ use crate::sync::SyncState;
 use crate::view::{self, GroupView, ListFilter, ReminderView, State};
 use mindpalace_link::Link;
 use mindpalace_palace::model::{ChatsFile, MindpalaceData};
-use mindpalace_palace::{chat, lists, storage, time};
+use mindpalace_palace::{lists, storage, time};
 use mindpalace_sync::{Flat, Replica, Step, flatten, normalize, unflatten};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -345,7 +345,8 @@ impl Palace {
             // The data first, then what is known about it: after a crash in between, the difference is found again.
             // The other way round, changes just received would look like deletions by the user.
             storage::save(&self.dir, &data)?;
-            storage::write_atomic(&self.dir.join(storage::CHATS_FILE), &chat::chats_to_json(&chats)?)?;
+            // All of them: what is missing after a start counts as deleted, on every device.
+            storage::write_atomic(&self.dir.join(storage::CHATS_FILE), &serde_json::to_vec(&chats)?)?;
             keep::write(&self.dir, keep::PHONE_FILE, &phone)?;
             if let Some(r) = &replica {
                 keep::write(&self.dir, keep::SYNC_FILE, r)?;

@@ -1,18 +1,62 @@
 {
   "sourceLanguage" : "de",
   "strings" : {
+    "CFBundleDisplayName" : {
+      "comment" : "Bundle display name",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mindpalace"
+          }
+        }
+      }
+    },
+    "CFBundleName" : {
+      "comment" : "Bundle name",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mindpalace"
+          }
+        }
+      }
+    },
     "NSCameraUsageDescription" : {
       "extractionState" : "manual",
       "localizations" : {
-        "de" : { "stringUnit" : { "state" : "translated", "value" : "Zum Scannen des Codes, mit dem du ein Gerät koppelst, und für Fotos, die du an Einträge anhängst." } },
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "To scan the code that pairs a device, and for photos you attach to entries." } }
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zum Scannen des Codes, mit dem du ein Gerät koppelst, und für Fotos, die du an Einträge anhängst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To scan the code that pairs a device, and for photos you attach to entries."
+          }
+        }
       }
     },
     "NSLocalNetworkUsageDescription" : {
       "extractionState" : "manual",
       "localizations" : {
-        "de" : { "stringUnit" : { "state" : "translated", "value" : "Um dein Gateway oder deinen KI-Server im eigenen Netz direkt zu erreichen." } },
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "To reach your gateway or your AI server directly in your own network." } }
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um dein Gateway oder deinen KI-Server im eigenen Netz direkt zu erreichen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To reach your gateway or your AI server directly in your own network."
+          }
+        }
       }
     }
   },

@@ -485,3 +485,17 @@ async fn files_travel_and_can_be_fetched_again() {
     router.shutdown().await.ok();
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// Leaving old chats out when saving would look like deleting them, and that travels to every device.
+#[tokio::test(flavor = "multi_thread")]
+async fn many_chats_survive_a_restart() {
+    let mut p = Phone::new();
+    p.core.set_ai(AiSettings { route: AiRoute::Apple, ..Default::default() }, None, true).unwrap();
+    for n in 0..60 {
+        p.core.open_chat(None);
+        p.core.ask(format!("Frage {n}"), false).await.unwrap();
+    }
+    assert_eq!(p.core.state().chats.len(), 60);
+    p.restart();
+    assert_eq!(p.core.state().chats.len(), 60);
+}

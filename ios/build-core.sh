@@ -27,8 +27,9 @@ args=()
 for t in $targets; do
   args+=(-library target/$t/$folder/libmindpalace_mobile.a -headers $gen/headers)
 done
-rm -rf $out/PalaceCoreFFI.xcframework
-xcodebuild -create-xcframework $args -output $out/PalaceCoreFFI.xcframework
-mkdir -p $out/Sources/PalaceCore
+xcodebuild -create-xcframework $args -output $gen/PalaceCoreFFI.xcframework
+# Updated in place: if the package is gone for a moment, an open Xcode loses it ("Missing package product").
+mkdir -p $out/PalaceCoreFFI.xcframework $out/Sources/PalaceCore
+rsync -a --delete $gen/PalaceCoreFFI.xcframework/ $out/PalaceCoreFFI.xcframework/
 cp $gen/*.swift $out/Sources/PalaceCore/
 echo "Ready: $out"
