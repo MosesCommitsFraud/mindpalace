@@ -5,6 +5,7 @@ use crate::model::{ChatMessage, ChatThread, ChatsFile, MindpalaceData, uid};
 use crate::search::{ContextOptions, build_chat_context, fold};
 use serde_json::{Value, json};
 
+/// How many chats an app without paired devices keeps.
 pub const MAX_CHATS: usize = 50;
 
 /// ai.ts CHAT_SCHEMA.
@@ -71,13 +72,12 @@ pub fn title_from(q: &str) -> String {
     if t.chars().count() > 60 { format!("{} …", t.chars().take(57).collect::<String>()) } else { t }
 }
 
-/// The text of chats.json: `JSON.stringify(chats, null, 1)`, newest 50.
+/// The text of chats.json: `JSON.stringify(chats, null, 1)`. All of them: a chat missing here after the next start
+/// would count as deleted on every paired device.
 pub fn chats_to_json(chats: &ChatsFile) -> anyhow::Result<Vec<u8>> {
-    let mut file = chats.clone();
-    file.chats.truncate(MAX_CHATS);
     let mut buf = Vec::new();
     let mut ser = serde_json::Serializer::with_formatter(&mut buf, serde_json::ser::PrettyFormatter::with_indent(b" "));
-    serde::Serialize::serialize(&file, &mut ser)?;
+    serde::Serialize::serialize(chats, &mut ser)?;
     Ok(buf)
 }
 
