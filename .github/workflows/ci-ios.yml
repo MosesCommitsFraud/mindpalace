@@ -55,6 +55,8 @@ jobs:
         with:
           targets: aarch64-apple-ios, aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true # the core takes most of the time here
       - run: command -v xcodegen || brew install xcodegen
       - run: ios/build-core.sh
       - run: xcodegen
