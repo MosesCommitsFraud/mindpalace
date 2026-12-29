@@ -50,7 +50,7 @@ private struct PersonRow: View {
             Text(person.open, format: .number)
                 .font(.mono(.footnote))
                 .foregroundStyle(.inkMuted)
-                .accessibilityLabel("\(person.open) offene Aufgaben")
+                .accessibilityLabel(person.open == 1 ? "1 offene Aufgabe" : "\(person.open) offene Aufgaben")
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)

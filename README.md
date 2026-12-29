@@ -23,15 +23,21 @@ cargo test
 
 Data model, rules and prompts live in `crates/palace` and compile for every platform. `crates/core` adds files, processes and network access for the PC, `crates/app` is the Windows app.
 
-The iPhone app in `ios/` is an early click-through version with sample data. It needs Xcode 26 or newer and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+The iPhone app in `ios/` works on its own and uses the same core through `crates/mobile`. It needs Xcode 26 or newer, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and the Rust targets for iOS:
 
 ```bash
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+ios/build-core.sh           # again after every change in crates/; "sim" builds for the simulator only, but quicker
 cd ios
 xcodegen
 open Mindpalace.xcodeproj
 ```
 
 To run it on your own iPhone, copy `ios/Config/Local.example.xcconfig` to `Local.xcconfig` and enter your team and bundle ID.
+
+## Several devices and your own AI
+
+Optional and self-hosted: the gateway (`crates/gateway`) syncs paired devices end-to-end encrypted and gives them access to an OpenAI-compatible server. It runs as a container or as an agent plugin. See [docs/GATEWAY.md](docs/GATEWAY.md) (German). So far the iPhone app can be paired; the Windows app cannot yet.
 
 Releases: see [docs/RELEASE.md](docs/RELEASE.md).
 

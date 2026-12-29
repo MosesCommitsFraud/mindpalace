@@ -5,6 +5,8 @@
 set -euo pipefail
 cd "${0:A:h}/.."
 export IPHONEOS_DEPLOYMENT_TARGET=26.0
+# error messages in the app name source files; without this they would contain the user name
+export RUSTFLAGS="--remap-path-prefix=$HOME=/home"
 out=ios/PalaceCore
 if [[ "${1:-}" == sim ]]; then
   targets=(aarch64-apple-ios-sim) profile=dev folder=debug

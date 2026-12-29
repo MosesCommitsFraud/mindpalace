@@ -31,7 +31,7 @@ struct DataView: View {
                 Button("Alles exportieren", systemImage: "square.and.arrow.up") { archive = store.export() }
                 Button("Aus Datei importieren", systemImage: "square.and.arrow.down") { importing = true }
             } footer: {
-                GroupFooter(text: "Eine ZIP-Datei im selben Format wie am PC, mit lesbaren Markdown-Dateien. Sie ist nicht verschlüsselt. Beim Import kommt alles zu deinen Einträgen dazu.")
+                GroupFooter(text: "Eine ZIP-Datei im selben Format wie am PC, mit lesbaren Markdown-Dateien. Sie ist nicht verschlüsselt. Beim Import bleiben deine Einträge erhalten, nur gleiche werden ersetzt.")
             }
             .plateRow()
         }

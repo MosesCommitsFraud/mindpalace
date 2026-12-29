@@ -24,7 +24,7 @@ struct SyncText {
         case .waitingForApproval: "Bestätige dieses iPhone jetzt auf dem Gerät, das den Code gezeigt hat."
         case .connecting: "Verbindung wird aufgebaut"
         case .current: "Alles abgeglichen"
-        case .offline(let reason): "Gateway nicht erreichbar. \(reason)"
+        case .offline(let reason): "\(reason)"
         case .lost(let reason): "\(reason)"
         case .askAboutLoss(let gone, let total): "Hier fehlen \(gone) von \(total) Einträgen. Sollen sie auch auf den anderen Geräten gelöscht werden?"
         }

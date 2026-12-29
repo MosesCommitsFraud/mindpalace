@@ -338,6 +338,16 @@ async fn two_phones_and_a_gateway() {
     assert_eq!(c.core.pair(invite(), "C".into(), Some(key)).await.unwrap(), Paired::Recovered);
     until("everything on C", || c.titles() == a.titles()).await;
 
+    // while connected: what the sync still reports must not win over the end of the pairing
+    for _ in 0..30 {
+        let d = Phone::new();
+        d.core.pair(invite(), "D".into(), None).await.unwrap();
+        until("D is in step", || d.core.sync_view().status == SyncStatus::Current).await;
+        d.core.unpair(false).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert_eq!(d.core.sync_view().status, SyncStatus::Off);
+    }
+
     a.core.unpair(true).await.unwrap();
     assert!(store.all_devices().unwrap().is_empty());
     router.shutdown().await.ok();

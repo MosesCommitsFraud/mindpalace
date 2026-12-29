@@ -5,7 +5,10 @@ struct FlowLayout: Layout {
     var spacing: CGFloat = 8
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        arrange(subviews, width: proposal.width ?? .infinity).size
+        var size = arrange(subviews, width: proposal.width ?? .infinity).size
+        // always the full width, or the chips move sideways when the widest line changes
+        if let width = proposal.width, width.isFinite { size.width = max(size.width, width) }
+        return size
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {

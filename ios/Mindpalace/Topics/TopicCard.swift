@@ -75,7 +75,7 @@ private struct TopicCard: View {
                 if figures.open > 0 {
                     Text(figures.open, format: .number)
                         .font(.mono(.title2, weight: .medium))
-                        .accessibilityLabel("\(figures.open) offene Aufgaben")
+                        .accessibilityLabel(figures.open == 1 ? "1 offene Aufgabe" : "\(figures.open) offene Aufgaben")
                 }
             }
             Spacer(minLength: 14)

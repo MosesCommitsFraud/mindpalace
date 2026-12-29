@@ -1,6 +1,6 @@
 # Plan: Mindpalace fürs iPhone
 
-Stand: 28.12.2026 · Status: Phase 1 umgesetzt, Gestaltung aus Phase 2 zum Ansehen bereit
+Stand: 29.12.2026 · Status: iPhone-App, Abgleich und Gateway gebaut und im Simulator gekoppelt getestet. Offen: Probelauf auf echtem iPhone und Server, Abgleich in der PC-App (Phase 8), Phase 9
 
 Dieses Dokument reicht aus, um an einem anderen Rechner weiterzumachen. Einstieg: [Womit es losgeht](#12-womit-es-losgeht).
 
@@ -445,7 +445,7 @@ Einträge   Themen   ( + )   Fragen   Mehr
 ### 8.3 Technische Hinweise
 
 - Das Rust-Modul liefert fertige Ansichtsdaten (z. B. „Liste für Thema X“), Swift enthält keine eigenen Datenregeln.
-- `ios/build-rust.sh` baut das XCFramework für Gerät und Simulator.
+- `ios/build-core.sh` baut das XCFramework für Gerät und Simulator.
 - iroh direkt in `crates/mobile` einbinden, nicht zusätzlich die [Swift-Bindings](https://iroh.computer/blog/iroh-language-support). Sonst steckt iroh doppelt in der App.
 - Teilen-Erweiterung und Widget haben wenig Speicher. Sie legen Notizen nur im gemeinsamen App-Group-Ordner ab, die App verarbeitet sie.
 - iOS merkt sich höchstens 64 geplante lokale Mitteilungen. Nur die nächsten einplanen und bei jeder Gelegenheit erneuern.
@@ -491,23 +491,23 @@ Phase 1 bis 4 ergeben die eigenständige App. Sie hängen weder von der PC-App n
 - [x] `crates/palace` herauslösen, `core` exportiert weiter
 - [x] Erfassungszeit im Prompt
 - [x] Feste Namen entfernen (4.6)
-- [ ] CI baut `palace` zusätzlich für iOS und linux/arm64 (`ci-ios.yml` liegt bereit, ist aber noch nie gelaufen)
+- [x] CI baut den Kern zusätzlich für iOS und linux/arm64 (`ci-ios.yml`)
 
 **Fertig, wenn** alle Tests laufen und sich die PC-App unverändert verhält.
 
 ### Phase 2: Eigenständige iPhone-App, erste Version
-- [ ] **Zuerst die Gestaltung:** Xcode-Projekt, App-Icon und alle Hauptansichten zum Durchklicken mit erfundenen Daten, hell und dunkel. Erst weiterbauen, wenn sie dir auf dem iPhone gefallen (gebaut unter `ios/`, Freigabe steht aus)
-- [ ] Rust-Anbindung, erfundene Daten durch echte ersetzen
-- [ ] Palace auf dem iPhone anlegen und sicher speichern
-- [ ] Erfassen, Listen, Themen anlegen und bearbeiten, Einträge bearbeiten, Suche, Rückgängig
-- [ ] KI: Apple-Modell und eigener Server mit direkter Adresse, Einwilligung, Warteschlange
-- [ ] Export und Import
+- [x] **Zuerst die Gestaltung:** Xcode-Projekt, App-Icon und alle Hauptansichten zum Durchklicken. Freigegeben am 29.12.2026, nur die Themenseite wurde danach zu großen Karten mit Übersicht umgebaut
+- [x] Rust-Anbindung, erfundene Daten durch echte ersetzen
+- [x] Palace auf dem iPhone anlegen und sicher speichern
+- [x] Erfassen, Listen, Themen anlegen und bearbeiten, Einträge bearbeiten, Suche, Rückgängig
+- [x] KI: Apple-Modell und eigener Server mit direkter Adresse, Einwilligung, Warteschlange
+- [x] Export und Import
 - [ ] Erste TestFlight-Version
 
 **Fertig, wenn** du auf einem iPhone ohne Kopplung eine Woche damit arbeiten kannst, einmal ohne und einmal mit KI, ohne dass etwas verloren geht.
 
 ### Phase 3: Funktionsumfang wie am PC
-- [ ] Alle mit „3“ markierten Funktionen aus 8.2
+- [ ] Alle mit „3“ markierten Funktionen aus 8.2 (fehlt: Farbschemata und Englisch)
 - [ ] Regeln für ChatGPT-Abo in iPhone-Apps klären, dann entscheiden
 
 **Fertig, wenn** jede dieser Funktionen auf einem ungekoppelten iPhone läuft.
@@ -521,25 +521,25 @@ Phase 1 bis 4 ergeben die eigenständige App. Sie hängen weder von der PC-App n
 
 ### Phase 5: Verbindung beweisen
 - [ ] Bei Firmennetz: Fragen an die IT stellen (Abschnitt 7)
-- [ ] Kleiner iroh-Server und Client in Rust
+- [x] Kleiner iroh-Server und Client in Rust
 - [ ] Test: iPhone im Mobilfunk und Laptop im Hotspot, ohne VPN, zum Gateway
 - [ ] KI-Anfrage mit JSON-Schema über diese Verbindung, Adresse nur aus der Konfiguration
 
 **Fertig, wenn** eine Notiz von außerhalb eine gültige KI-Antwort vom eigenen Server bekommt, einmal direkt und einmal erzwungen über das Relay. **Klappt das nicht, hier stoppen** und den Weg neu wählen, bevor Phase 7 und 8 gebaut werden. Die eigenständige App ist davon nicht betroffen.
 
 ### Phase 6: Sync-Logik ohne Netzwerk
-- [ ] Änderungen erkennen, zusammenführen, verschlüsseln
-- [ ] Feste IDs für Wiederholungen
-- [ ] Zufallstests: beliebige Änderungen, Reihenfolgen und Doppelzustellung ergeben auf allen Geräten denselben Stand
+- [x] Änderungen erkennen, zusammenführen, verschlüsseln
+- [x] Feste IDs für Wiederholungen
+- [x] Zufallstests: beliebige Änderungen, Reihenfolgen und Doppelzustellung ergeben auf allen Geräten denselben Stand
 
 **Fertig, wenn** die Zufallstests stabil laufen und unbekannte Felder erhalten bleiben.
 
 ### Phase 7: Gateway
-- [ ] Kopplung, Speicher, KI, Grenzen, Sperren
-- [ ] Beispielkonfiguration und `gateway check`
-- [ ] Docker-Image für amd64 und arm64, Anleitung „Eigene KI anbinden“
-- [ ] MCP-Werkzeuge, Plugin-Paket und Katalog
-- [ ] Gesamtstand und Wiederherstellung auf einem leeren Gerät
+- [x] Kopplung, Speicher, KI, Grenzen, Sperren
+- [x] Beispielkonfiguration und `gateway check`
+- [x] Docker-Image für amd64 und arm64 (baut in der CI, noch nicht veröffentlicht), Anleitung `docs/GATEWAY.md`
+- [x] MCP-Werkzeuge, Plugin-Paket und Katalog
+- [x] Gesamtstand und Wiederherstellung auf einem leeren Gerät
 
 **Fertig, wenn** zwei Test-Clients nacheinander online gehen und trotzdem gleiche Daten haben, und wenn die Einrichtung nach Anleitung mit zwei verschiedenen KI-Servern klappt. Das Plugin muss sich in einer Plattform mit Agent-Plugins-Unterstützung über die Repo-Adresse installieren lassen. Bis es eine gibt, trägt man denselben Befehl von Hand als MCP-Server ein.
 
@@ -547,11 +547,11 @@ Phase 1 bis 4 ergeben die eigenständige App. Sie hängen weder von der PC-App n
 - [ ] Rückgängig umbauen (4.2)
 - [ ] Sync einbinden, Editor-Konflikte behandeln
 - [ ] Einstellungen › Geräte: QR-Code, Geräteliste, letzter Sync, Trennen
-- [ ] iPhone: Kopplung, Sync-Status, KI über das Gateway
+- [x] iPhone: Kopplung, Sync-Status, KI über das Gateway
 - [ ] PC mit PC koppeln
 - [ ] Zwei gefüllte Palaces zusammenführen (5.3)
 - [ ] KI-Aufträge über den eigenen PC
-- [ ] Vor dem ersten Sync automatische Sicherung
+- [x] Vor dem ersten Sync automatische Sicherung
 
 **Fertig, wenn** zwei PC-Instanzen mit getrenntem `MINDPALACE_USER_DATA` und eigenem Datenordner sauber synchronisieren, ohne je gleichzeitig zu laufen, und ein vorher eigenständig genutztes iPhone ohne Verlust dazukommt. **Nur mit Kopien echter Daten testen.**
 
@@ -622,9 +622,10 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 
 Die PC-App ist nur für Windows gedacht. Den PC-Teil von Phase 8 also dort bauen und testen, alles in `ios/` auf dem Mac. Phase 1 geht am Mac, sofern sich `core` auf macOS bauen lässt; das Verhalten der PC-App danach unter Windows prüfen.
 
-**Erster Auftrag für eine neue Sitzung:**
+**Nächste Schritte:**
 
-> Lies `docs/plans/ios-companion.md`. Setze Phase 1 um: `crates/palace` als plattformneutralen Kern herauslösen, `core` exportiert die Module weiter, und der Erfassungszeitpunkt kommt als Parameter in den Prompt. `palace` muss für iOS bauen, alle Tests müssen laufen. Noch kein Sync und keine Oberfläche.
+1. Gateway nach [GATEWAY.md](../GATEWAY.md) aufstellen und die App auf einem echten iPhone damit koppeln, auch im Mobilfunk (Phase 5).
+2. Unter Windows den Abgleich in die PC-App einbauen (Phase 8). Vorlage ist `crates/mobile/src/sync.rs`: Es nutzt `crates/sync` und `crates/link` genau so, wie es der PC auch braucht.
 
 ### Offene Entscheidungen
 

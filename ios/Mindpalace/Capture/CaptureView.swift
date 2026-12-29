@@ -94,6 +94,8 @@ private struct CaptureStep: View {
 
 private struct CaptureOptions: View {
     @Environment(PalaceStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var height
     @Binding var note: Note
     @Binding var wantsAI: Bool
     let canUseAI: Bool
@@ -124,42 +126,51 @@ private struct CaptureOptions: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            FlowLayout {
-                KindChip(kind: kind, usesAI: usesAI)
-                Menu {
-                    TopicChoices { note.topicID = $0 }
-                } label: {
-                    OptionChip(isSet: note.topicID != nil) {
-                        Label { Text(store.topic(note.topicID)?.name ?? String(localized: "Thema")) } icon: {
-                            TopicIcon(name: store.topic(note.topicID)?.icon, size: 15)
-                        }
-                    }
-                }
-                PriorityChip(priority: task(\.priority))
-                DateChip(title: "Fällig", icon: "calendar", date: task(\.due), withTime: false)
-                RepeatChip(recurrence: task(\.recurrence))
-                DateChip(title: "Erinnerung", icon: "bell", date: task(\.remindAt), withTime: true)
-                if !store.people.isEmpty {
-                    PeopleChip(people: store.people, assignees: task(\.assignees))
-                }
-                Button(action: addStep) {
-                    OptionChip(isSet: false) { Label("Schritt", systemImage: "plus") }
-                }
-                .buttonStyle(.plain)
-                if canUseAI {
-                    Button { wantsAI.toggle() } label: {
-                        OptionChip(isSet: wantsAI) { Label("KI", systemImage: "sparkles") }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Von der KI ausformulieren lassen")
-                    .accessibilityAddTraits(wantsAI ? .isSelected : [])
-                }
+            if typeSize.isAccessibilitySize || height == .compact {
+                // several lines of chips would leave no room for the text
+                ScrollView(.horizontal) { HStack(spacing: 8) { chips } }
+                    .scrollIndicators(.hidden)
+                    .scrollClipDisabled()
+            } else {
+                FlowLayout { chips }
             }
             if usesAI {
                 Text("Die Notiz ist sofort gesichert. Danach formuliert die KI sie aus, deine Angaben bleiben.")
                     .font(.ui(.footnote))
                     .foregroundStyle(.inkMuted)
             }
+        }
+    }
+
+    @ViewBuilder private var chips: some View {
+        KindChip(kind: kind, usesAI: usesAI)
+        Menu {
+            TopicChoices { note.topicID = $0 }
+        } label: {
+            OptionChip(isSet: note.topicID != nil) {
+                Label { Text(store.topic(note.topicID)?.name ?? String(localized: "Thema")) } icon: {
+                    TopicIcon(name: store.topic(note.topicID)?.icon, size: 15)
+                }
+            }
+        }
+        PriorityChip(priority: task(\.priority))
+        DateChip(title: "Fällig", icon: "calendar", date: task(\.due), withTime: false)
+        RepeatChip(recurrence: task(\.recurrence))
+        DateChip(title: "Erinnerung", icon: "bell", date: task(\.remindAt), withTime: true)
+        if !store.people.isEmpty {
+            PeopleChip(people: store.people, assignees: task(\.assignees))
+        }
+        Button(action: addStep) {
+            OptionChip(isSet: false) { Label("Schritt", systemImage: "plus") }
+        }
+        .buttonStyle(.plain)
+        if canUseAI {
+            Button { wantsAI.toggle() } label: {
+                OptionChip(isSet: wantsAI) { Label("KI", systemImage: "sparkles") }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Von der KI ausformulieren lassen")
+            .accessibilityAddTraits(wantsAI ? .isSelected : [])
         }
     }
 }
