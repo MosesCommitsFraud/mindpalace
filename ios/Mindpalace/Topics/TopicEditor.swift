@@ -57,7 +57,7 @@ struct TopicEditor: View {
                 .plateRow()
             }
             .scrollContentBackground(.hidden)
-            .background(Color.canvas)
+            .background { Backdrop() }
             .navigationTitle(draft.topicID == nil ? "Neues Thema" : "Thema bearbeiten")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -77,9 +77,9 @@ struct TopicEditor: View {
     }
 
     private var icons: [String] {
-        guard iconQuery.allSatisfy(\.isWhitespace) else { return Array(store.findIcons(iconQuery).filter(IconLibrary.has).prefix(60)) }
+        guard iconQuery.allSatisfy(\.isWhitespace) else { return Array(IconLibrary.tidied(store.findIcons(iconQuery).filter(IconLibrary.has)).prefix(60)) }
         // the current one stays visible even if it is a rare one
-        let current = draft.icon.map { IconLibrary.suggestions.contains($0) ? [] : [$0] } ?? []
+        let current = draft.icon.map { icon in IconLibrary.suggestions.contains { IconLibrary.same($0, icon) } ? [] : [icon] } ?? []
         return current + IconLibrary.suggestions
     }
 }
@@ -91,7 +91,7 @@ private struct IconGrid: View {
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 44))], spacing: 6) {
             ForEach(names, id: \.self) { name in
-                let selected = name == selection ?? IconLibrary.fallback
+                let selected = IconLibrary.same(name, selection ?? IconLibrary.fallback)
                 Button { selection = name } label: {
                     TopicIcon(name: name)
                         .foregroundStyle(selected ? .onInk : .ink)

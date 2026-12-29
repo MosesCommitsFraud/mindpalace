@@ -37,42 +37,212 @@
         }
       }
     },
-    "%lld Dateien sind zu groß oder nicht auf diesem iPhone und fehlen im Export" : {
+    "%@, %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld files are too large or not on this iPhone and are missing from the export"
+            "value" : "%@, %@"
+          }
+        }
+      }
+    },
+    "%lld Aufgaben erledigt" : {
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Aufgabe erledigt"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Aufgaben erledigt"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld task done"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tasks done"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld Dateien sind zu groß oder nicht auf diesem iPhone und fehlen im Export" : {
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Datei ist zu groß oder nicht auf diesem iPhone und fehlt im Export"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Dateien sind zu groß oder nicht auf diesem iPhone und fehlen im Export"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file is too large or not on this iPhone and is missing from the export"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files are too large or not on this iPhone and are missing from the export"
+                }
+              }
+            }
           }
         }
       }
     },
     "%lld Gedanken" : {
       "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Gedanke"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Gedanken"
+                }
+              }
+            }
+          }
+        },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld thoughts"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld thought"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld thoughts"
+                }
+              }
+            }
           }
         }
       }
     },
     "%lld Schritte ergänzt" : {
       "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Schritt ergänzt"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Schritte ergänzt"
+                }
+              }
+            }
+          }
+        },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Steps added: %lld"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld step added"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld steps added"
+                }
+              }
+            }
           }
         }
       }
     },
-    "%lld T. überfällig" : {
+    "%lld Tage überfällig" : {
       "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Tag überfällig"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Tage überfällig"
+                }
+              }
+            }
+          }
+        },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld d overdue"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld day overdue"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld days overdue"
+                }
+              }
+            }
           }
         }
       }
@@ -89,10 +259,40 @@
     },
     "%lld offene Aufgaben" : {
       "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld offene Aufgabe"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld offene Aufgaben"
+                }
+              }
+            }
+          }
+        },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld open tasks"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld open task"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld open tasks"
+                }
+              }
+            }
           }
         }
       }
@@ -129,26 +329,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld overdue"
-          }
-        }
-      }
-    },
-    "1 Gedanke" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 thought"
-          }
-        }
-      }
-    },
-    "1 offene Aufgabe" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 open task"
           }
         }
       }
@@ -468,7 +648,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple Intelligence is turned off in the iPhone's settings."
+            "value" : "Apple Intelligence is turned off in the iPhone’s settings."
           }
         }
       }
@@ -478,7 +658,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple's model"
+            "value" : "Apple’s model"
           }
         }
       }
@@ -603,6 +783,36 @@
         }
       }
     },
+    "Aufnahme beenden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop recording"
+          }
+        }
+      }
+    },
+    "Aufnahme läuft" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording"
+          }
+        }
+      }
+    },
+    "Aufnahme verwerfen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard recording"
+          }
+        }
+      }
+    },
     "Aufräumen" : {
       "localizations" : {
         "en" : {
@@ -633,22 +843,12 @@
         }
       }
     },
-    "Ausformulieren" : {
+    "Aus deiner Notiz sind mehrere Einträge geworden. Tippe einen an, um ihn zu ändern." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Write up"
-          }
-        }
-      }
-    },
-    "Automatisch" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Automatic"
+            "value" : "Your note became several entries. Tap one to change it."
           }
         }
       }
@@ -758,27 +958,47 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Then don't use this code. Open “Devices” on the other device, choose “Add device” and scan the code shown there. That way this iPhone gets your entries."
-          }
-        }
-      }
-    },
-    "Daraus ist noch ein weiterer Eintrag entstanden." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "One more entry came out of it."
+            "value" : "Then don’t use this code. Open “Devices” on the other device, choose “Add device” and scan the code shown there. That way this iPhone gets your entries."
           }
         }
       }
     },
     "Daraus sind noch %lld weitere Einträge entstanden." : {
       "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Daraus ist noch ein weiterer Eintrag entstanden."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Daraus sind noch %lld weitere Einträge entstanden."
+                }
+              }
+            }
+          }
+        },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld more entries came out of it."
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "One more entry came out of it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld more entries came out of it."
+                }
+              }
+            }
           }
         }
       }
@@ -808,7 +1028,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The model on the iPhone doesn't support this language."
+            "value" : "The model on the iPhone doesn’t support this language."
           }
         }
       }
@@ -843,6 +1063,16 @@
         }
       }
     },
+    "Das Sprachmodell läuft über dein Gateway, wie die KI. Dafür muss es unter „Mehr“ und „Geräte“ gekoppelt sein, Version 0.3.0 haben und in seinen Einstellungen bei DICTATION_BASE_URL das Sprachmodell kennen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The speech model runs through your gateway, like the AI. The gateway has to be paired under “More” and “Devices”, be version 0.3.0 and know the speech model from DICTATION_BASE_URL in its settings."
+          }
+        }
+      }
+    },
     "Das bin ich" : {
       "localizations" : {
         "en" : {
@@ -858,7 +1088,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "That didn't work"
+            "value" : "That didn’t work"
           }
         }
       }
@@ -878,17 +1108,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This can't be undone."
-          }
-        }
-      }
-    },
-    "Datei anhängen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Attach a file"
+            "value" : "This can’t be undone."
           }
         }
       }
@@ -933,16 +1153,6 @@
         }
       }
     },
-    "Datum" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Date"
-          }
-        }
-      }
-    },
     "Datum entfernen" : {
       "localizations" : {
         "en" : {
@@ -958,7 +1168,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a date …"
+            "value" : "Choose a date…"
           }
         }
       }
@@ -968,7 +1178,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your palace can't be opened"
+            "value" : "Your palace can’t be opened"
           }
         }
       }
@@ -1073,6 +1283,16 @@
         }
       }
     },
+    "Der Text kommt in das Feld, du kannst ihn noch ändern." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The text goes into the field, where you can still change it."
+          }
+        }
+      }
+    },
     "Details" : {
       "localizations" : {
         "en" : {
@@ -1093,12 +1313,32 @@
         }
       }
     },
+    "Die Aufnahme lässt sich nicht starten: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The recording can’t be started: %@"
+          }
+        }
+      }
+    },
+    "Die Aufnahme wurde unterbrochen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The recording was interrupted."
+          }
+        }
+      }
+    },
     "Die Daten am Gateway verschwinden und alle Geräte werden getrennt. Was auf den Geräten liegt, bleibt dort. Das lässt sich nicht rückgängig machen." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The data on the gateway is deleted and all devices are disconnected. What is on the devices stays there. This can't be undone."
+            "value" : "The data on the gateway is deleted and all devices are disconnected. What is on the devices stays there. This can’t be undone."
           }
         }
       }
@@ -1108,7 +1348,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your gateway's AI, also when you are away."
+            "value" : "Your gateway’s AI, also when you are away."
           }
         }
       }
@@ -1188,7 +1428,27 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This iPhone doesn't support Apple Intelligence."
+            "value" : "This iPhone doesn’t support Apple Intelligence."
+          }
+        }
+      }
+    },
+    "Diktieren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictate"
+          }
+        }
+      }
+    },
+    "Diktieren ist noch nicht eingerichtet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation is not set up yet"
           }
         }
       }
@@ -1209,6 +1469,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Urgent"
+          }
+        }
+      }
+    },
+    "Du kannst das Fenster schließen. Das Ergebnis wartet dann in deinen Einträgen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can close this window. The result will be waiting in your entries."
           }
         }
       }
@@ -1408,7 +1678,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reminder"
+            "value" : "Alert"
           }
         }
       }
@@ -1469,6 +1739,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "It no longer syncs. What is already on it stays there. If it was lost, renew the key afterwards too."
+          }
+        }
+      }
+    },
+    "Es war nichts zu verstehen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing could be understood."
           }
         }
       }
@@ -1609,7 +1889,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It works. The server doesn't know fixed answer formats, so Mindpalace describes them in the text instead."
+            "value" : "It works. The server doesn’t know fixed answer formats, so Mindpalace describes them in the text instead."
           }
         }
       }
@@ -1660,6 +1940,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Thought"
+          }
+        }
+      }
+    },
+    "Gedanke oder Aufgabe …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A thought or a task…"
           }
         }
       }
@@ -1769,7 +2059,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Valid until %@. The code contains your key: show it to nobody and don't send it by email."
+            "value" : "Valid until %@. The code contains your key: show it to nobody and don’t send it by email."
           }
         }
       }
@@ -1804,12 +2094,12 @@
         }
       }
     },
-    "Heute Abend, 18:00" : {
+    "Heute Abend, %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This evening, 6 pm"
+            "value" : "This evening, %@"
           }
         }
       }
@@ -2240,6 +2530,16 @@
         }
       }
     },
+    "Mehr als 5 Minuten gehen nicht am Stück." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "5 minutes is the longest you can record at once."
+          }
+        }
+      }
+    },
     "Mehrere Geräte" : {
       "localizations" : {
         "en" : {
@@ -2256,6 +2556,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "My tasks"
+          }
+        }
+      }
+    },
+    "Mindpalace darf das Mikrofon nicht benutzen. Erlaube es in den Einstellungen von iOS unter „Apps“ und „Mindpalace“." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mindpalace isn’t allowed to use the microphone. Allow it in the iOS settings under “Apps” and “Mindpalace”."
           }
         }
       }
@@ -2380,12 +2690,12 @@
         }
       }
     },
-    "Morgen früh, 9:00" : {
+    "Morgen früh, %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tomorrow morning, 9 am"
+            "value" : "Tomorrow morning, %@"
           }
         }
       }
@@ -2435,7 +2745,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No, I'm starting fresh"
+            "value" : "No, I’m starting fresh"
           }
         }
       }
@@ -2535,7 +2845,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Don't repeat"
+            "value" : "Don’t repeat"
           }
         }
       }
@@ -2566,6 +2876,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nothing found"
+          }
+        }
+      }
+    },
+    "Nie" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Never"
           }
         }
       }
@@ -2670,6 +2990,16 @@
         }
       }
     },
+    "Notiz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note"
+          }
+        }
+      }
+    },
     "Notiz behalten" : {
       "localizations" : {
         "en" : {
@@ -2736,6 +3066,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Offline"
+          }
+        }
+      }
+    },
+    "Ohne KI bearbeiten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit without AI"
+          }
+        }
+      }
+    },
+    "Ohne KI sichern" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save without AI"
           }
         }
       }
@@ -2926,6 +3276,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Close"
+          }
+        }
+      }
+    },
+    "Schließt du das Fenster, versucht Mindpalace es später von selbst." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you close this window, Mindpalace tries again later by itself."
           }
         }
       }
@@ -3130,6 +3490,16 @@
         }
       }
     },
+    "Suche schließen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close search"
+          }
+        }
+      }
+    },
     "Symbol" : {
       "localizations" : {
         "en" : {
@@ -3230,16 +3600,6 @@
         }
       }
     },
-    "Thema wählen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose a topic"
-          }
-        }
-      }
-    },
     "Thema zurückgeholt" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3247,6 +3607,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Topic brought back"
+          }
+        }
+      }
+    },
+    "Thema: automatisch" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Topic: automatic"
           }
         }
       }
@@ -3351,6 +3721,16 @@
         }
       }
     },
+    "Umwandeln" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Convert"
+          }
+        }
+      }
+    },
     "Unsortiert" : {
       "localizations" : {
         "en" : {
@@ -3447,6 +3827,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Testing the connection"
+          }
+        }
+      }
+    },
+    "Verknüpfen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link"
           }
         }
       }
@@ -3561,16 +3951,6 @@
         }
       }
     },
-    "Von der KI ausformulieren lassen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Let the AI write it up"
-          }
-        }
-      }
-    },
     "Von der KI ausformuliert" : {
       "localizations" : {
         "en" : {
@@ -3586,7 +3966,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The gateway's default"
+            "value" : "The gateway’s default"
           }
         }
       }
@@ -3656,7 +4036,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "What's on your mind?"
+            "value" : "What’s on your mind?"
           }
         }
       }
@@ -3686,7 +4066,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "What is on %@'s plate right now?"
+            "value" : "What is on %@’s plate right now?"
           }
         }
       }
@@ -3717,6 +4097,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add web address"
+          }
+        }
+      }
+    },
+    "Wechselt zwischen Aufgabe und Gedanke" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switches between task and thought"
           }
         }
       }
@@ -3841,22 +4231,22 @@
         }
       }
     },
-    "Wird ausformuliert, sobald die KI erreichbar ist." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Will be written up as soon as the AI can be reached."
-          }
-        }
-      }
-    },
     "Wird beim Öffnen geladen" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Loads when opened"
+          }
+        }
+      }
+    },
+    "Wird umgewandelt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Converting"
           }
         }
       }
@@ -3927,6 +4317,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "To write up notes and answer questions, Mindpalace sends the note, your topics, people and matching entries there, readable for the AI. You can turn this off at any time."
+          }
+        }
+      }
+    },
+    "Zum Ende" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jump to the end"
           }
         }
       }
@@ -4022,42 +4422,12 @@
         }
       }
     },
-    "gestern" : {
+    "und %lld weitere" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "yesterday"
-          }
-        }
-      }
-    },
-    "heute" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "today"
-          }
-        }
-      }
-    },
-    "in %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "in %@"
-          }
-        }
-      }
-    },
-    "morgen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "tomorrow"
+            "value" : "and %lld more"
           }
         }
       }
@@ -4088,6 +4458,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open “Devices” on the other device and scan the code. This iPhone then asks whether it may join."
+          }
+        }
+      }
+    },
+    "Öffnen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
           }
         }
       }

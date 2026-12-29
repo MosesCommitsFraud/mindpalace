@@ -1,4 +1,4 @@
-//! Asking an OpenAI-compatible server.
+//! Asking an OpenAI-compatible server: a language model, or a model that turns speech into text.
 
 use mindpalace_palace::llm::{self, ResponseFormatMode};
 use serde_json::Value;
@@ -129,6 +129,73 @@ impl AiServer {
         }
         Err(trf!("Der KI-Server hat keine brauchbare Antwort gegeben ({last}).", "The AI server gave no usable answer ({last})."))
     }
+
+    /// Sends a recording (WAV) to `/audio/transcriptions` and returns the text.
+    pub async fn transcribe(&self, audio: &[u8], language: Option<&str>, timeout: Duration) -> Result<String, String> {
+        let base = self.base()?;
+        let mut model = self.model.clone();
+        if model.is_empty() {
+            model = self.models().await?.into_iter().next().ok_or_else(|| tr!("Der KI-Server meldet keine Modelle.", "The AI server reports no models.").to_string())?;
+        }
+        let mut fields = vec![("model", model.as_str()), ("response_format", "json"), ("temperature", "0")];
+        fields.extend(language.map(|l| ("language", l)));
+        let (kind, body) = form(&fields, audio);
+        let req = client(timeout)?.post(format!("{base}/audio/transcriptions")).header("content-type", kind).body(body);
+        let (status, text) = self.send(req, &base).await?;
+        match status {
+            200 => spoken(&text).ok_or_else(|| tr!("Das Sprachmodell hat keinen Text geliefert.", "The speech model returned no text.").into()),
+            404 => Err(trf!("Unter {base} gibt es kein Sprachmodell „{model}“ (HTTP 404).", "There is no speech model “{model}” at {base} (HTTP 404).")),
+            413 => Err(tr!("Die Aufnahme ist zu lang für das Sprachmodell.", "The recording is too long for the speech model.").into()),
+            _ => Err(trf!("Das Sprachmodell meldet HTTP {status}: {}", "The speech model reports HTTP {status}: {}", llm::error_detail(&text))),
+        }
+    }
+}
+
+/// A multipart form with a recording as its file, and its content type.
+fn form(fields: &[(&str, &str)], audio: &[u8]) -> (String, Vec<u8>) {
+    // must not occur in the content; nobody can put this one into a recording by chance
+    const EDGE: &str = "----mindpalace-dictation-7f3a9c";
+    let mut body = Vec::with_capacity(audio.len() + 1024);
+    for (name, value) in fields {
+        body.extend_from_slice(format!("--{EDGE}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").as_bytes());
+    }
+    body.extend_from_slice(format!("--{EDGE}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"diktat.wav\"\r\nContent-Type: audio/wav\r\n\r\n").as_bytes());
+    body.extend_from_slice(audio);
+    body.extend_from_slice(format!("\r\n--{EDGE}--\r\n").as_bytes());
+    (format!("multipart/form-data; boundary={EDGE}"), body)
+}
+
+/// The text of an answer: `text` (OpenAI), `transcript`, or the bare text.
+fn spoken(answer: &str) -> Option<String> {
+    let answer = answer.trim();
+    if !answer.starts_with('{') {
+        return Some(answer.into());
+    }
+    let v: Value = serde_json::from_str(answer).ok()?;
+    ["text", "transcript"].iter().find_map(|k| v.get(k)?.as_str()).map(|t| t.trim().into())
+}
+
+/// A second of silence, to try a speech model with.
+pub fn silence() -> Vec<u8> {
+    const RATE: u32 = 16_000;
+    let size = RATE * 2;
+    let mut wav = Vec::with_capacity(size as usize + 44);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + size).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    for x in [1u16, 1] {
+        wav.extend_from_slice(&x.to_le_bytes());
+    }
+    wav.extend_from_slice(&RATE.to_le_bytes());
+    wav.extend_from_slice(&size.to_le_bytes());
+    for x in [2u16, 16] {
+        wav.extend_from_slice(&x.to_le_bytes());
+    }
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&size.to_le_bytes());
+    wav.resize(size as usize + 44, 0);
+    wav
 }
 
 /// Whether the required fields of the outermost object are there.
@@ -139,6 +206,15 @@ fn fits(v: &Value, schema: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_of_a_recording() {
+        assert_eq!(spoken(r#"{"text":" Milch kaufen. ","usage":{}}"#).as_deref(), Some("Milch kaufen."));
+        assert_eq!(spoken(r#"{"transcript":""}"#).as_deref(), Some(""));
+        assert_eq!(spoken("Milch\n").as_deref(), Some("Milch"));
+        assert_eq!(spoken(r#"{"error":"x"}"#), None);
+        assert_eq!(silence().len(), 32_044);
+    }
 
     #[test]
     fn plain_http_only_at_home() {

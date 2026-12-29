@@ -205,7 +205,7 @@ impl Palace {
         self.keep_copy("before-pairing");
         {
             let mut i = self.lock();
-            i.phone.pairing = Pairing { gateway: Some(t.gateway), waiting: (!done).then_some(ticket_code), device_name: name, last_sync: 0 };
+            i.phone.pairing = Pairing { gateway: Some(t.gateway), waiting: (!done).then_some(ticket_code), device_name: name, ..Default::default() };
             i.sync = SyncState::at_start(&i.phone);
             if done {
                 i.replica = Some(Replica::new(replica_name(&secret)));
@@ -431,6 +431,24 @@ impl Palace {
         Ok(())
     }
 
+    async fn check_dictation(&self) {
+        let Ok(link) = self.link().await else { return };
+        let ready = match link.dictation_ready().await {
+            Ok(r) => r,
+            // a gateway that is too old for it
+            Err(e) if e.code() == Some(ErrorCode::Version) => false,
+            Err(_) => return,
+        };
+        let changed = {
+            let p = &mut self.lock().phone.pairing;
+            std::mem::replace(&mut p.dictation, ready) != ready
+        };
+        if changed {
+            self.save();
+            self.observer.sync_changed();
+        }
+    }
+
     /// Err(None): the user has to be asked first.
     async fn exchange(self: &Arc<Self>) -> Result<(), Option<LinkError>> {
         let _one = self.round.lock().await;
@@ -521,6 +539,7 @@ impl Palace {
         self.exchange().await?;
         *pause = 1;
         self.refresh_devices().await.ok();
+        self.check_dictation().await;
         self.work_on_notes();
         let link = self.link().await.map_err(|e| LinkError::Offline(e.to_string()))?;
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();

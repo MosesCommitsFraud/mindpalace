@@ -8,7 +8,8 @@ final class PalaceStore {
     struct Toast: Equatable {
         let id: Int
         let message: String
-        let canUndo: Bool
+        /// How many steps "Rückgängig" takes back; 0 = there is nothing to take back.
+        let undoes: Int
     }
 
     private(set) var entries: [Entry] = []
@@ -25,10 +26,14 @@ final class PalaceStore {
     private(set) var ai = AISettings()
     /// An answer can be expected: a way is chosen, agreed to and complete.
     private(set) var aiReady = false
+    /// The gateway turns speech into text.
+    private(set) var dictationReady = false
     private(set) var canUndo = false
     private(set) var sync = SyncInfo()
     private(set) var storage = StorageInfo()
     private(set) var toast: Toast?
+    /// Ticked off just now. They stay in their list for a moment, so that the tick can be seen and taken back.
+    private(set) var completing: Set<Entry.ID> = []
     /// An error the user has to see, wherever they are.
     var failure: String?
     /// Opened from outside: a reminder or a link.
@@ -40,6 +45,7 @@ final class PalaceStore {
     @ObservationIgnored private var raw: [Entry.ID: PalaceCore.EntryView] = [:]
     @ObservationIgnored private var places: [Entry.ID: Int] = [:]
     @ObservationIgnored private var toasts = 0
+    @ObservationIgnored private var completion: Task<Void, Never>?
     @ObservationIgnored private var refreshing = false
 
     init(folder: URL) throws {
@@ -103,6 +109,7 @@ final class PalaceStore {
         set(\.storage, StorageInfo(core.storageView()))
         // pairing decides whether the gateway's AI can be used
         set(\.aiReady, core.aiReady())
+        set(\.dictationReady, core.dictationReady())
     }
 
     /// Runs a step, draws the result and says what happened.
@@ -114,9 +121,9 @@ final class PalaceStore {
         return result
     }
 
-    private func show(_ message: String, canUndo: Bool) {
+    private func show(_ message: String, canUndo: Bool, steps: Int = 1) {
         toasts += 1
-        toast = Toast(id: toasts, message: message, canUndo: canUndo)
+        toast = Toast(id: toasts, message: message, undoes: canUndo ? steps : 0)
     }
 
     /// Runs something that may take a while or fail; an error is shown wherever the user is by then.
@@ -129,8 +136,12 @@ final class PalaceStore {
         refresh()
     }
 
-    func undoLast() {
-        guard let label = core.undo() else { return }
+    func undoLast() { undo(1) }
+
+    func undo(_ steps: Int) {
+        completing = []
+        let labels = (0..<steps).compactMap { _ in core.undo() }
+        guard let label = labels.last else { return }
         refresh()
         show(String(localized: "Zurückgenommen: \(label)"), canUndo: false)
     }
@@ -148,6 +159,7 @@ final class PalaceStore {
     }
 
     func wentToBackground() async {
+        finishCompleting()
         core.flush()
         if sync.isPaired {
             _ = await core.syncOnce()
@@ -182,6 +194,11 @@ final class PalaceStore {
         return groups(core.groups(filter: filter.core, person: person))
     }
 
+    /// What the list shows for a filter.
+    func count(_ filter: EntryFilter, person: Person.ID?) -> Int {
+        person == nil ? counts[filter] ?? 0 : groups(filter, person: person).reduce(0) { $0 + $1.entries.count }
+    }
+
     /// What lies in a topic itself; with a filter the matching entries including its subtopics.
     func groups(in topic: Topic.ID?, _ filter: EntryFilter? = nil) -> [EntryGroup] {
         _ = entries
@@ -208,18 +225,45 @@ final class PalaceStore {
         }
     }
 
-    /// False when a file could not be taken over; then nothing is stored and the note stays open.
-    func capture(_ note: Note, useAI: Bool) -> Bool {
+    /// Returns the new entry. nil when a file could not be taken over; then nothing is stored and the note stays open.
+    func capture(_ note: Note, useAI: Bool) -> Entry.ID? {
         do {
-            try act { _ = try core.capture(c: Capture(note, useAI: useAI)) }
-            return true
+            return try act { try core.capture(c: Capture(note, useAI: useAI)) }
         } catch {
             failure = message(of: error)
-            return false
+            return nil
         }
     }
 
+    /// Ticks a task off in a list: first seen, then done. A second tap in between takes the tick back.
+    func tick(_ id: Entry.ID) {
+        guard completing.remove(id) == nil else { return }
+        guard entry(id)?.isOpenTask == true else { return toggleDone(id) }
+        completing.insert(id)
+        // several in a row leave together, so that no row moves away under the finger
+        completion?.cancel()
+        completion = Task {
+            guard (try? await Task.sleep(for: .seconds(1.2))) != nil else { return }
+            finishCompleting()
+        }
+    }
+
+    func finishCompleting() {
+        completion?.cancel()
+        let ids = completing.filter { entry($0)?.isOpenTask == true }
+        guard !ids.isEmpty else { return completing = [] }
+        for id in ids { _ = core.toggleDone(id: id) }
+        refresh()
+        // the row keeps its tick while it leaves
+        Task {
+            try? await Task.sleep(for: .seconds(0.6))
+            completing.subtract(ids)
+        }
+        show(ids.count == 1 ? String(localized: "Erledigt") : String(localized: "\(ids.count) Aufgaben erledigt"), canUndo: true, steps: ids.count)
+    }
+
     func toggleDone(_ id: Entry.ID) {
+        completing.remove(id)
         let done = entry(id)?.done == true
         act(done ? "Wieder offen" : "Erledigt") { core.toggleDone(id: id) }
     }
@@ -272,6 +316,12 @@ final class PalaceStore {
     /// The AI's version stays, or everything goes back to the note as it was typed.
     func settleProposal(_ id: Entry.ID, accept: Bool) {
         act { core.settleProposal(id: id, accept: accept) }
+    }
+
+    /// Throws away what the AI made of a note, and the note.
+    func discardProposal(_ id: Entry.ID) {
+        core.settleProposal(id: id, accept: false)
+        delete(id)
     }
 
     func skipAI(_ id: Entry.ID) {
@@ -402,6 +452,11 @@ final class PalaceStore {
 
     func askAgain(archive: Bool) async {
         await attempt { try await core.askAgain(archive: archive) }
+    }
+
+    /// The model hears better when it knows the language; the app's is the best guess.
+    func transcribe(_ recording: Data) async throws -> String {
+        try await core.transcribe(audio: recording, language: Bundle.main.preferredLocalizations.first?.hasPrefix("de") == true ? "de" : "en")
     }
 
     /// Keeps an answer as a thought.

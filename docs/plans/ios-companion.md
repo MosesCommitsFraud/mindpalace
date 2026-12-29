@@ -1,6 +1,6 @@
 # Plan: Mindpalace fürs iPhone
 
-Stand: 29.12.2026 · Status: iPhone-App, Abgleich und Gateway gebaut und gekoppelt getestet, dazu Dateien, Speicheranzeige, Teamcode, Farbschemata und Englisch. Der Abgleich in der PC-App ist gebaut und im Kern getestet, die Oberfläche noch nicht von Hand. Offen: Dateien am PC (Phase 8), Phase 9
+Stand: 29.12.2026 · Status: iPhone-App, Abgleich und Gateway gebaut und gekoppelt getestet, dazu Dateien, Speicheranzeige, Teamcode, Farbschemata und Englisch. Seit 0.3.0 auch Diktat über das Gateway und eine neue Oberfläche der iPhone-App. Der Abgleich in der PC-App ist gebaut und im Kern getestet, die Oberfläche noch nicht von Hand. Offen: Dateien am PC (Phase 8), Phase 9
 
 Dieses Dokument reicht aus, um an einem anderen Rechner weiterzumachen. Einstieg: [Womit es losgeht](#12-womit-es-losgeht).
 
@@ -243,6 +243,15 @@ Voraussetzung ist ein Server mit OpenAI-kompatibler Schnittstelle (`/v1/models`,
 
 **Strukturierte Antworten:** Am besten unterstützt der Server `response_format` mit JSON-Schema. Lehnt er es ab, nutzt Mindpalace heute schon einfachere Stufen mit dem Schema im Prompt. Manche Zwischenserver verwerfen die Angabe aber ohne Fehler. `gateway check` und der Verbindungstest in der App müssen das erkennen und dauerhaft auf „Schema im Prompt“ umstellen können.
 
+### Diktat über das Gateway
+
+Entschieden am 29.12.2026: Diktiert wird über denselben Weg wie die eigene KI. Das Sprachmodell läuft auf dem eigenen Rechner (z. B. neben dem KI-Server), eingetragen wird es im Gateway, nicht in der App.
+
+- **Gateway ab 0.3.0:** eigene Einstellungen `DICTATION_BASE_URL`, `DICTATION_MODEL` und `DICTATION_API_KEY`, weil Sprachmodell und KI meist auf verschiedenen Ports laufen. Der Server braucht `POST /v1/audio/transcriptions` (OpenAI-kompatibel, z. B. vLLM), dieselbe Schnittstelle wie beim Diktat am PC (`crates/dictation/src/server.rs`). `gateway check` und `gateway_status` prüfen ihn mit.
+- **Protokoll:** zwei neue Anfragen, `DictationInfo` (gibt es ein Sprachmodell?) und `Transcribe` (Aufnahme hinein, Text zurück). Die Protokollversion bleibt; ältere Gateways antworten mit „bitte aktualisieren“, der Knopf erklärt dann, was fehlt.
+- **App:** Mikrofon-Knopf im Erfassen-Feld und bei „Fragen“, immer sichtbar; bietet das Gateway kein Sprachmodell an, sagt er, was fehlt. Aufgenommen wird WAV, 16 kHz, mono, höchstens 5 Minuten. Der rote Knopf beendet die Aufnahme und legt den Text ins Feld, der Pfeil daneben schickt ihn gleich ab. Schlägt es fehl, bleibt die Aufnahme zum Wiederholen da.
+- **Datenschutz:** Die Aufnahme geht verschlüsselt ans Gateway und von dort im Klartext an das Sprachmodell. Das Gateway speichert sie nicht und schreibt keine Inhalte ins Protokoll.
+
 ### Gateway als Plugin mit MCP-Server
 
 Das Paket folgt der [Agent-Plugins-Spezifikation 1.1](https://agent-plugins.org/specification), einem offenen Format für Skills, MCP-Server und Hooks. Eine Plattform, die es unterstützt, braucht nur die Adresse dieses Repos.
@@ -280,7 +289,7 @@ flowchart LR
   "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
   "name": "mindpalace-gateway",
   "displayName": "Mindpalace Gateway",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Encrypted sync and access to your own AI for Mindpalace devices",
   "license": "MIT"
 }
@@ -299,7 +308,7 @@ flowchart LR
         "run", "-i", "--rm",
         "-v", "mindpalace-gateway:/data",
         "-e", "AI_BASE_URL", "-e", "AI_MODEL", "-e", "AI_API_KEY", "-e", "RELAY_URL",
-        "ghcr.io/mosescommitsfraud/mindpalace-gateway:0.2.0", "mcp"
+        "ghcr.io/mosescommitsfraud/mindpalace-gateway:0.3.0", "mcp"
       ]
     }
   }
@@ -354,6 +363,7 @@ Stand Dezember 2026, vor der Umsetzung erneut prüfen:
 | Kopplung | Einladung oder Teamcode einlösen, Geräte auflisten, Gerät sperren |
 | Speicher | Änderungen ablegen und abholen, bei Neuem benachrichtigen, Gesamtstand; Dateien in Stücken, belegter Platz und Grenze |
 | KI | Modelle auflisten, Anfrage mit JSON-Schema, abbrechen |
+| Diktat | Aufnahme in Text umwandeln, abbrechen |
 
 - Das iPhone baut den Prompt selbst, weil nur dort die Themen im Klartext liegen.
 - Das Gateway akzeptiert nur diese Anfragen. **Es leitet keine frei wählbaren Adressen weiter** und ist damit kein Zugang zum Intranet.
@@ -408,7 +418,7 @@ Einträge   Themen   ( + )   Fragen   Mehr
 - **Fragen:** KI-Chat mit Verweisen auf Einträge.
 - **Mehr:** Personen, Archiv, Papierkorb, Einstellungen, KI, Geräte koppeln. Ohne eingerichtete KI erklärt „Fragen“ die Möglichkeiten und bietet die normale Suche an.
 
-**Erfassen:** Die Notiz ist sofort gespeichert, danach formuliert die KI sie aus. Ohne eingerichtete KI ist sie ein normaler Eintrag, den der Nutzer selbst einsortiert, ohne Wartestatus. Ist die KI nur gerade nicht erreichbar, bleibt sie als Rohtext und wird später nachgeholt. Wer den Eintrag inzwischen geändert hat, behält seine Fassung, genau wie bei der Schnellerfassung am PC. Damit nur ein Gerät ausformuliert, übernimmt das erfassende Gerät.
+**Erfassen:** Mit KI gibt es nur ein Feld und die Themenwahl („Thema: automatisch“); Titel, Termin, Priorität, Schritte und Thema legt die KI fest. Danach zeigt dasselbe Fenster das Ergebnis zum Anpassen. Die Notiz ist sofort gespeichert, danach formuliert die KI sie aus. Ohne eingerichtete KI ist sie ein normaler Eintrag, den der Nutzer selbst einsortiert, ohne Wartestatus. Ist die KI nur gerade nicht erreichbar, bleibt sie als Rohtext und wird später nachgeholt. Wer den Eintrag inzwischen geändert hat, behält seine Fassung, genau wie bei der Schnellerfassung am PC. Damit nur ein Gerät ausformuliert, übernimmt das erfassende Gerät.
 
 ### 8.2 Funktionen
 
@@ -430,7 +440,7 @@ Einträge   Themen   ( + )   Fragen   Mehr
 | Ressourcen | ja | ja: Links, Dateien, Fotos und Videos, mit Abgleich; die KI liest sie nicht | 3 |
 | Speicher auf Server und Gerät ansehen, Platz freigeben | – | ja | 3 |
 | Farbschemata, Deutsch und Englisch | ja | ja | 3 |
-| Diktat | ja | nein; die Tastatur von iOS bringt eins mit | – |
+| Diktat | ja | ja, mit einem Sprachmodell am Gateway; sonst über die Tastatur von iOS | 9 |
 | Teilen-Menü, Widget, Siri, Aktionstaste | – | ja | 9 |
 | Cloud-Dienste durchsuchen | ja | nein | – |
 | Alles exportieren und importieren, gleiches Format wie am PC | ja | ja, über die Dateien-App | 2 |
@@ -452,18 +462,20 @@ Einträge   Themen   ( + )   Fragen   Mehr
 
 ### 8.4 Gestaltung
 
-Alles, was über dem Inhalt schwebt, ist Liquid Glass. Der Inhalt selbst sieht nach Mindpalace aus: fast schwarz oder warmes Hellgrau, feine Linien, wenig Farbe, Punktmatrix als Akzent.
+Seit 0.3.0 gilt: Bedienung wie bei Apple, Ruhe wie bei [opencode-mobile](https://github.com/anomalyco/opencode-mobile) (nur Ideen, eigener Code), und auf den ersten Blick dieselbe App wie am PC.
 
-| Liquid Glass vom System | Mindpalace |
-|---|---|
-| Tab-Leiste, Navigationsleiste, Werkzeugleisten | Hintergrund und Farbschemata |
-| Erfassen-Knopf, schwebende Aktionen | Listen, Eintragskarten, Editor |
-| Sheets, Menüs, Suchfeld | Schriften, Prioritäten, Fälligkeiten |
-| Schalter und Systemdialoge | Themen-Icons, Punktmatrix, leere Zustände |
-
-- Standard-Elemente von SwiftUI verwenden, statt Glas nachzubauen. So passen neue iOS-Versionen automatisch.
-- Karten und Listen bleiben matt. Glas auf Glas wird unruhig und schlecht lesbar.
-- Die Akzentfarbe des gewählten Farbschemas färbt nur wichtige Aktionen, etwa den Erfassen-Knopf.
+- **Alles, was man antippt, ist Liquid Glass:** untere Leiste mit dem Plus in der Ecke, Knöpfe, Filter, Themenkarten, Vorschläge und die Eingabefelder unter „Fragen“ und beim Erfassen. Glas liegt nie auf Glas.
+- **Der Kopf schwebt** über Einträgen und Themen (`pageHead`): Die Suche ist ein Glaskreis, der sich zum Feld aufzieht, der Inhalt läuft weich darunter durch. Kein `safeAreaBar` am oberen Rand, dort kamen Tipps auf die Filter nicht an.
+- **Eintrag:** Statt der Tab-Leiste stehen unten „Erledigen“, Anpinnen, Verschieben und Verknüpfen auf Glas. **Thema:** Der Titel ist eine Glaspille, ein Tipp bearbeitet das Thema.
+- **Glas in Listen** braucht `glassSection()` und `glassPadding()`, sonst schneidet die Zeile den Schatten ab.
+- **Listen** stehen direkt auf dem ruhigen, einfarbigen Hintergrund, mit Haarlinien dazwischen.
+- **Erkennungszeichen der Desktop-App:** Logo mit Schriftzug über der Liste, eckige Haken in Textfarbe, Prioritätsbalken und rotes Quadrat für „Dringend“, farbige Personenkürzel (gleiche Farbe wie am PC, `Palette.person`), Gruppennamen in kleinen Mono-Versalien, Termine und Zahlen in Geist Mono, Fortschritt als schmale Linie mit „3/8“.
+- **Die KI ist eine Kugel aus Punkten** (`Orb`), frei auf der Seite, ohne Scheibe oder Rahmen: Sie glimmt in Ruhe, folgt beim Diktat der Stimme und kreist, während sie arbeitet. Punkte gibt es nur dort, nicht für Aufgaben oder Zahlen.
+- **Diktat** zeigt dieselbe Pille mit neun Balken wie die Desktop-App (`VoicePill`, dort `level_plate`).
+- **Erfassen** ist ein einziges Glasfeld über der Tastatur, wie das Eingabefeld von opencode: Text, Plus-Menü, Mikrofon und Senden in einem Stück. Es wächst mit dem Text bis unter den Titel. Mit KI steht das Thema im Feld und die Punkte-Kugel auf der freien Seite, ohne KI gilt: Glühbirne oder Kästchen vor dem Titel sagt Gedanke oder Aufgabe (`KindMark`), Datum, Priorität und Thema sind Symbole neben dem Plus, Schritt, Erinnerung, Wiederholung und Person stehen im Plus-Menü. Gewähltes verlässt die Knöpfe und steht als Text unter dem Titel (`CaptureFacts`). Über dem Feld liegt nichts. Das Glas liegt hinter den Knöpfen (`background`): Menüs aus reagierendem Glas heraus nehmen keine Tipps an.
+- **Keine Sparkles für KI.** In den Einstellungen steht `brain`, wie am PC. Einen Schalter „Mit KI“ gibt es nicht: Ist eine KI eingerichtet, formuliert sie aus; „Ohne KI sichern“ liegt hinter langem Drücken auf „Senden“.
+- **Bewegung:** Fragen fliegen aus dem Eingabefeld in den Chat, Antworten laufen Buchstabe für Buchstabe ein (`Arrival.swift`), Abgehaktes wird erst durchgestrichen und geht dann. Mit „Bewegung reduzieren“ entfällt das.
+- **Bausteine statt Einzellösungen:** `glass()`, `PlateButton`, `GroupHeader`, `EmptyPlace` in `ios/Mindpalace/Design/Surfaces.swift`, Haken, Priorität, Personenkürzel und Schriftzug in `Marks.swift`.
 - „Transparenz reduzieren“ und „Kontrast erhöhen“ in allen Farbschemata testen.
 
 | Token (`crates/app/src/theme.rs`) | Hell | Dunkel |
@@ -474,10 +486,9 @@ Alles, was über dem Inhalt schwebt, ist Liquid Glass. Der Inhalt selbst sieht n
 | Text, gedämpft | `#63666c` | `#9b9da3` |
 | Text, blass | `#8d9096` | `#6f737a` |
 
-- **Schriften** aus `crates/app/assets/fonts`: Funnel Sans für die Oberfläche, Geist Mono für Zahlen und Daten. Lizenzen (OFL) mitliefern und Dynamic Type unterstützen.
+- **Schriften** aus `crates/app/assets/fonts`: Funnel Sans für die Oberfläche, Geist Mono nur für Code, Schlüssel und Kürzel. Lizenzen (OFL) mitliefern und Dynamic Type unterstützen.
 - **Farbschemata** aus `crates/app/assets/themes.json`, per Rust in feste Farben umgerechnet.
-- **Icons:** dieselben Themen-Icons wie am PC, damit ein Thema überall gleich aussieht. SF Symbols nur für Systemaktionen.
-- **Punktmatrix:** `crates/dotscope` hat keine UI-Abhängigkeiten und rechnet auf der CPU. Sparsam einsetzen, etwa beim Laden der KI-Antwort, und Akkuverbrauch messen. „Bewegung reduzieren“ beachten.
+- **Icons:** SF Symbols. Themen speichern weiter den Lucide-Namen vom PC; das iPhone zeigt Apples Symbol für dasselbe (`IconLibrary.symbols`) und nur ohne Entsprechung die Lucide-Form.
 - **App-Icon:** Motiv aus `assets/icon.svg` (drei gestapelte Karten). iOS rundet selbst ab, deshalb ohne eigene Rundung und Rand, Hintergrund randlos. Karten als einzelne Ebenen für Icon Composer, dazu dunkle und getönte Variante.
 
 ## 9. Phasen
@@ -558,6 +569,8 @@ Phase 1 bis 4 ergeben die eigenständige App. Sie hängen weder von der PC-App n
 **Fertig, wenn** zwei PC-Instanzen mit getrenntem `MINDPALACE_USER_DATA` und eigenem Datenordner sauber synchronisieren, ohne je gleichzeitig zu laufen, und ein vorher eigenständig genutztes iPhone ohne Verlust dazukommt. **Nur mit Kopien echter Daten testen.**
 
 ### Phase 9: iPhone-Extras
+- [x] Diktat über das Gateway, mit Mikrofon-Knopf beim Erfassen und Fragen (Abschnitt 6). Mit einem nachgestellten Sprachmodell getestet, mit einem echten noch nicht
+- [x] Neue Oberfläche: Liste, Abhaken mit Animation, Vorschau bei langem Drücken, Erfassen mit KI in einem Feld, Erkennungszeichen der Desktop-App (8.4)
 - [ ] Teilen-Menü, Widget, Siri und Aktionstaste
 - [ ] Direkter Abgleich ohne Gateway (5.4), falls gewünscht
 - [ ] Stille Push-Nachrichten ohne Inhalt. Der Apple-Schlüssel dafür gehört zum Herausgeber der App; fremde Gateways brauchen einen eigenen App-Build oder verzichten darauf

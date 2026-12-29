@@ -46,6 +46,7 @@ struct PairView: View {
                     PasteButton(payloadType: String.self) { texts in
                         Task { @MainActor in code = texts.first ?? "" }
                     }
+                    .buttonBorderShape(.capsule)
                 } footer: {
                     CodeHint(isEmpty: code.isEmpty, joins: joins)
                 }
@@ -102,7 +103,7 @@ struct PairView: View {
                 .plateRow()
             }
             .scrollContentBackground(.hidden)
-            .background(Color.canvas)
+            .background { Backdrop() }
             .navigationTitle("Koppeln")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

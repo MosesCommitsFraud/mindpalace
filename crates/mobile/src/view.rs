@@ -17,8 +17,8 @@ pub enum DraftState {
     Working,
     /// Will be written up as soon as the AI can be reached; says why it could not so far.
     Waiting { reason: String },
-    /// Shows the AI's version; `more` further entries came out of the same note.
-    Proposed { more: u32 },
+    /// Shows the AI's version; the entries in `added` came out of the same note.
+    Proposed { added: Vec<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -383,7 +383,7 @@ fn message(m: &mindpalace_palace::model::ChatMessage, title: &impl Fn(&str) -> O
 
 pub fn entry(e: &Entry, phone: &Phone, working: Option<&str>, idx: &TopicIndex, files: &HashSet<String>) -> EntryView {
     let draft = if let Some(p) = phone.proposals.iter().find(|p| p.entry == e.id) {
-        DraftState::Proposed { more: p.added.len() as u32 }
+        DraftState::Proposed { added: p.added.clone() }
     } else if let Some(n) = phone.notes.iter().find(|n| n.entry == e.id) {
         if working == Some(e.id.as_str()) { DraftState::Working } else { DraftState::Waiting { reason: n.error.clone().unwrap_or_default() } }
     } else {

@@ -16,7 +16,7 @@ Es muss kein Port geöffnet werden: Gateway und Geräte verbinden sich ausgehend
 Veröffentlichte Versionen liegen unter `ghcr.io/mosescommitsfraud/mindpalace-gateway:<version>`. Gibt es die Version noch nicht oder willst du einen anderen Stand testen, baust du das Image selbst, im Hauptordner des Repos:
 
 ```bash
-docker build -f crates/gateway/Dockerfile -t ghcr.io/mosescommitsfraud/mindpalace-gateway:0.2.0 .
+docker build -f crates/gateway/Dockerfile -t ghcr.io/mosescommitsfraud/mindpalace-gateway:0.3.0 .
 ```
 
 Mit genau diesem Namen finden es auch Plugin und Beispiele, solange sie auf demselben Rechner laufen.
@@ -41,6 +41,9 @@ docker compose -f compose.example.yml up -d
 | `AI_MODEL` | Modell. Leer = das erste, das der Server nennt |
 | `AI_API_KEY` | Nur wenn der Server einen verlangt |
 | `AI_SCHEMA_IN_PROMPT` | `on`, wenn der Server `response_format` ignoriert |
+| `DICTATION_BASE_URL` | Server mit einem Sprachmodell für das Diktat, z. B. `http://ki-server.example:8001/v1`. Leer = kein Diktat |
+| `DICTATION_MODEL` | Sprachmodell. Leer = das erste, das der Server nennt |
+| `DICTATION_API_KEY` | Nur wenn der Server einen verlangt |
 | `RELAY_URL` | Eigenes Relay. Leer = öffentliche iroh-Relays, `off` = nur im selben Netz |
 | `STORAGE_LIMIT_MB` | Speicher pro Person für Einträge und Dateien zusammen, in MB. Leer = 2048 |
 | `GATEWAY_ADMIN_TOOLS` | `off` blendet Einladen, Teamcodes und Entfernen in den MCP-Werkzeugen aus |
@@ -88,7 +91,19 @@ docker compose -f compose.example.yml exec gateway /usr/local/bin/gateway team-c
 
 **Mehr › KI › Über das Gateway**. Die App fragt einmal, ob sie Notizen dorthin senden darf. Darunter steht, welche Modelle das Gateway anbietet.
 
-## 6. Weitere Geräte
+## 6. Diktat einschalten
+
+Dafür braucht es ein Sprachmodell, das Aufnahmen in Text umwandelt, zum Beispiel Whisper auf demselben Rechner wie die KI. Es läuft meist als eigener Server auf einem eigenen Port und muss `POST /v1/audio/transcriptions` wie OpenAI anbieten. Mit vLLM:
+
+```bash
+vllm serve openai/whisper-large-v3-turbo --port 8001
+```
+
+Dann `DICTATION_BASE_URL` am Gateway setzen, es neu starten und mit `check` prüfen: Es schickt eine Sekunde Stille an das Sprachmodell. In der App ist nichts einzustellen. Sobald sie wieder verbunden ist, nimmt das Mikrofon beim Erfassen und unter **Fragen** auf.
+
+Eine Aufnahme darf 5 Minuten lang sein. Sie geht verschlüsselt ans Gateway, von dort an das Sprachmodell und wird nicht gespeichert.
+
+## 7. Weitere Geräte
 
 Dafür braucht es keine neue Einladung. Auf einem gekoppelten Gerät **Geräte › Gerät hinzufügen** wählen, den Code auf dem neuen Gerät einlesen und auf dem ersten bestätigen. Dieser Code gilt 10 Minuten und enthält den Schlüssel, zeig ihn also niemandem.
 
@@ -99,7 +114,7 @@ Eine neue Einladung ist für eine andere Person mit eigenen Einträgen gedacht.
 `try` löst eine Einladung ein, legt etwas ab, liest es zurück, fragt die KI und räumt wieder auf. Auf einem anderen Rechner, am besten in einem anderen Netz:
 
 ```bash
-docker run --rm ghcr.io/mosescommitsfraud/mindpalace-gateway:0.2.0 try MP1-…
+docker run --rm ghcr.io/mosescommitsfraud/mindpalace-gateway:0.3.0 try MP1-…
 ```
 
 ## Betrieb
@@ -122,4 +137,6 @@ docker run --rm ghcr.io/mosescommitsfraud/mindpalace-gateway:0.2.0 try MP1-…
 | Code ungültig | Abgelaufen oder schon benutzt. Neue Einladung erzeugen |
 | „Dein Gateway ist zu alt für Dateien“ | Dateien, Speicheranzeige und Teamcodes brauchen Version 0.2.0. Image aktualisieren, `/data` behalten |
 | „Kein Platz mehr für alle Dateien“ | Grenze erreicht. Dateien in der App löschen oder `STORAGE_LIMIT_MB` erhöhen |
+| „Diktieren ist noch nicht eingerichtet“ | Das Gateway braucht Version 0.3.0 und `DICTATION_BASE_URL`. Danach die App einmal öffnen und verbinden lassen |
+| „Das Sprachmodell meldet HTTP …“ | Der Server hat die Aufnahme abgelehnt. `check` ausführen; meist stimmen Modellname oder Port nicht, oder es ist ein reines Textmodell |
 | Abgleich geht, KI nicht | `check` ausführen. Meist ist `AI_BASE_URL` aus dem Container nicht erreichbar |

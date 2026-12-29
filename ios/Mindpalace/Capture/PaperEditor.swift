@@ -1,11 +1,12 @@
 import SwiftUI
 import UIKit
 
-/// One text to write into: its first line is the title and looks like one, the rest is the description. A single
-/// field, so that Return, deleting across the line break and pasting work like in any text.
+/// One text to write into. With `titled` its first line is the title and looks like one, the rest is the description:
+/// a single field, so that Return, deleting across the line break and pasting work like in any text.
 struct PaperEditor: UIViewRepresentable {
     @Binding var text: String
     @Binding var isFocused: Bool
+    var titled = true
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -19,7 +20,8 @@ struct PaperEditor: UIViewRepresentable {
         view.isScrollEnabled = false
         view.tintColor = UIColor(Color.ink)
         view.adjustsFontForContentSizeCategory = false
-        view.accessibilityLabel = String(localized: "Titel, darunter die Beschreibung")
+        view.titled = titled
+        view.accessibilityLabel = titled ? String(localized: "Titel, darunter die Beschreibung") : String(localized: "Notiz")
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         view.text = text
         view.style()
@@ -33,7 +35,8 @@ struct PaperEditor: UIViewRepresentable {
         }
         view.style()
         view.wantsFocus = isFocused
-        view.followFocus()
+        // not during the update: UIKit asks SwiftUI about the focus in return, and the app would hang in a circle
+        if view.wantsFocus != view.isFirstResponder { Task { view.followFocus() } }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: PaperTextView, context: Context) -> CGSize? {
@@ -72,18 +75,20 @@ struct PaperEditor: UIViewRepresentable {
 
 final class PaperTextView: UITextView {
     var wantsFocus = false
+    var titled = true
 
     private static func attributes(title: Bool) -> [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = title ? 0 : 3
-        paragraph.paragraphSpacing = title ? 8 : 0
+        paragraph.paragraphSpacing = title ? 6 : 0
         return [
-            .font: title ? Typeface.uiFont(22, .title2, .semibold) : Typeface.uiFont(17, .body, .regular),
+            .font: title ? Typeface.uiFont(20, .title3, .semibold) : Typeface.uiFont(17, .body, .regular),
             .foregroundColor: UIColor(Color.ink), .paragraphStyle: paragraph,
         ]
     }
 
     private var titleLength: Int {
+        guard titled else { return 0 }
         let all = text as NSString
         let end = all.rangeOfCharacter(from: .newlines)
         return end.location == NSNotFound ? all.length : end.location + end.length
@@ -102,7 +107,7 @@ final class PaperTextView: UITextView {
     /// What is typed next: an empty second line already has the height of the description.
     func styleTyping() {
         let hasBreak = titleLength > 0 && (text as NSString).rangeOfCharacter(from: .newlines).location != NSNotFound
-        typingAttributes = Self.attributes(title: !hasBreak || selectedRange.location < titleLength)
+        typingAttributes = Self.attributes(title: titled && (!hasBreak || selectedRange.location < titleLength))
     }
 
     func followFocus() {
@@ -112,7 +117,7 @@ final class PaperTextView: UITextView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        followFocus()
+        Task { followFocus() }
     }
 
     func showCaret() {

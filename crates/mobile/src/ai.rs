@@ -11,6 +11,7 @@ use mindpalace_palace::model::{Subtask, TopicSummary, uid};
 use mindpalace_palace::time::{Captured, now_ms};
 use mindpalace_palace::{capture, llm, search};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 /// The small model on the device has room for about 4000 tokens, question and answer together.
@@ -155,6 +156,20 @@ impl Palace {
             models.insert(0, default);
         }
         Ok(models)
+    }
+
+    /// Whether speech can be turned into text: the paired gateway has a model for it.
+    pub fn dictation_ready(&self) -> bool {
+        let p = &self.lock().phone.pairing;
+        p.dictation && p.gateway.is_some() && p.waiting.is_none()
+    }
+
+    /// Turns a recording (WAV) into text. It goes to the model at the gateway and is stored nowhere.
+    pub async fn transcribe(&self, audio: Vec<u8>, language: Option<String>) -> Result<String, PalaceError> {
+        let link = self.link().await?;
+        // dropped together with this call, so that giving up reaches the gateway
+        let text = working(async move { link.transcribe(audio, language.as_deref()).await }).await.map_err(|e| PalaceError::new(e.to_string()))??;
+        Ok(text)
     }
 
     /// Asks a question about the whole palace. The answer appears in the state.
@@ -440,7 +455,8 @@ impl Palace {
         }
         let Some(before) = self.lock().data.entries.iter().find(|e| e.id == n.entry).cloned() else { return false };
         let time = self.lock().reminder_time();
-        let added = self.commit(tr!("Ausformuliert", "Written up"), None, |d| {
+        let (added, new_topics) = self.commit(tr!("Ausformuliert", "Written up"), None, |d| {
+            let known: HashSet<String> = d.topics.iter().map(|t| t.id.clone()).collect();
             let added = capture::apply_drafts(d, &n.entry, drafts, &n.text, &time);
             if let Some(e) = d.entries.iter_mut().find(|e| e.id == n.entry) {
                 if n.chosen.topic.is_some() {
@@ -454,11 +470,11 @@ impl Palace {
                     e.urgent = p == 4;
                 }
             }
-            added
+            (added, d.topics.iter().filter(|t| !known.contains(&t.id)).map(|t| t.id.clone()).collect())
         });
         let mut i = self.lock();
         i.phone.proposals.retain(|p| p.entry != n.entry);
-        i.phone.proposals.push(Proposal { entry: n.entry.clone(), before, added });
+        i.phone.proposals.push(Proposal { entry: n.entry.clone(), before, added, new_topics });
         false
     }
 }

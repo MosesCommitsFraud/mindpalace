@@ -61,6 +61,8 @@ extension PalaceStore {
             setAI(AISettings(route: .server, address: address, model: "demo"), agreed: true)
             if let question = UserDefaults.standard.string(forKey: "ask") { Task { await ask(question) } }
         }
+        // launch argument for trying out a gateway on this computer: -pair MP1-…
+        if let code = UserDefaults.standard.string(forKey: "pair") { Task { _ = try? await pair(code: code, name: "Demo", recovery: nil) } }
         // launch argument for screenshots: -show Rahmenvertrag
         if let title = UserDefaults.standard.string(forKey: "show") { opened = made.first { $0.key.hasPrefix(title) }?.value }
     }

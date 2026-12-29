@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use iroh::Endpoint;
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::protocol::{AcceptError, ProtocolHandler, Router};
-use mindpalace_link::proto::{self, ALPN, ErrorCode, Event, MAX_BATCH, MAX_PROMPT, MAX_SNAPSHOT, Reply, Request, VERSION};
+use mindpalace_link::proto::{self, ALPN, ErrorCode, Event, MAX_AUDIO, MAX_BATCH, MAX_PROMPT, MAX_SNAPSHOT, Reply, Request, VERSION};
 use mindpalace_link::{Gateway, Ticket, net};
 use std::collections::HashMap;
 use std::io::Write;
@@ -21,6 +21,7 @@ const AI_AT_ONCE: usize = 8;
 const AI_AT_ONCE_PER_DEVICE: usize = 2;
 const AI_PER_HOUR: usize = 300;
 const AI_TIMEOUT: Duration = Duration::from_secs(300);
+const DICTATION_TIMEOUT: Duration = Duration::from_secs(120);
 /// A device that is removed from another process loses its open connection after this time at the latest.
 const RECHECK: Duration = Duration::from_secs(15);
 
@@ -198,6 +199,14 @@ impl Server {
                 s.drop_files(device, &files)?;
                 Reply::Done
             }
+            Request::DictationInfo => {
+                s.palace_of(device)?;
+                Reply::Dictation { ready: self.config.has_dictation() }
+            }
+            Request::Transcribe { audio, language } => {
+                s.palace_of(device)?;
+                self.transcribe(device, &audio, language.as_deref()).await?
+            }
             Request::Watch => return Err(Refused(ErrorCode::Internal, "watch".into())),
         })
     }
@@ -213,20 +222,42 @@ impl Server {
             return Err(Refused(ErrorCode::Limit, "1 MB".into()));
         }
         let schema = serde_json::from_str(schema)?;
-        let own = {
-            let mut usage = self.usage.lock().unwrap_or_else(|e| e.into_inner());
-            let u = usage.entry(device.into()).or_insert_with(|| Usage { slots: Arc::new(Semaphore::new(AI_AT_ONCE_PER_DEVICE)), recent: vec![] });
-            u.recent.retain(|t| t.elapsed() < Duration::from_secs(3600));
-            if u.recent.len() >= AI_PER_HOUR {
-                return Err(Refused(ErrorCode::Limit, format!("{AI_PER_HOUR}/h")));
-            }
-            u.recent.push(Instant::now());
-            u.slots.clone()
-        };
+        let own = self.slots_of(device)?;
         let _own = own.acquire().await?;
         let _slot = self.ai_slots.acquire().await?;
         let a = self.config.ai.ask(task, prompt, &schema, model, AI_TIMEOUT).await.map_err(|e| Refused(ErrorCode::Ai, e))?;
         Ok(Reply::Ai { json: a.data.to_string(), model: Some(a.model) })
+    }
+
+    /// The recording is passed on and forgotten: it is neither stored nor logged.
+    async fn transcribe(&self, device: &str, audio: &[u8], language: Option<&str>) -> Result<Reply, Refused> {
+        if !self.config.has_dictation() {
+            return Err(Refused(ErrorCode::Ai, "Am Gateway ist kein Sprachmodell eingerichtet (DICTATION_BASE_URL). / No speech model is set up at the gateway.".into()));
+        }
+        if audio.len() > MAX_AUDIO {
+            return Err(Refused(ErrorCode::Limit, "20 MB".into()));
+        }
+        // it becomes a field of the form that goes to the model
+        if !audio.starts_with(b"RIFF") || language.is_some_and(|l| l.len() > 8 || !l.chars().all(|c| c.is_ascii_alphabetic() || c == '-')) {
+            return Err(Refused(ErrorCode::Internal, "WAV".into()));
+        }
+        let own = self.slots_of(device)?;
+        let _own = own.acquire().await?;
+        let _slot = self.ai_slots.acquire().await?;
+        let text = self.config.dictation.transcribe(audio, language, DICTATION_TIMEOUT).await.map_err(|e| Refused(ErrorCode::Ai, e))?;
+        Ok(Reply::Text { text })
+    }
+
+    /// Counts a request to a model and returns the device's own slots; AI and dictation share them.
+    fn slots_of(&self, device: &str) -> Result<Arc<Semaphore>, Refused> {
+        let mut usage = self.usage.lock().unwrap_or_else(|e| e.into_inner());
+        let u = usage.entry(device.into()).or_insert_with(|| Usage { slots: Arc::new(Semaphore::new(AI_AT_ONCE_PER_DEVICE)), recent: vec![] });
+        u.recent.retain(|t| t.elapsed() < Duration::from_secs(3600));
+        if u.recent.len() >= AI_PER_HOUR {
+            return Err(Refused(ErrorCode::Limit, format!("{AI_PER_HOUR}/h")));
+        }
+        u.recent.push(Instant::now());
+        Ok(u.slots.clone())
     }
 
     async fn stream(&self, device: &str, mut tx: SendStream, mut rx: RecvStream) -> std::io::Result<()> {
@@ -240,7 +271,7 @@ impl Server {
         } else if matches!(env.req, Request::Watch) {
             self.watch(device, &mut tx).await?;
         } else {
-            let ai = matches!(env.req, Request::Ai { .. });
+            let ai = matches!(env.req, Request::Ai { .. } | Request::Transcribe { .. });
             // a device that gives up on a question ends it at the AI server as well
             let result = tokio::select! {
                 r = self.answer(device, env.req) => r,
@@ -314,6 +345,8 @@ fn request_name(r: &Request) -> &'static str {
         Request::PutPart { .. } => "put-part",
         Request::GetPart { .. } => "get-part",
         Request::DropFiles { .. } => "drop-files",
+        Request::DictationInfo => "dictation-info",
+        Request::Transcribe { .. } => "transcribe",
     }
 }
 

@@ -11,6 +11,8 @@ pub struct Config {
     /// Holds the key and the database.
     pub data: PathBuf,
     pub ai: AiServer,
+    /// The model that turns speech into text; often on another port than the AI.
+    pub dictation: AiServer,
     pub reach: Reach,
     pub relay: Option<String>,
     /// Whether invitations and removals are offered as MCP tools.
@@ -29,6 +31,9 @@ struct File {
     ai_model: String,
     ai_api_key: String,
     ai_schema_in_prompt: Option<bool>,
+    dictation_base_url: String,
+    dictation_model: String,
+    dictation_api_key: String,
     relay_url: String,
     admin_tools: Option<bool>,
     storage_limit_mb: Option<u64>,
@@ -68,6 +73,12 @@ impl Config {
                 model: env("AI_MODEL").unwrap_or(f.ai_model),
                 schema_in_prompt: env("AI_SCHEMA_IN_PROMPT").map(|v| switch("AI_SCHEMA_IN_PROMPT", &v)).transpose()?.or(f.ai_schema_in_prompt).unwrap_or(false),
             },
+            dictation: AiServer {
+                base_url: env("DICTATION_BASE_URL").unwrap_or(f.dictation_base_url),
+                api_key: env("DICTATION_API_KEY").unwrap_or(f.dictation_api_key),
+                model: env("DICTATION_MODEL").unwrap_or(f.dictation_model),
+                schema_in_prompt: false,
+            },
             reach,
             relay,
             admin_tools: env("GATEWAY_ADMIN_TOOLS").map(|v| switch("GATEWAY_ADMIN_TOOLS", &v)).transpose()?.or(f.admin_tools).unwrap_or(true),
@@ -83,6 +94,10 @@ impl Config {
     pub fn has_ai(&self) -> bool {
         !self.ai.base_url.is_empty()
     }
+
+    pub fn has_dictation(&self) -> bool {
+        !self.dictation.base_url.is_empty()
+    }
 }
 
 #[cfg(test)]
@@ -94,6 +109,7 @@ mod tests {
         let f = || toml::from_str::<File>("ai_base_url = \"http://ki-server.example:8000/v1\"\nai_model = \"a\"").unwrap();
         let c = Config::from(f(), |k| (k == "AI_MODEL").then(|| "b".into())).unwrap();
         assert_eq!((c.ai.model.as_str(), c.has_ai(), c.reach, c.admin_tools), ("b", true, Reach::Public, true));
+        assert!(!c.has_dictation() && Config::from(f(), |k| (k == "DICTATION_BASE_URL").then(|| "http://ki-server.example:8001/v1".into())).unwrap().has_dictation());
         assert_eq!(Config::from(f(), |k| (k == "RELAY_URL").then(|| "off".into())).unwrap().reach, Reach::Direct);
         assert!(Config::from(f(), |k| (k == "RELAY_URL").then(|| "http://x".into())).is_err());
         assert!(Config::from(f(), |k| (k == "GATEWAY_ADMIN_TOOLS").then(|| "nö".into())).is_err());

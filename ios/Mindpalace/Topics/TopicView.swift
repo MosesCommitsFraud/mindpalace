@@ -16,9 +16,11 @@ struct TopicView: View {
         let children = id == nil ? [] : store.children(id)
         List {
             Section {
-                TopicHeader(path: store.topic(topic?.parentID)?.path, figures: figures, filter: $filter)
+                TopicHeader(figures: figures, filter: $filter)
+                    .glassPadding()
                     .bareRow()
             }
+            .glassSection()
             if filter == nil {
                 if let summary = topic?.summary {
                     TopicSummaryCard(text: summary, at: topic?.summaryAt)
@@ -26,18 +28,21 @@ struct TopicView: View {
                 if !children.isEmpty {
                     Section {
                         TopicGrid(topics: children) { editing = $0 }
+                            .glassPadding()
                             .bareRow()
                     } header: {
                         GroupHeader(title: "Unterthemen", count: children.count)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                     }
+                    .glassSection()
                 }
             }
             if groups.isEmpty {
                 if filter != nil {
-                    EmptyPlace(title: "Nichts dabei", text: "Für diesen Filter gibt es hier keine Einträge.")
+                    EmptyPlace(icon: "line.3.horizontal.decrease", title: "Nichts dabei", text: "Für diesen Filter gibt es hier keine Einträge.")
                         .bareRow()
                 } else if children.isEmpty {
-                    EmptyPlace(title: "Keine Einträge", text: "Was du hier erfasst, landet direkt in diesem Thema.") {
+                    EmptyPlace(icon: "tray", title: "Keine Einträge", text: "Was du hier erfasst, landet direkt in diesem Thema.") {
                         Button("Erfassen") { capturing = true }
                             .buttonStyle(PlateButton(filled: true))
                     }
@@ -49,7 +54,8 @@ struct TopicView: View {
                     // a filter also shows entries of subtopics, so the row says where they lie
                     ForEach(group.entries) { EntryRow(entry: $0, showsTopic: filter != nil && $0.topicID != id) }
                 } header: {
-                    GroupHeader(title: group.label, count: group.entries.count)
+                    GroupHeader(title: group.label, color: group.id == .overdue ? .danger : .inkMuted, count: group.entries.count)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 6, trailing: 4))
                 }
             }
         }
@@ -57,7 +63,13 @@ struct TopicView: View {
         .contentMargins(.top, 0, for: .scrollContent)
         .animation(.default, value: filter)
         .navigationTitle(topic?.name ?? (id == nil ? String(localized: "Unsortiert") : ""))
+        .toolbarTitleDisplayMode(.inline)
         .toolbar {
+            if let topic {
+                ToolbarItem(placement: .principal) {
+                    TopicTitle(topic: topic, path: store.topic(topic.parentID)?.path) { editing = TopicDraft(topic) }
+                }
+            }
             ToolbarItem {
                 Button("Hier erfassen", systemImage: "square.and.pencil") { capturing = true }
             }
@@ -88,9 +100,9 @@ private struct TopicMenu: View {
     var body: some View {
         Menu {
             Button("Bearbeiten", systemImage: "pencil") { edit(TopicDraft(topic)) }
-            Button("Unterthema anlegen", systemImage: "plus.square.on.square") { edit(TopicDraft(parentID: topic.id)) }
+            Button("Unterthema anlegen", systemImage: "folder.badge.plus") { edit(TopicDraft(parentID: topic.id)) }
             if store.aiReady {
-                Button(topic.summary == nil ? "Zusammenfassen" : "Neu zusammenfassen", systemImage: "text.alignleft") {
+                Button(topic.summary == nil ? "Zusammenfassen" : "Neu zusammenfassen", systemImage: "text.line.3.summary") {
                     summarizing = true
                     Task {
                         await store.summarize(topic.id)
@@ -107,21 +119,49 @@ private struct TopicMenu: View {
     }
 }
 
+/// Where you are, on glass like the buttons beside it. A tap changes the topic.
+private struct TopicTitle: View {
+    let topic: Topic
+    let path: String?
+    let edit: () -> Void
+
+    var body: some View {
+        Button(action: edit) {
+            HStack(spacing: 9) {
+                TopicIcon(name: topic.icon, size: 17)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: topic.name)
+                        .font(.ui(.subheadline, weight: .semibold))
+                    if let path {
+                        Text(verbatim: path)
+                            .font(.ui(.caption2))
+                            .foregroundStyle(.inkMuted)
+                            .truncationMode(.head)
+                    }
+                }
+                .lineLimit(1)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .contentShape(.capsule)
+            .glass()
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityHint("Bearbeiten")
+    }
+}
+
 /// Four figures that are also the filters of the page.
 private struct TopicHeader: View {
     @Environment(\.dynamicTypeSize) private var typeSize
-    let path: String?
     let figures: Topic.Figures
     @Binding var filter: EntryFilter?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let path {
-                Text("in \(path)")
-                    .font(.ui(.subheadline))
-                    .foregroundStyle(.inkMuted)
-                    .padding(.horizontal, 4)
-            }
             LazyVGrid(columns: Array(repeating: GridItem(spacing: 8), count: typeSize.isAccessibilitySize ? 2 : 4), spacing: 8) {
                 FigureTile(label: "Offen", count: figures.open, color: .ink, filter: .open, selection: $filter)
                 FigureTile(label: "Überfällig", count: figures.overdue, color: figures.overdue > 0 ? .danger : .ink, filter: .overdue, selection: $filter)
@@ -129,7 +169,6 @@ private struct TopicHeader: View {
                 FigureTile(label: "Gedanken", count: figures.thoughts, color: .ink, filter: .thoughts, selection: $filter)
             }
         }
-        .padding(.vertical, 4)
     }
 }
 
@@ -146,7 +185,7 @@ private struct FigureTile: View {
         Button { selection = selected ? nil : filter } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(count, format: .number)
-                    .font(.mono(.title2, weight: .medium))
+                    .font(.mono(.title3, weight: .medium))
                     .foregroundStyle(selected ? .onInk : count == 0 ? .inkFaint : color)
                 Text(label)
                     .font(.ui(.caption, weight: .medium))
@@ -156,9 +195,8 @@ private struct FigureTile: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .background(selected ? Color.ink : .card, in: .rect(cornerRadius: 16))
-            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(selected ? .clear : .line) }
-            .contentShape(.rect(cornerRadius: 16))
+            .contentShape(.rect(cornerRadius: 18))
+            .glass(.rect(cornerRadius: 18), filled: selected)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])

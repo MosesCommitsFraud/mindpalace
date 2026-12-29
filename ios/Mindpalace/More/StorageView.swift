@@ -81,7 +81,8 @@ private struct ServerMeter: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(server.used, format: .byteCount(style: .memory, spellsOutZero: false))
-                    .font(.mono(.title, weight: .medium))
+                    .font(.ui(.title, weight: .semibold))
+                    .monospacedDigit()
                 Text("von \(server.limit.formatted(.byteCount(style: .memory, spellsOutZero: false)))")
                     .foregroundStyle(.inkMuted)
             }
@@ -114,11 +115,11 @@ private struct AmountRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
+            Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
             Text(title)
             Spacer()
             Text(bytes, format: .byteCount(style: .memory, spellsOutZero: false))
-                .font(.mono(.subheadline))
+                .monospacedDigit()
                 .foregroundStyle(.inkMuted)
         }
         .font(.ui(.subheadline))
@@ -157,7 +158,8 @@ private struct FileRow: View {
             }
             Spacer(minLength: 0)
             Text(file.size, format: .byteCount(style: .memory, spellsOutZero: false))
-                .font(.mono(.caption))
+                .font(.ui(.footnote))
+                .monospacedDigit()
                 .foregroundStyle(.inkMuted)
         }
     }

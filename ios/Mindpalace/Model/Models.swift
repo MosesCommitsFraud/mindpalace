@@ -10,8 +10,8 @@ struct Entry: Identifiable, Hashable {
         case none, working
         /// Will be written up as soon as the AI can be reached.
         case waiting(reason: String)
-        /// Shows the AI's version; `more` further entries came out of the same note.
-        case proposed(more: Int)
+        /// Shows the AI's version; the entries in `added` came out of the same note.
+        case proposed(added: [Entry.ID])
     }
 
     let id: String
@@ -165,6 +165,9 @@ struct ChatMessage: Identifiable, Hashable {
     let citations: [Entry.ID]
     let failed: Bool
     let at: Date
+
+    /// Written just now, so it may make an entrance.
+    var isNew: Bool { abs(at.timeIntervalSinceNow) < 1.5 }
 }
 
 struct ChatRun: Hashable {
@@ -185,6 +188,17 @@ enum ChatBlock: Hashable {
     /// The first row is the head.
     case table([[[ChatRun]]])
     case rule
+
+    /// In letters.
+    var length: Int {
+        func count(_ runs: [ChatRun]) -> Int { runs.reduce(0) { $0 + $1.text.count } }
+        return switch self {
+        case .heading(let r), .text(let r), .quote(let r), .item(_, _, _, let r): count(r)
+        case .code(let text): text.count
+        case .table(let rows): rows.reduce(0) { $0 + $1.reduce(0) { $0 + count($1) } }
+        case .rule: 0
+        }
+    }
 }
 
 struct ChatInfo: Identifiable, Hashable {
@@ -246,6 +260,17 @@ enum EntryFilter: CaseIterable, Identifiable, Hashable {
         case .overdue: "Überfällig"
         case .thoughts: "Gedanken"
         case .done: "Erledigt"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .open: "tray.full"
+        case .urgent: "exclamationmark.triangle"
+        case .soon: "calendar"
+        case .overdue: "calendar.badge.exclamationmark"
+        case .thoughts: "lightbulb"
+        case .done: "checkmark.circle"
         }
     }
 }
@@ -340,14 +365,26 @@ func daysUntil(_ date: Date) -> Int {
     return calendar.dateComponents([.day], from: calendar.startOfDay(for: .now), to: calendar.startOfDay(for: date)).day ?? 0
 }
 
-/// "heute", "morgen", "3 T. überfällig", "Fr., 11. Dez."
+/// "Heute", "Morgen", "3 Tage überfällig", "Fr., 11. Dez.", another year with its number. The order and the
+/// abbreviations are those of the user's language and region.
 func dueLabel(_ date: Date) -> String {
-    switch daysUntil(date) {
-    case 0: String(localized: "heute")
-    case 1: String(localized: "morgen")
-    case -1: String(localized: "gestern")
-    case let d where d < 0: String(localized: "\(-d) T. überfällig")
-    case let d where d < 7: date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
-    default: date.formatted(.dateTime.day().month(.abbreviated))
+    let days = daysUntil(date)
+    return days < -1 ? String(localized: "\(-days) Tage überfällig") : dayLabel(date)
+}
+
+/// The same for days that are simply over.
+func dayLabel(_ date: Date) -> String {
+    let near = Date.FormatStyle.dateTime.day().month(.abbreviated)
+    return switch daysUntil(date) {
+    case 0: String(localized: "Heute")
+    case 1: String(localized: "Morgen")
+    case -1: String(localized: "Gestern")
+    case let d where abs(d) < 7: date.formatted(near.weekday(.abbreviated))
+    default: date.formatted(Calendar.current.isDate(date, equalTo: .now, toGranularity: .year) ? near : near.year())
     }
+}
+
+/// "Heute, 18:00", "Today, 6:00 PM"
+func momentLabel(_ date: Date) -> String {
+    String(localized: "\(dayLabel(date)), \(date.formatted(date: .omitted, time: .shortened))")
 }

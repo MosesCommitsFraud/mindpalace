@@ -52,7 +52,7 @@ private struct LicenseView: View {
                 .font(.mono(.caption))
                 .padding(20)
         }
-        .background(Color.canvas)
+        .background { Backdrop() }
         .navigationTitle(Text(verbatim: name))
         .navigationBarTitleDisplayMode(.inline)
         .task {

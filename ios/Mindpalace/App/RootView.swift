@@ -9,7 +9,7 @@ struct RootView: View {
     @State private var tab = AppTab(rawValue: UserDefaults.standard.string(forKey: "tab") ?? "") ?? .entries
     @State private var capturing = false
 
-    /// The middle tab is a button: it opens the capture sheet and leaves the current tab where it is.
+    /// The round tab beside the others is a button: it opens the capture sheet and leaves the current tab where it is.
     private var selection: Binding<AppTab> {
         Binding {
             tab
@@ -27,16 +27,17 @@ struct RootView: View {
             Tab("Themen", systemImage: "square.grid.2x2", value: AppTab.topics) {
                 TabRoot { TopicsView() }
             }
-            Tab("Erfassen", systemImage: "plus.circle.fill", value: AppTab.capture) {
-                Color.canvas
-            }
-            Tab("Fragen", systemImage: "bubble.left.and.text.bubble.right", value: AppTab.ask) {
+            Tab("Fragen", systemImage: "bubble.left.and.bubble.right", value: AppTab.ask) {
                 TabRoot { AskView() }
             }
             Tab("Mehr", systemImage: "ellipsis", value: AppTab.more) {
                 TabRoot { MoreView() }
             }
+            Tab("Erfassen", systemImage: "plus", value: AppTab.capture, role: .apart) {
+                Color.canvas
+            }
         }
+        .tabBarMinimizeBehavior(.onScrollDown)
         .sheet(isPresented: $capturing) {
             CaptureView(topicID: nil)
         }
@@ -77,7 +78,7 @@ private struct OpenedEntry: View {
         }
         .environment(navigator)
         .paper()
-        .safeAreaInset(edge: .bottom) { UndoToast() }
+        .safeAreaInset(edge: .bottom) { UndoToast(aboveBar: navigator.path.isEmpty || navigator.showsEntry) }
     }
 }
 
@@ -107,6 +108,18 @@ private struct DeviceRequests: ViewModifier {
     }
 }
 
+private extension TabRole {
+    /// Stands in a glass circle of its own beside the bar. Before iOS 27 only the search could do that.
+    static var apart: TabRole {
+        // Xcode 26 does not know it yet, and the CI builds with that
+        #if compiler(>=6.4)
+        if #available(iOS 27, *) { .prominent } else { .search }
+        #else
+        .search
+        #endif
+    }
+}
+
 extension EnvironmentValues {
     /// Lets a topic card grow into its page.
     @Entry var topicCards: Namespace.ID?
@@ -116,6 +129,10 @@ extension EnvironmentValues {
 @Observable
 final class Navigator {
     var path: [Route]
+
+    var showsEntry: Bool {
+        if case .entry = path.last { true } else { false }
+    }
 
     init(path: [Route] = []) {
         self.path = path
@@ -135,7 +152,7 @@ private struct TabRoot<Content: View>: View {
         }
         .environment(navigator)
         .environment(\.topicCards, cards)
-        .safeAreaInset(edge: .bottom) { UndoToast() }
+        .safeAreaInset(edge: .bottom) { UndoToast(aboveBar: navigator.showsEntry) }
     }
 }
 

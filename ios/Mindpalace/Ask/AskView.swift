@@ -21,12 +21,12 @@ private struct AskWithoutAI: View {
         ZStack {
             if query.isEmpty {
                 ScrollView {
-                    EmptyPlace(title: "Frag deine Notizen", text: "Mit einer KI beantwortet Mindpalace Fragen wie „Was ist diese Woche dringend?“ und zeigt die passenden Einträge. Alles andere geht auch ohne.") {
+                    EmptyPlace(icon: "bubble.left.and.text.bubble.right", title: "Frag deine Notizen", text: "Mit einer KI beantwortet Mindpalace Fragen wie „Was ist diese Woche dringend?“ und zeigt die passenden Einträge. Alles andere geht auch ohne.") {
                         NavigationLink(value: Route.ai) { Text("KI einrichten") }
                             .buttonStyle(PlateButton(filled: true))
                     }
                 }
-                .background(Color.canvas)
+                .background { Backdrop() }
             } else {
                 List { SearchResults(entries: store.search(query)) }
                     .palaceList()
@@ -43,11 +43,14 @@ private struct ChatPage: View {
     @State private var position = ScrollPosition(idType: ChatMessage.ID.self)
     @State private var showsHistory = UserDefaults.standard.bool(forKey: "history")
     @State private var typing = false
+    @State private var dictation = Dictation()
+    /// The end of the chat is out of sight.
+    @State private var isAway = false
 
     var body: some View {
         ScrollView {
             if store.chat.isEmpty {
-                ChatStart(searchesArchive: $searchesArchive, ask: ask)
+                ChatStart(dictation: dictation, ask: ask)
                     .padding(20)
             } else {
                 Conversation(messages: store.chat, answering: store.answering, again: again)
@@ -59,17 +62,31 @@ private struct ChatPage: View {
         .scrollPosition($position)
         .defaultScrollAnchor(store.chat.isEmpty ? .top : .bottom, for: .initialOffset)
         .scrollDismissesKeyboard(.interactively)
+        .onScrollGeometryChange(for: Bool.self) { g in
+            g.contentSize.height - g.visibleRect.maxY + g.contentInsets.bottom > 160
+        } action: { _, away in
+            isAway = away
+        }
         // the keyboard itself is asked: a focus state is not reported out of the bar below
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
-        .background(Color.canvas)
+        .background { Backdrop() }
         .contentShape(.rect)
         .onTapGesture { Keyboard.close() }
         .safeAreaBar(edge: .bottom) {
-            Composer(question: $question, typing: typing, answering: store.answering, stop: store.stopAnswer) {
-                ask(question)
-                question = ""
+            VStack(spacing: 8) {
+                if isAway && !typing && !store.chat.isEmpty {
+                    Button { withAnimation { position.scrollTo(edge: .bottom) } } label: { RoundIcon(icon: "arrow.down", style: .glass) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Zum Ende")
+                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                }
+                Composer(question: $question, searchesArchive: $searchesArchive, dictation: dictation, typing: typing, answering: store.answering, stop: store.stopAnswer) {
+                    ask(question)
+                    question = ""
+                }
             }
+            .animation(.snappy(duration: 0.2), value: isAway)
         }
         // the question goes to the top, so that its answer is read from the beginning
         .onChange(of: store.chat.count) { _, _ in showQuestion() }
@@ -114,7 +131,7 @@ private struct ChatStart: View {
     }
 
     @Environment(PalaceStore.self) private var store
-    @Binding var searchesArchive: Bool
+    let dictation: Dictation
     let ask: (String) -> Void
 
     private var suggestions: [Suggestion] {
@@ -142,21 +159,28 @@ private struct ChatStart: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(spacing: 8) {
+                ListeningOrb(dictation: dictation)
+                    .padding(.bottom, 14)
                 Text("Was willst du wissen?")
-                    .font(.ui(.title, weight: .semibold))
+                    .font(.ui(.title2, weight: .semibold))
                 Text("Antworten kommen nur aus deinen Einträgen, mit Verweis auf die Stellen.")
                     .font(.ui(.subheadline))
                     .foregroundStyle(.inkMuted)
             }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
             if !suggestions.isEmpty {
-                Plate {
-                    ForEach(suggestions) { s in
-                        if s.id != suggestions.first?.id { Divider().overlay(Color.line) }
-                        Button { ask(s.text) } label: {
-                            PlateRow(icon: s.icon, text: s.text, trailing: "arrow.up.forward")
+                GlassEffectContainer(spacing: 4) {
+                    VStack(spacing: 8) {
+                        ForEach(suggestions) { s in
+                            Button { ask(s.text) } label: {
+                                PlateRow(icon: s.icon, text: s.text, trailing: "arrow.up.forward")
+                                    .glass(.rect(cornerRadius: 24))
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -175,25 +199,37 @@ private struct ChatStart: View {
                     }
                 }
             }
-            Toggle("Auch im Archiv suchen", isOn: $searchesArchive)
-                .font(.ui(.subheadline))
-                .foregroundStyle(.inkMuted)
-                .tint(.ink)
-                .padding(.horizontal, 4)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 8)
     }
 }
 
-/// A matte card that holds rows outside a list.
+/// Listens while something is dictated. A view of its own, because it changes with every sound.
+struct ListeningOrb: View {
+    let dictation: Dictation
+    var size: CGFloat = 136
+
+    private var mood: Orb.Mood {
+        switch dictation.phase {
+        case .idle, .failed: .resting
+        case .starting, .recording: .listening
+        case .transcribing: .thinking
+        }
+    }
+
+    var body: some View {
+        Orb(mood: mood, size: size, levels: dictation.levels)
+    }
+}
+
+/// Glass that holds rows to choose from.
 struct Plate<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(spacing: 0) { content }
-            .background(Color.card, in: .rect(cornerRadius: 20))
-            .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(.line) }
+            .glassEffect(.regular, in: .rect(cornerRadius: 24))
     }
 }
 
@@ -234,9 +270,15 @@ private struct Conversation: View {
         let last = messages.last
         LazyVStack(alignment: .leading, spacing: 22) {
             ForEach(messages) { message in
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 14) {
                     if message.fromUser {
-                        Question(text: message.text)
+                        if startsAnew(message) {
+                            Text(verbatim: momentLabel(message.at))
+                                .font(.ui(.caption, weight: .medium))
+                                .foregroundStyle(.inkFaint)
+                                .frame(maxWidth: .infinity)
+                        }
+                        Question(message: message)
                     } else {
                         AnswerView(message: message, again: message.id == last?.id && !answering ? again : nil)
                     }
@@ -244,6 +286,8 @@ private struct Conversation: View {
             }
             if answering {
                 Searching()
+                    .risesIn(after: 0.15)
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
             } else if last?.fromUser == true {
                 HStack(spacing: 12) {
                     Text("Keine Antwort abgewartet.")
@@ -256,18 +300,51 @@ private struct Conversation: View {
         }
         .scrollTargetLayout()
     }
+
+    /// The time stands only where a chat begins or goes on after a break.
+    private func startsAnew(_ message: ChatMessage) -> Bool {
+        guard let i = messages.firstIndex(where: { $0.id == message.id }), i > 0 else { return true }
+        return message.at.timeIntervalSince(messages[i - 1].at) > 3600
+    }
 }
 
+/// Flies up out of the field it was typed in, and glows for a moment.
 private struct Question: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let text: String
+    @State private var landed: Bool
+    @State private var glows: Bool
+
+    init(message: ChatMessage) {
+        text = message.text
+        let isNew = message.isNew
+        _landed = State(initialValue: !isNew)
+        _glows = State(initialValue: isNew)
+    }
 
     var body: some View {
         Text(verbatim: text)
-            .foregroundStyle(.onInk)
             .textSelection(.enabled)
             .padding(.horizontal, 16)
-            .padding(.vertical, 11)
-            .background(Color.ink, in: UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6, topTrailingRadius: 20))
+            .padding(.vertical, 10)
+            .background(Color.bubble, in: .rect(cornerRadius: 20))
+            .overlay {
+                let light = Light.color(Light.warm, 1)
+                RoundedRectangle(cornerRadius: 20)
+                    .strokeBorder(light, lineWidth: 1.5)
+                    .shadow(color: light, radius: 7)
+                    .shadow(color: light, radius: 3)
+                    .clipShape(.rect(cornerRadius: 20))
+                    .opacity(glows ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
+            .scaleEffect(landed || reduceMotion ? 1 : 0.86, anchor: .bottomTrailing)
+            .offset(y: landed || reduceMotion ? 0 : 220)
+            .opacity(landed ? 1 : 0)
+            .onAppear {
+                withAnimation(.spring(duration: 0.55, bounce: 0.22)) { landed = true }
+                withAnimation(.easeOut(duration: 1.1).delay(0.45)) { glows = false }
+            }
             .padding(.leading, 48)
             .frame(maxWidth: .infinity, alignment: .trailing)
             .accessibilityLabel("Deine Frage: \(text)")
@@ -278,14 +355,14 @@ private struct Searching: View {
     @State private var since = Date.now
 
     var body: some View {
-        HStack(spacing: 10) {
-            WorkingDots()
+        HStack(spacing: 12) {
+            Orb(mood: .thinking, size: 46)
             Text("Liest deine Einträge")
             TimelineView(.periodic(from: since, by: 1)) { t in
                 let seconds = Int(t.date.timeIntervalSince(since))
                 // only worth mentioning when it takes a while
                 if seconds >= 4 {
-                    Text(verbatim: "\(seconds) s").font(.mono(.caption)).foregroundStyle(.inkFaint)
+                    Text(Duration.seconds(seconds), format: .units(allowed: [.minutes, .seconds], width: .narrow)).font(.ui(.caption)).monospacedDigit().foregroundStyle(.inkFaint)
                 }
             }
         }
@@ -294,73 +371,89 @@ private struct Searching: View {
     }
 }
 
-/// Where the question is typed. The keyboard has a button of its own to go away.
+/// Where the question is typed: one piece of glass with everything in it. At rest a single line, while writing the
+/// controls get a row of their own, which a dictation takes over.
 private struct Composer: View {
+    @Environment(PalaceStore.self) private var store
     @Binding var question: String
+    @Binding var searchesArchive: Bool
+    let dictation: Dictation
     let typing: Bool
     let answering: Bool
     let stop: () -> Void
     let send: () -> Void
 
     private var empty: Bool { question.allSatisfy(\.isWhitespace) }
+    private var expanded: Bool { typing || !empty }
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            if typing {
-                KeyboardDownButton { Keyboard.close() }
-                    .frame(width: 44, height: 48)
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
-            }
-            HStack(alignment: .bottom, spacing: 8) {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
                 TextField("Frage stellen", text: $question, axis: .vertical)
                     .lineLimit(1...6)
-                    .padding(.vertical, 6)
-                if answering {
-                    RoundButton(title: "Antwort abbrechen", icon: "stop.fill", action: stop)
-                } else {
-                    RoundButton(title: "Senden", icon: "arrow.up", action: send)
-                        .opacity(empty ? 0.3 : 1)
-                        .disabled(empty)
-                }
+                    .padding(.leading, 14)
+                    .padding(.vertical, 11)
+                if !expanded && !dictation.isActive { controls }
             }
-            .padding(.leading, 18)
-            .padding([.vertical, .trailing], 7)
-            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
+            if dictation.isActive {
+                DictationBar(dictation: dictation, finish: dictated)
+                    .transition(.opacity)
+            } else if expanded {
+                HStack(spacing: 0) {
+                    if typing {
+                        Button { Keyboard.close() } label: { RoundIcon(icon: "keyboard.chevron.compact.down", style: .plain) }
+                            .accessibilityLabel("Tastatur schließen")
+                    }
+                    Button { searchesArchive.toggle() } label: {
+                        Label("Archiv", systemImage: searchesArchive ? "archivebox.fill" : "archivebox")
+                            .labelStyle(TightLabel())
+                            .font(.ui(.footnote, weight: .medium))
+                            .foregroundStyle(searchesArchive ? .onInk : .inkMuted)
+                            .padding(.horizontal, 11)
+                            .frame(minHeight: 32)
+                            .background(searchesArchive ? Color.ink : .fill, in: .capsule)
+                            .frame(minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    .padding(.leading, typing ? 0 : 6)
+                    .accessibilityLabel("Auch im Archiv suchen")
+                    .accessibilityAddTraits(searchesArchive ? .isSelected : [])
+                    Spacer(minLength: 8)
+                    controls
+                }
+                .buttonStyle(.plain)
+                .transition(.opacity)
+            }
         }
-        .animation(.snappy(duration: 0.2), value: typing)
-        .padding(.horizontal, 16)
+        .padding(4)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
+        .animation(.snappy(duration: 0.25), value: expanded)
+        .animation(.snappy(duration: 0.25), value: dictation.isActive)
+        .padding(.horizontal, typing ? 8 : 16)
         .padding(.bottom, 8)
+        .onDisappear { dictation.cancel() }
     }
-}
 
-struct KeyboardDownButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "keyboard.chevron.compact.down")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(.rect)
+    @ViewBuilder private var controls: some View {
+        MicButton(dictation: dictation)
+        if answering {
+            Button(action: stop) { RoundIcon(icon: "stop.fill", style: .filled) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Antwort abbrechen")
+        } else {
+            Button(action: send) { RoundIcon(icon: "arrow.up", style: .filled) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Senden")
+                .modifier(NothingToSend(empty))
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(.ink)
-        .accessibilityLabel("Tastatur schließen")
     }
-}
 
-private struct RoundButton: View {
-    let title: LocalizedStringKey
-    let icon: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(title, systemImage: icon, action: action)
-            .labelStyle(.iconOnly)
-            .fontWeight(.semibold)
-            .foregroundStyle(.onInk)
-            .frame(width: 34, height: 34)
-            .background(Color.ink, in: .circle)
-            .buttonStyle(.plain)
+    private func dictated(_ sends: Bool) {
+        Task {
+            guard let words = await dictation.finish(send: sends, with: store) else { return }
+            question.dictate(words)
+            // while an answer is on its way, the question waits in the field
+            if sends && !answering { send() }
+        }
     }
 }

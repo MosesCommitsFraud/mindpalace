@@ -12,6 +12,8 @@ pub const MAX_BATCH: usize = 4 * 1024 * 1024;
 /// The whole encrypted palace.
 pub const MAX_SNAPSHOT: usize = 64 * 1024 * 1024;
 pub const MAX_PROMPT: usize = 1024 * 1024;
+/// A dictated recording: ten minutes of 16 kHz, 16 bit, mono.
+pub const MAX_AUDIO: usize = 20 * 1024 * 1024;
 /// Files travel in pieces of this size, each encrypted on its own: nobody has to hold a whole file in memory.
 pub const PIECE: usize = 1024 * 1024;
 /// One encrypted piece.
@@ -57,12 +59,16 @@ pub enum Request {
     PutPart { file: String, part: u32, parts: u32, #[serde(with = "serde_bytes")] data: Vec<u8> },
     GetPart { file: String, part: u32 },
     DropFiles { files: Vec<String> },
+    /// Whether a speech model is set up. This and the following exist since gateway 0.3.
+    DictationInfo,
+    /// Turns a recording (WAV) into text. `language`: "de", "en"; without it the model decides.
+    Transcribe { #[serde(with = "serde_bytes")] audio: Vec<u8>, language: Option<String> },
 }
 
 impl Request {
-    /// Gateways before 0.2 cannot read these and end the stream without an answer.
+    /// Older gateways cannot read these and end the stream without an answer.
     pub fn is_new(&self) -> bool {
-        matches!(self, Self::Storage | Self::PutPart { .. } | Self::GetPart { .. } | Self::DropFiles { .. })
+        matches!(self, Self::Storage | Self::PutPart { .. } | Self::GetPart { .. } | Self::DropFiles { .. } | Self::DictationInfo | Self::Transcribe { .. })
     }
 }
 
@@ -79,6 +85,8 @@ pub enum Reply {
     Storage(Storage),
     /// `parts` is 0 when the gateway does not have the file (yet).
     Part { parts: u32, #[serde(with = "serde_bytes")] data: Vec<u8> },
+    Dictation { ready: bool },
+    Text { text: String },
     Error { code: ErrorCode, text: String },
 }
 

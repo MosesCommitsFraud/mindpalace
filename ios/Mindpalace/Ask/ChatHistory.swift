@@ -25,7 +25,7 @@ struct ChatHistory: View {
         NavigationStack {
             List {
                 if store.chats.isEmpty {
-                    EmptyPlace(title: "Keine Chats", text: "Deine Fragen und die Antworten darauf findest du später hier wieder.")
+                    EmptyPlace(icon: "clock.arrow.circlepath", title: "Keine Chats", text: "Deine Fragen und die Antworten darauf findest du später hier wieder.")
                         .bareRow()
                 }
                 ForEach(days) { day in
@@ -42,7 +42,8 @@ struct ChatHistory: View {
                                         Image(systemName: "checkmark").accessibilityLabel("Geöffnet")
                                     } else {
                                         Text(chat.updatedAt, format: .dateTime.hour().minute())
-                                            .font(.mono(.caption))
+                                            .font(.ui(.footnote))
+                                            .monospacedDigit()
                                             .foregroundStyle(.inkFaint)
                                     }
                                 }

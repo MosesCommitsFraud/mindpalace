@@ -16,7 +16,7 @@ struct MoreView: View {
             }
             Section {
                 MoreLink(route: .people, title: "Personen", icon: "person.2", count: store.people.count)
-                MoreLink(route: .tidy, title: "Aufräumen", icon: "square.on.square")
+                MoreLink(route: .tidy, title: "Aufräumen", icon: "tray.full")
                 MoreLink(route: .archive, title: "Archiv", icon: "archivebox", count: store.entries.count(where: \.archived))
                 MoreLink(route: .trash, title: "Papierkorb", icon: "trash", count: store.trash.count)
                 if store.canUndo {
@@ -27,10 +27,10 @@ struct MoreView: View {
                 }
             }
             Section {
-                MoreLink(route: .ai, title: "KI", icon: "cpu")
-                MoreLink(route: .devices, title: "Geräte", icon: "iphone.and.arrow.forward", status: SyncText(sync: store.sync).short)
+                MoreLink(route: .ai, title: "KI", icon: "brain")
+                MoreLink(route: .devices, title: "Geräte", icon: "macbook.and.iphone", status: SyncText(sync: store.sync).short)
                 MoreLink(route: .storage, title: "Speicher", icon: "internaldrive", status: "\(used.formatted(.byteCount(style: .memory, spellsOutZero: false)))")
-                MoreLink(route: .data, title: "Export und Import", icon: "square.and.arrow.up.on.square")
+                MoreLink(route: .data, title: "Export und Import", icon: "square.and.arrow.up")
                 DatePicker(selection: $store.reminderTime, displayedComponents: .hourAndMinute) {
                     Label("Erinnern um", systemImage: "bell")
                 }
@@ -68,7 +68,8 @@ private struct MoreLink: View {
                 }
                 if count > 0 {
                     Text(count, format: .number)
-                        .font(.mono(.footnote))
+                        .font(.ui(.subheadline))
+                        .monospacedDigit()
                         .foregroundStyle(.inkMuted)
                 }
             }
