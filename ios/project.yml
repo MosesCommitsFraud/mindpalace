@@ -80,7 +80,6 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
             CFBundleURLSchemes: [mindpalace]
-        ITSAppUsesNonExemptEncryption: false
 schemes:
   Mindpalace:
     build:
