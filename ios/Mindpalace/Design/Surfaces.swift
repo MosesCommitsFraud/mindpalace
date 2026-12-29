@@ -41,6 +41,21 @@ extension View {
     }
 }
 
+extension Section where Parent: View, Content: View, Footer: View {
+    /// For glass inside a list: rows cut off what reaches beyond them, so the row is as wide as the page and leaves room for
+    /// the shadow. Its content pads itself with `glassPadding`.
+    func glassSection() -> some View {
+        listSectionMargins(.horizontal, 0)
+            .listSectionSpacing(0)
+    }
+}
+
+extension View {
+    func glassPadding() -> some View {
+        padding(EdgeInsets(top: 10, leading: 16, bottom: 26, trailing: 16))
+    }
+}
+
 /// Above the keyboard on pages with many fields.
 struct KeyboardClose: ToolbarContent {
     var body: some ToolbarContent {

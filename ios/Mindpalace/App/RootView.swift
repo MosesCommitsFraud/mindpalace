@@ -78,7 +78,7 @@ private struct OpenedEntry: View {
         }
         .environment(navigator)
         .paper()
-        .safeAreaInset(edge: .bottom) { UndoToast() }
+        .safeAreaInset(edge: .bottom) { UndoToast(aboveBar: navigator.path.isEmpty || navigator.showsEntry) }
     }
 }
 
@@ -125,6 +125,10 @@ extension EnvironmentValues {
 final class Navigator {
     var path: [Route]
 
+    var showsEntry: Bool {
+        if case .entry = path.last { true } else { false }
+    }
+
     init(path: [Route] = []) {
         self.path = path
     }
@@ -143,7 +147,7 @@ private struct TabRoot<Content: View>: View {
         }
         .environment(navigator)
         .environment(\.topicCards, cards)
-        .safeAreaInset(edge: .bottom) { UndoToast() }
+        .safeAreaInset(edge: .bottom) { UndoToast(aboveBar: navigator.showsEntry) }
     }
 }
 

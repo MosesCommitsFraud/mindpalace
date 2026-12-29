@@ -145,7 +145,7 @@ private struct NotePage: View {
     }
 }
 
-/// Holds the controls and goes on behind the keyboard, so that both are one piece.
+/// Glass that holds the controls and goes on behind the keyboard, so that both are one piece.
 private struct KeyboardDock<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -154,8 +154,8 @@ private struct KeyboardDock<Content: View>: View {
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity)
             .background {
-                UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
-                    .fill(Color.dock)
+                Color.clear
+                    .glassEffect(.regular, in: UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous))
                     .ignoresSafeArea()
             }
     }

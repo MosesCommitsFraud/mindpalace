@@ -4,6 +4,8 @@ import SwiftUI
 struct UndoToast: View {
     @Environment(PalaceStore.self) private var store
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    /// The page has a bar of its own at the bottom.
+    var aboveBar = false
 
     var body: some View {
         ZStack {
@@ -19,7 +21,7 @@ struct UndoToast: View {
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
                 .glassEffect(.regular.interactive())
-                .padding(.bottom, 8)
+                .padding(.bottom, aboveBar ? 60 : 8)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .task(id: toast.id) {
                     guard !voiceOver, (try? await Task.sleep(for: .seconds(5))) != nil else { return }

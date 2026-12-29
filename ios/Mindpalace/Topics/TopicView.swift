@@ -16,9 +16,11 @@ struct TopicView: View {
         let children = id == nil ? [] : store.children(id)
         List {
             Section {
-                TopicHeader(path: store.topic(topic?.parentID)?.path, figures: figures, filter: $filter)
+                TopicHeader(figures: figures, filter: $filter)
+                    .glassPadding()
                     .bareRow()
             }
+            .glassSection()
             if filter == nil {
                 if let summary = topic?.summary {
                     TopicSummaryCard(text: summary, at: topic?.summaryAt)
@@ -26,10 +28,13 @@ struct TopicView: View {
                 if !children.isEmpty {
                     Section {
                         TopicGrid(topics: children) { editing = $0 }
+                            .glassPadding()
                             .bareRow()
                     } header: {
                         GroupHeader(title: "Unterthemen", count: children.count)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                     }
+                    .glassSection()
                 }
             }
             if groups.isEmpty {
@@ -58,7 +63,13 @@ struct TopicView: View {
         .contentMargins(.top, 0, for: .scrollContent)
         .animation(.default, value: filter)
         .navigationTitle(topic?.name ?? (id == nil ? String(localized: "Unsortiert") : ""))
+        .toolbarTitleDisplayMode(.inline)
         .toolbar {
+            if let topic {
+                ToolbarItem(placement: .principal) {
+                    TopicTitle(topic: topic, path: store.topic(topic.parentID)?.path) { editing = TopicDraft(topic) }
+                }
+            }
             ToolbarItem {
                 Button("Hier erfassen", systemImage: "square.and.pencil") { capturing = true }
             }
@@ -108,21 +119,49 @@ private struct TopicMenu: View {
     }
 }
 
+/// Where you are, on glass like the buttons beside it. A tap changes the topic.
+private struct TopicTitle: View {
+    let topic: Topic
+    let path: String?
+    let edit: () -> Void
+
+    var body: some View {
+        Button(action: edit) {
+            HStack(spacing: 9) {
+                TopicIcon(name: topic.icon, size: 17)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: topic.name)
+                        .font(.ui(.subheadline, weight: .semibold))
+                    if let path {
+                        Text(verbatim: path)
+                            .font(.ui(.caption2))
+                            .foregroundStyle(.inkMuted)
+                            .truncationMode(.head)
+                    }
+                }
+                .lineLimit(1)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .contentShape(.capsule)
+            .glass()
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityHint("Bearbeiten")
+    }
+}
+
 /// Four figures that are also the filters of the page.
 private struct TopicHeader: View {
     @Environment(\.dynamicTypeSize) private var typeSize
-    let path: String?
     let figures: Topic.Figures
     @Binding var filter: EntryFilter?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let path {
-                Text("in \(path)")
-                    .font(.ui(.subheadline))
-                    .foregroundStyle(.inkMuted)
-                    .padding(.horizontal, 4)
-            }
             LazyVGrid(columns: Array(repeating: GridItem(spacing: 8), count: typeSize.isAccessibilitySize ? 2 : 4), spacing: 8) {
                 FigureTile(label: "Offen", count: figures.open, color: .ink, filter: .open, selection: $filter)
                 FigureTile(label: "Überfällig", count: figures.overdue, color: figures.overdue > 0 ? .danger : .ink, filter: .overdue, selection: $filter)
@@ -130,7 +169,6 @@ private struct TopicHeader: View {
                 FigureTile(label: "Gedanken", count: figures.thoughts, color: .ink, filter: .thoughts, selection: $filter)
             }
         }
-        .padding(.vertical, 4)
     }
 }
 

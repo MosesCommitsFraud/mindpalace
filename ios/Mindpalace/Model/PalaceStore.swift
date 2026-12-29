@@ -194,6 +194,11 @@ final class PalaceStore {
         return groups(core.groups(filter: filter.core, person: person))
     }
 
+    /// What the list shows for a filter.
+    func count(_ filter: EntryFilter, person: Person.ID?) -> Int {
+        person == nil ? counts[filter] ?? 0 : groups(filter, person: person).reduce(0) { $0 + $1.entries.count }
+    }
+
     /// What lies in a topic itself; with a filter the matching entries including its subtopics.
     func groups(in topic: Topic.ID?, _ filter: EntryFilter? = nil) -> [EntryGroup] {
         _ = entries

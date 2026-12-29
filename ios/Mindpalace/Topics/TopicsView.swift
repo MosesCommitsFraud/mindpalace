@@ -5,6 +5,7 @@ struct TopicsView: View {
     @Environment(PalaceStore.self) private var store
     @State private var editing: TopicDraft?
     @State private var query = ""
+    @State private var searching = false
 
     private var found: [Topic] {
         store.topics.filter { !$0.archived && $0.path.localizedStandardContains(query) }
@@ -34,10 +35,14 @@ struct TopicsView: View {
         .background { Backdrop() }
         .animation(.default, value: store.topics)
         .navigationTitle("Themen")
-        .toolbarTitleDisplayMode(.inlineLarge)
-        .searchable(text: $query, prompt: "Themen durchsuchen")
-        .toolbar {
-            Button("Neues Thema", systemImage: "folder.badge.plus") { editing = TopicDraft() }
+        .pageHead(search: $query, isSearching: $searching, prompt: "Themen durchsuchen") {
+            Text("Themen")
+                .font(.ui(.title, weight: .bold))
+                .accessibilityAddTraits(.isHeader)
+        } actions: {
+            Button { editing = TopicDraft() } label: { RoundIcon(icon: "folder.badge.plus", style: .glass) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Neues Thema")
         }
         .sheet(item: $editing) { TopicEditor(draft: $0) }
     }

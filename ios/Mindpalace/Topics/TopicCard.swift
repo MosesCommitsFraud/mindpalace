@@ -19,7 +19,7 @@ struct TopicGrid: View {
                 Button { navigator.path.append(.topic(nil)) } label: {
                     TopicCard(name: String(localized: "Unsortiert"), icon: "inbox", figures: unsorted.figures, detail: nil, isPlain: true)
                 }
-                .buttonStyle(CardButton())
+                .buttonStyle(.plain)
                 .modifier(GrowsIntoPage(id: ""))
             }
         }
@@ -45,7 +45,7 @@ private struct TopicCardLink: View {
         Button { navigator.path.append(.topic(topic.id)) } label: {
             TopicCard(name: topic.name, icon: topic.icon, figures: topic.figures, detail: detail)
         }
-        .buttonStyle(CardButton())
+        .buttonStyle(.plain)
         .modifier(GrowsIntoPage(id: topic.id))
         .contextMenu {
             Button("Bearbeiten", systemImage: "pencil") { edit(TopicDraft(topic)) }
@@ -97,9 +97,8 @@ private struct TopicCard: View {
         .multilineTextAlignment(.leading)
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 152, alignment: .leading)
-        .background(Color.plate, in: .rect(cornerRadius: 20))
-        .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Color.line) }
-        .contentShape(.rect(cornerRadius: 20))
+        .contentShape(.rect(cornerRadius: 26))
+        .glass(.rect(cornerRadius: 26))
         .accessibilityElement(children: .combine)
     }
 }
@@ -124,14 +123,6 @@ private struct TopicStatus: View {
         }
         .font(.ui(.footnote, weight: .medium))
         .lineLimit(1)
-    }
-}
-
-private struct CardButton: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.snappy(duration: 0.2), value: configuration.isPressed)
     }
 }
 

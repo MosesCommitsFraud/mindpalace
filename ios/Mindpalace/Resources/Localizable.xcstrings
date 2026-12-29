@@ -3500,6 +3500,16 @@
         }
       }
     },
+    "Suche schließen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close search"
+          }
+        }
+      }
+    },
     "Symbol" : {
       "localizations" : {
         "en" : {
@@ -3827,6 +3837,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Testing the connection"
+          }
+        }
+      }
+    },
+    "Verknüpfen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link"
           }
         }
       }
@@ -4408,16 +4428,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "another device"
-          }
-        }
-      }
-    },
-    "in %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "in %@"
           }
         }
       }

@@ -464,8 +464,11 @@ Einträge   Themen   ( + )   Fragen   Mehr
 
 Seit 0.3.0 gilt: Bedienung wie bei Apple, Ruhe wie bei [opencode-mobile](https://github.com/anomalyco/opencode-mobile) (nur Ideen, eigener Code), und auf den ersten Blick dieselbe App wie am PC.
 
-- **Glas nur für das, was man antippt:** untere Leiste mit dem Plus in der Ecke, Knöpfe, Filter, Eingabefeld. Der Hintergrund ist eine ruhige Fläche ohne Verlauf, Inhalte liegen nie auf Glas.
-- **Listen** stehen direkt auf dem Hintergrund, mit Haarlinien dazwischen. Karten und Gruppen haben eine feine Kante wie am PC.
+- **Alles, was man antippt, ist Liquid Glass:** untere Leiste mit dem Plus in der Ecke, Knöpfe, Filter, Themenkarten, Vorschläge und Eingabefeld unter „Fragen“, die Leiste an der Tastatur beim Erfassen. Glas liegt nie auf Glas.
+- **Der Kopf schwebt** über Einträgen und Themen (`pageHead`): Die Suche ist ein Glaskreis, der sich zum Feld aufzieht, der Inhalt läuft weich darunter durch. Kein `safeAreaBar` am oberen Rand, dort kamen Tipps auf die Filter nicht an.
+- **Eintrag:** Statt der Tab-Leiste stehen unten „Erledigen“, Anpinnen, Verschieben und Verknüpfen auf Glas. **Thema:** Der Titel ist eine Glaspille, ein Tipp bearbeitet das Thema.
+- **Glas in Listen** braucht `glassSection()` und `glassPadding()`, sonst schneidet die Zeile den Schatten ab.
+- **Listen** stehen direkt auf dem ruhigen, einfarbigen Hintergrund, mit Haarlinien dazwischen.
 - **Erkennungszeichen der Desktop-App:** Logo mit Schriftzug über der Liste, eckige Haken in Textfarbe, Prioritätsbalken und rotes Quadrat für „Dringend“, farbige Personenkürzel (gleiche Farbe wie am PC, `Palette.person`), Gruppennamen in kleinen Mono-Versalien, Termine und Zahlen in Geist Mono, Fortschritt als schmale Linie mit „3/8“.
 - **Die KI ist eine Kugel aus Punkten** (`Orb`), frei auf der Seite, ohne Scheibe oder Rahmen: Sie glimmt in Ruhe, folgt beim Diktat der Stimme und kreist, während sie arbeitet. Punkte gibt es nur dort, nicht für Aufgaben oder Zahlen.
 - **Diktat** zeigt dieselbe Pille mit neun Balken wie die Desktop-App (`VoicePill`, dort `level_plate`).

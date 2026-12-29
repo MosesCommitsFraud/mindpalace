@@ -15,8 +15,6 @@ nonisolated struct Palette: Sendable {
     let plate: Color
     /// One's own words in a chat.
     let bubble: Color
-    /// What the controls above the keyboard lie on.
-    let dock: Color
     let fill: Color
     let line: Color
     let ink: Color
@@ -31,7 +29,6 @@ nonisolated struct Palette: Sendable {
         bubble = Self.color { Self.rgb($0.isDark ? ink.dark : ink.light, alpha: $0.isDark ? 0.15 : 0.09) }
         self.ink = Self.color { Self.rgb($0.isDark ? ink.dark : ink.light) }
         onInk = Self.color { Self.rgb($0.isDark ? canvas.dark : canvas.light) }
-        dock = Self.color { $0.isDark ? Self.rgb(Self.mix(canvas.dark, ink.dark, 0.1)) : Self.rgb(Self.mix(canvas.light, ink.light, 0.1)) }
         fill = Self.color { Self.rgb($0.isDark ? ink.dark : ink.light, alpha: $0.isDark ? 0.07 : 0.055) }
         line = Self.color { Self.rgb($0.isDark ? ink.dark : ink.light, alpha: $0.wantsContrast ? 0.45 : 0.1) }
         /// The ink, taken back towards the canvas.
@@ -139,7 +136,6 @@ extension Color {
     static var card: Color { Theme.shared.current.palette.card }
     static var plate: Color { Theme.shared.current.palette.plate }
     static var bubble: Color { Theme.shared.current.palette.bubble }
-    static var dock: Color { Theme.shared.current.palette.dock }
     static var fill: Color { Theme.shared.current.palette.fill }
     static var line: Color { Theme.shared.current.palette.line }
     static var ink: Color { Theme.shared.current.palette.ink }

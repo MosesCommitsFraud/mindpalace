@@ -5,6 +5,7 @@ struct EntriesView: View {
     @State private var filter = EntryFilter.open
     @State private var person: Person.ID?
     @State private var query = ""
+    @State private var searching = false
 
     var body: some View {
         List {
@@ -20,21 +21,13 @@ struct EntriesView: View {
         .palaceList()
         .contentMargins(.top, 8, for: .scrollContent)
         .animation(.default, value: store.entries)
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        .safeAreaBar(edge: .top) {
-            if query.isEmpty && !store.entries.isEmpty { FilterBar(filter: $filter) }
-        }
         .navigationTitle("Einträge")
-        .toolbarTitleDisplayMode(.inline)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Einträge durchsuchen")
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) { Wordmark() }
-                .sharedBackgroundVisibility(.hidden)
-            // the name stands there already; the title is for the way back
-            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
-            if !store.people.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) { PersonFilter(people: store.people, selection: $person) }
-            }
+        .pageHead(search: $query, isSearching: $searching, prompt: "Einträge durchsuchen") {
+            Wordmark()
+        } actions: {
+            if !store.people.isEmpty { PersonFilter(people: store.people, selection: $person) }
+        } below: {
+            if !store.entries.isEmpty { FilterBar(filter: $filter, person: person) }
         }
         .onChange(of: store.people.map(\.id)) { _, ids in
             if let person, !ids.contains(person) { self.person = nil }
@@ -56,11 +49,22 @@ private struct PersonFilter: View {
                 }
             }
         } label: {
-            if let selection {
-                Text(verbatim: selection).font(.mono(.subheadline, weight: .medium))
-            } else {
-                Label("Nach Person filtern", systemImage: "person.2")
+            ZStack {
+                if let selection {
+                    Text(verbatim: selection)
+                        .font(.mono(.subheadline, weight: .medium))
+                        .foregroundStyle(.onInk)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                        .padding(.horizontal, 10)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .glass(filled: true)
+                } else {
+                    RoundIcon(icon: "person.2", style: .glass)
+                }
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Nach Person filtern")
+            .accessibilityValue(Text(verbatim: selection ?? ""))
         }
     }
 }
@@ -102,22 +106,25 @@ struct SearchResults: View {
 private struct FilterBar: View {
     @Environment(PalaceStore.self) private var store
     @Binding var filter: EntryFilter
+    let person: Person.ID?
 
     var body: some View {
         ScrollView(.horizontal) {
             GlassEffectContainer(spacing: 4) {
                 HStack(spacing: 8) {
                     ForEach(EntryFilter.allCases) { item in
-                        FilterChip(label: item.label, icon: item.icon, count: store.counts[item] ?? 0, selected: item == filter) {
+                        FilterChip(label: item.label, icon: item.icon, count: store.count(item, person: person), selected: item == filter) {
                             withAnimation(.snappy) { filter = item }
                         }
                     }
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 6)
+            .padding(.vertical, 4)
         }
         .scrollIndicators(.hidden)
+        // the glass swells a little when it is touched
+        .scrollClipDisabled()
     }
 }
 

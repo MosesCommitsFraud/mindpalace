@@ -172,13 +172,15 @@ private struct ChatStart: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
             if !suggestions.isEmpty {
-                Plate {
-                    ForEach(suggestions) { s in
-                        if s.id != suggestions.first?.id { Divider().overlay(Color.line) }
-                        Button { ask(s.text) } label: {
-                            PlateRow(icon: s.icon, text: s.text, trailing: "arrow.up.forward")
+                GlassEffectContainer(spacing: 4) {
+                    VStack(spacing: 8) {
+                        ForEach(suggestions) { s in
+                            Button { ask(s.text) } label: {
+                                PlateRow(icon: s.icon, text: s.text, trailing: "arrow.up.forward")
+                                    .glass(.rect(cornerRadius: 24))
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -220,14 +222,13 @@ private struct ListeningOrb: View {
     }
 }
 
-/// A card that holds rows outside a list.
+/// Glass that holds rows to choose from.
 struct Plate<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(spacing: 0) { content }
-            .background(Color.plate, in: .rect(cornerRadius: 20))
-            .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Color.line) }
+            .glassEffect(.regular, in: .rect(cornerRadius: 24))
     }
 }
 

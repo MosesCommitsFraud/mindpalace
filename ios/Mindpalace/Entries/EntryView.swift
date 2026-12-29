@@ -30,13 +30,6 @@ struct EntryView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             KeyboardClose()
-            if entry.isTask {
-                ToolbarItem {
-                    Button(entry.done ? "Wieder öffnen" : "Erledigen", systemImage: entry.done ? "arrow.uturn.backward" : "checkmark") {
-                        store.toggleDone(id)
-                    }
-                }
-            }
             ToolbarItem {
                 Menu {
                     if store.aiReady {
@@ -44,13 +37,12 @@ struct EntryView: View {
                             think { entry.isTask ? await store.suggestSteps(id) : await store.structure(id) }
                         }
                     }
-                    Button("Mit Eintrag verknüpfen", systemImage: "link") { connecting = true }
-                    Button("Webadresse hinzufügen", systemImage: "globe") { addingLink = true }
                     if let url = store.shareLink(id) {
                         ShareLink("Als Link teilen", item: url)
                     }
                     Divider()
-                    EntryActions(id: id, pinned: entry.pinned)
+                    Button("Archivieren", systemImage: "archivebox") { store.setArchived(id, true) }
+                    Button("Löschen", systemImage: "trash", role: .destructive) { store.delete(id) }
                     if store.canUndo {
                         Divider()
                         Button("Letzten Schritt zurücknehmen", systemImage: "arrow.uturn.backward", action: store.undoLast)
@@ -59,7 +51,22 @@ struct EntryView: View {
                     if working { WorkingDots() } else { Label("Aktionen", systemImage: "ellipsis") }
                 }
             }
+            if entry.isTask {
+                ToolbarItem(placement: .bottomBar) { DoneButton(done: entry.done) { store.toggleDone(id) } }
+            }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItemGroup(placement: .bottomBar) {
+                Button(entry.pinned ? "Lösen" : "Anpinnen", systemImage: entry.pinned ? "pin.slash" : "pin") { store.setPinned(id, !entry.pinned) }
+                Menu("Verschieben", systemImage: "folder") {
+                    TopicChoices { store.move(id, to: $0) }
+                }
+                Menu("Verknüpfen", systemImage: "link") {
+                    Button("Mit Eintrag verknüpfen", systemImage: "link") { connecting = true }
+                    Button("Webadresse hinzufügen", systemImage: "globe") { addingLink = true }
+                }
+            }
         }
+        .toolbarVisibility(.hidden, for: .tabBar)
         .sheet(isPresented: $connecting) {
             EntryPicker(excluded: [id] + entry.links) { store.connect(id, $0) }
         }
@@ -78,6 +85,29 @@ struct EntryView: View {
         Task {
             await work()
             working = false
+        }
+    }
+}
+
+/// The one thing most entries are opened for, always within reach of the thumb.
+private struct DoneButton: View {
+    let done: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        // no Label: a bar at the bottom would show only its icon
+        let label = HStack(spacing: 7) {
+            Image(systemName: done ? "arrow.uturn.backward" : "checkmark")
+            Text(done ? "Wieder öffnen" : "Erledigen")
+        }
+        .font(.ui(.body, weight: .semibold))
+        .fixedSize()
+        .padding(.horizontal, 6)
+        if done {
+            Button(action: toggle) { label }
+        } else {
+            Button(action: toggle) { label.foregroundStyle(.onInk) }
+                .buttonStyle(.glassProminent)
         }
     }
 }
