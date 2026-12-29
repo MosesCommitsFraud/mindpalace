@@ -27,11 +27,13 @@ The iPhone app in `ios/` works on its own and uses the same core through `crates
 
 ```bash
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-ios/build-core.sh           # again after every change in crates/; "sim" builds for the simulator only, but quicker
+ios/build-core.sh           # only before opening the project for the first time
 cd ios
-xcodegen
+xcodegen                    # again after adding or removing files
 open Mindpalace.xcodeproj
 ```
+
+From then on Xcode does the rest: every build first compiles what has changed in `crates/`, and *Product › Archive* gives each archive its own build number.
 
 To run it on your own iPhone, copy `ios/Config/Local.example.xcconfig` to `Local.xcconfig` and enter your team and bundle ID.
 

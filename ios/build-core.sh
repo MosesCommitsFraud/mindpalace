@@ -2,6 +2,7 @@
 # Builds crates/mobile for iPhone and simulator and writes the Swift side of it into ios/PalaceCore.
 #   ios/build-core.sh          both, optimized (needed for a real iPhone and for releases)
 #   ios/build-core.sh sim      simulator only, quick to build
+# The Xcode scheme runs the first one by itself before every build.
 set -euo pipefail
 cd "${0:A:h}/.."
 export IPHONEOS_DEPLOYMENT_TARGET=26.0
@@ -30,6 +31,7 @@ done
 xcodebuild -create-xcframework $args -output $gen/PalaceCoreFFI.xcframework
 # Updated in place: if the package is gone for a moment, an open Xcode loses it ("Missing package product").
 mkdir -p $out/PalaceCoreFFI.xcframework $out/Sources/PalaceCore
-rsync -a --delete $gen/PalaceCoreFFI.xcframework/ $out/PalaceCoreFFI.xcframework/
-cp $gen/*.swift $out/Sources/PalaceCore/
+# By content and without times, so that Xcode builds nothing again when nothing has changed.
+rsync -rc --delete $gen/PalaceCoreFFI.xcframework/ $out/PalaceCoreFFI.xcframework/
+rsync -rc $gen/*.swift $out/Sources/PalaceCore/
 echo "Ready: $out"
