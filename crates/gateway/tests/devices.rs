@@ -4,7 +4,7 @@ use mindpalace_gateway::config::Config;
 use mindpalace_gateway::server;
 use mindpalace_gateway::store::Store;
 use mindpalace_link::ai::AiServer;
-use mindpalace_link::proto::{ErrorCode, Event};
+use mindpalace_link::proto::{ErrorCode, Event, PIECE};
 use mindpalace_link::sync::{Side, round};
 use mindpalace_link::ticket::palace_id;
 use mindpalace_link::{Link, Reach, Ticket, net};
@@ -115,7 +115,7 @@ async fn fake_ai() -> String {
 }
 
 fn config(dir: &Dir, ai: &str) -> Config {
-    Config { data: dir.0.clone(), ai: AiServer { base_url: ai.into(), ..Default::default() }, reach: Reach::Direct, relay: None, admin_tools: true }
+    Config { data: dir.0.clone(), ai: AiServer { base_url: ai.into(), ..Default::default() }, reach: Reach::Direct, relay: None, admin_tools: true, storage_limit: 5 * 1024 * 1024 }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -184,6 +184,42 @@ async fn two_devices_that_never_meet() {
     let (json, _) = lb.ai("formulate", "Notiz", &schema, None).await.unwrap();
     assert_eq!(serde_json::from_str::<Value>(&json).unwrap()["title"], "Klempner");
     assert_eq!(lb.ai("shell", "x", &schema, None).await.unwrap_err().code(), Some(ErrorCode::Version));
+
+    // files: in pieces, encrypted, complete or not at all
+    let file: Vec<u8> = (0..PIECE + 10).map(|i| (i % 251) as u8).collect();
+    for (i, p) in file.chunks(PIECE).enumerate() {
+        assert!(lb.get_part("bild", 0).await.unwrap().is_none());
+        la.put_part("bild", i as u32, 2, key.seal_part("bild", i as u32, 2, p)).await.unwrap();
+    }
+    let mut back = vec![];
+    for i in 0..2 {
+        let (sealed, n) = lb.get_part("bild", i).await.unwrap().unwrap();
+        assert!(key_b.open_part("anderes", i, n, &sealed).is_none() && key_b.open_part("bild", i + 1, n, &sealed).is_none());
+        back.extend(key_b.open_part("bild", i, n, &sealed).unwrap());
+    }
+    assert!(back == file);
+    let s = lb.storage().await.unwrap();
+    assert_eq!((s.list.len(), s.list[0].size, s.limit), (1, (file.len() + 2 * 40) as u64, 5 * 1024 * 1024));
+    let big = key.seal_part("gross", 0, 9, &file[..PIECE]);
+    let mut refused = None;
+    for i in 0..9 {
+        refused = la.put_part("gross", i, 9, big.clone()).await.err();
+        if refused.is_some() { break }
+    }
+    assert_eq!(refused.unwrap().code(), Some(ErrorCode::Limit));
+    la.drop_files(vec!["gross".into(), "bild".into()]).await.unwrap();
+    assert_eq!(la.storage().await.unwrap().files, 0);
+
+    // a colleague with the team code: own palace, same gateway, sees nothing of the others
+    let (t, _) = server::team_code(&store, "", 1, 1).unwrap();
+    let t = Ticket::parse(&t.to_text()).unwrap();
+    let (d, key_d) = (Phone::new("d"), PalaceKey::generate());
+    let ld = Link::new(&d.secret, t.gateway.clone()).await.unwrap();
+    ld.redeem(&t.code, &palace_id(&key_d), "Kollege").await.unwrap();
+    round(&ld, &key_d, &d).await.unwrap();
+    assert!(d.titles().is_empty() && ld.devices().await.unwrap().len() == 1);
+    assert!(ld.ai_info().await.unwrap().0);
+    ld.close().await;
 
     // removed: the open connection ends, further requests are refused
     la.revoke(&net::device_id(&b.secret)).await.unwrap();

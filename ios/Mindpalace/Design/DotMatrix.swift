@@ -6,11 +6,13 @@ struct PriorityMark: View {
     @ScaledMetric(relativeTo: .body) private var size = 15
 
     var body: some View {
+        // read here: a change of the colour scheme redraws what the body itself has read
+        let color: Color = priority == .urgent ? .danger : .ink
+        let unlit = Color.ink.opacity(0.15)
         Canvas { context, canvas in
             let gap = canvas.height * 0.09
             let cell = (canvas.height - 3 * gap) / 4
             let lit = min(priority.rawValue, 3)
-            let color: Color = priority == .urgent ? .danger : .ink
             for column in 0..<3 {
                 let height = Int((Double((column + 1) * 4) / 3).rounded(.up))
                 for row in 0..<height {
@@ -19,7 +21,7 @@ struct PriorityMark: View {
                         width: cell, height: cell)
                     context.fill(
                         Path(roundedRect: rect, cornerRadius: cell * 0.3),
-                        with: .color(column < lit ? color : .ink.opacity(0.15)))
+                        with: .color(column < lit ? color : unlit))
                 }
             }
         }
@@ -70,6 +72,7 @@ struct DotCards: View {
     }
 
     var body: some View {
+        let ink = Color.ink
         Canvas { context, size in
             let pitch = min(size.width / CGFloat(Self.columns), size.height / CGFloat(Self.rows))
             let cell = pitch * 0.74
@@ -79,7 +82,7 @@ struct DotCards: View {
                     let rect = CGRect(x: left + CGFloat(x) * pitch, y: CGFloat(y) * pitch, width: cell, height: cell)
                     context.fill(
                         Path(roundedRect: rect, cornerRadius: cell * 0.3),
-                        with: .color(.ink.opacity(Self.level(x, y))))
+                        with: .color(ink.opacity(Self.level(x, y))))
                 }
             }
         }

@@ -1,6 +1,18 @@
 import SwiftUI
 
+enum Keyboard {
+    /// For pages with many fields; whichever has the keyboard gives it back.
+    static func close() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
+
 extension View {
+    /// At the root of the app and of every sheet: font and ink for all text that names none.
+    func paper() -> some View {
+        font(.ui(.body)).foregroundStyle(.ink).tint(.ink)
+    }
+
     /// Lists in Mindpalace's look: matte plates on the canvas, no glass below the bars.
     func palaceList() -> some View {
         listStyle(.insetGrouped)

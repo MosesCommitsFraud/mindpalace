@@ -49,12 +49,24 @@ struct Subtask: Identifiable, Hashable {
     var done = false
 }
 
-/// A web address, or a file that stays on another device.
+/// A web address or a file.
 struct Resource: Identifiable, Hashable {
     let id: String
     let name: String
     let url: URL?
+    /// Set for a file that stays on another device.
     let device: String?
+    /// Set for a file that can be opened.
+    let size: Int64?
+    /// The file lies on this iPhone, otherwise it is fetched first.
+    let isHere: Bool
+}
+
+/// A file the user has chosen, copied into the app's temporary folder.
+struct PickedFile: Identifiable, Hashable {
+    let id = UUID()
+    let name: String
+    let url: URL
 }
 
 /// A text that another device had changed at the same time.
@@ -145,14 +157,66 @@ struct TrashItem: Identifiable, Hashable {
 struct ChatMessage: Identifiable, Hashable {
     let id: String
     let fromUser: Bool
+    /// Without markup.
     let text: String
+    /// What to draw of an answer.
+    let blocks: [ChatBlock]
+    /// The entries an answer rests on; `ChatRun.cite` counts through them from 1.
     let citations: [Entry.ID]
     let failed: Bool
+    let at: Date
+}
+
+struct ChatRun: Hashable {
+    let text: String
+    var bold = false
+    var italic = false
+    var code = false
+    var link: URL?
+    var cite: Int?
+}
+
+enum ChatBlock: Hashable {
+    case heading([ChatRun])
+    case text([ChatRun])
+    case item(depth: Int, marker: String, checked: Bool?, runs: [ChatRun])
+    case quote([ChatRun])
+    case code(String)
+    /// The first row is the head.
+    case table([[[ChatRun]]])
+    case rule
 }
 
 struct ChatInfo: Identifiable, Hashable {
     let id: String
     let title: String
+    let updatedAt: Date
+}
+
+/// Bytes, on this iPhone and at the gateway.
+struct StorageInfo: Hashable {
+    struct Server: Hashable {
+        let entries: Int64
+        let files: Int64
+        let limit: Int64
+        var used: Int64 { entries + files }
+    }
+
+    struct File: Identifiable, Hashable {
+        /// The resource.
+        let id: String
+        let owner: Entry.ID
+        let name: String
+        let size: Int64
+        let isHere: Bool
+        let isOnServer: Bool
+    }
+
+    var entries: Int64 = 0
+    var files: Int64 = 0
+    var server: Server?
+    var problem: String?
+    var list: [File] = []
 }
 
 enum AIRoute: Hashable {
@@ -220,8 +284,8 @@ struct TopicPair: Identifiable, Hashable {
 
 /// What the user fills in while capturing. Everything but the title is optional.
 struct Note: Hashable {
-    var title = ""
-    var body = ""
+    /// As it is written: the first line is the title, the rest the description.
+    var text = ""
     var kind: Entry.Kind?
     var topicID: Topic.ID?
     var priority = Priority.none
@@ -230,8 +294,11 @@ struct Note: Hashable {
     var remindAt: Date?
     var assignees: [String] = []
     var subtasks: [Subtask] = []
+    var files: [PickedFile] = []
 
-    var isEmpty: Bool { title.allSatisfy(\.isWhitespace) && body.allSatisfy(\.isWhitespace) }
+    var isEmpty: Bool { text.allSatisfy(\.isWhitespace) && files.isEmpty }
+    var title: String { String(text.drop(while: \.isWhitespace).prefix { !$0.isNewline }) }
+    var body: String { text.drop(while: \.isWhitespace).drop { !$0.isNewline }.trimmingCharacters(in: .whitespacesAndNewlines) }
     /// Set by hand to something only a task has.
     var hasTaskDetails: Bool {
         priority != .none || due != nil || recurrence != nil || remindAt != nil || !assignees.isEmpty || !subtasks.isEmpty
@@ -254,6 +321,8 @@ struct SyncInfo: Hashable {
     var direct: Bool?
     var pending = 0
     var saveError: String?
+    /// Why files do not get to the other devices.
+    var filesProblem: String?
 
     var isPaired: Bool { status != .off }
 }

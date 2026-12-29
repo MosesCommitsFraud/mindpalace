@@ -12,8 +12,9 @@
         "-e", "AI_API_KEY",
         "-e", "AI_SCHEMA_IN_PROMPT",
         "-e", "RELAY_URL",
+        "-e", "STORAGE_LIMIT_MB",
         "-e", "GATEWAY_ADMIN_TOOLS",
-        "ghcr.io/mosescommitsfraud/mindpalace-gateway:0.1.0",
+        "ghcr.io/mosescommitsfraud/mindpalace-gateway:0.2.0",
         "mcp"
       ]
     }

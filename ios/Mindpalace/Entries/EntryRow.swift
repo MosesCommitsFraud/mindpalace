@@ -127,7 +127,7 @@ struct EntryMark: View {
     }
 }
 
-private struct EntryMeta: View {
+struct EntryMeta: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let entry: Entry
     let topic: Topic?
@@ -149,7 +149,7 @@ private struct EntryMeta: View {
                 Label("Wartet auf die KI", systemImage: "clock")
                     .labelStyle(TightLabel())
             case .proposed:
-                Label("Vorschlag prüfen", systemImage: "sparkles")
+                Label("Vorschlag prüfen", systemImage: "pencil.line")
                     .labelStyle(TightLabel())
                     .foregroundStyle(.ink)
             case .none:
@@ -173,6 +173,11 @@ private struct EntryMeta: View {
                         .imageScale(.small)
                         .foregroundStyle(.danger)
                         .accessibilityLabel("Zwei Fassungen")
+                }
+                if entry.resources.contains(where: { $0.size != nil }) {
+                    Image(systemName: "paperclip")
+                        .imageScale(.small)
+                        .accessibilityLabel("Mit Datei")
                 }
                 if !entry.subtasks.isEmpty {
                     Text(verbatim: "\(entry.subtasksDone)/\(entry.subtasks.count)")

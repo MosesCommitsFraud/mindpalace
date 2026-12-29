@@ -1,5 +1,6 @@
 //! The object behind the app: data in memory, saved shortly after every change.
 
+use crate::files::{self, Remote};
 use crate::keep::{self, Phone};
 use crate::sync::SyncState;
 use crate::view::{self, GroupView, ListFilter, ReminderView, State};
@@ -9,6 +10,7 @@ use mindpalace_palace::{chat, lists, storage, time};
 use mindpalace_sync::{Flat, Replica, Step, flatten, normalize, unflatten};
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 use tokio::runtime::Runtime;
@@ -78,6 +80,9 @@ pub(crate) struct Inner {
     pub working: Option<String>,
     /// The user has agreed to an unusually large deletion.
     pub loss_agreed: bool,
+    /// Names of the files that lie on this phone.
+    pub files_here: HashSet<String>,
+    pub remote: Remote,
 }
 
 #[derive(uniffi::Object)]
@@ -96,6 +101,12 @@ pub struct Palace {
     pub(crate) round: tokio::sync::Mutex<()>,
     pub(crate) local_change: tokio::sync::Notify,
     pub(crate) queue: tokio::sync::Mutex<()>,
+    pub(crate) stop_answer: tokio::sync::Notify,
+    /// One exchange of files at a time, and one download.
+    pub(crate) filing: tokio::sync::Mutex<()>,
+    pub(crate) fetching: tokio::sync::Mutex<()>,
+    pub(crate) files_wanted: AtomicBool,
+    pub(crate) file_task: Mutex<Option<JoinHandle<()>>>,
 }
 
 pub(crate) fn runtime() -> &'static Runtime {
@@ -115,13 +126,18 @@ impl Palace {
         let dir = PathBuf::from(folder);
         let fail = |e: anyhow::Error| PalaceError::new(trf!("Der Palace lässt sich nicht öffnen: {e:#}", "The palace can't be opened: {e:#}"));
         std::fs::create_dir_all(&dir).map_err(|e| fail(e.into()))?;
-        let mut data = storage::load(&dir).map_err(fail)?.unwrap_or_default();
+        let loaded = storage::load(&dir).map_err(fail)?;
+        let known = loaded.is_some();
+        let mut data = loaded.unwrap_or_default();
         normalize(&mut data);
+        files::take_out(&dir, &mut data);
+        // without a data file nothing is known about the files, so none may be tidied away
+        let files_here = if known { files::look_around(&dir, &data) } else { HashSet::new() };
         let phone: Phone = keep::read(&dir, keep::PHONE_FILE).unwrap_or_default();
         let paired = phone.pairing.gateway.is_some() && phone.pairing.waiting.is_none();
         let replica = if paired { keep::read_replica(&dir) } else { None };
         let sync = SyncState::at_start(&phone);
-        let inner = Inner { data, chats: storage::load_chats(&dir), phone, replica, undo: vec![], sync, answering: false, working: None, loss_agreed: false };
+        let inner = Inner { data, chats: storage::load_chats(&dir), phone, replica, undo: vec![], sync, answering: false, working: None, loss_agreed: false, files_here, remote: Remote::default() };
         Ok(Arc::new_cyclic(|this| Self {
             dir,
             this: this.clone(),
@@ -136,13 +152,18 @@ impl Palace {
             round: Default::default(),
             local_change: Default::default(),
             queue: Default::default(),
+            stop_answer: Default::default(),
+            filing: Default::default(),
+            fetching: Default::default(),
+            files_wanted: Default::default(),
+            file_task: Mutex::default(),
         }))
     }
 
     pub fn state(&self) -> State {
         let ready = self.ai_ready();
         let i = self.lock();
-        view::state(&i.data, &i.chats, &i.phone, i.working.as_deref(), i.answering, ready, !i.undo.is_empty())
+        view::state(&i.data, &i.chats, &i.phone, i.working.as_deref(), i.answering, ready, !i.undo.is_empty(), &i.files_here)
     }
 
     /// The ids of a list, grouped and in order.

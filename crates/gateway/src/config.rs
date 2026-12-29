@@ -15,7 +15,11 @@ pub struct Config {
     pub relay: Option<String>,
     /// Whether invitations and removals are offered as MCP tools.
     pub admin_tools: bool,
+    /// Bytes one person's entries and files may take together.
+    pub storage_limit: u64,
 }
+
+const STORAGE_MB: u64 = 2048;
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -27,6 +31,7 @@ struct File {
     ai_schema_in_prompt: Option<bool>,
     relay_url: String,
     admin_tools: Option<bool>,
+    storage_limit_mb: Option<u64>,
 }
 
 fn switch(name: &str, v: &str) -> Result<bool> {
@@ -66,6 +71,12 @@ impl Config {
             reach,
             relay,
             admin_tools: env("GATEWAY_ADMIN_TOOLS").map(|v| switch("GATEWAY_ADMIN_TOOLS", &v)).transpose()?.or(f.admin_tools).unwrap_or(true),
+            storage_limit: env("STORAGE_LIMIT_MB")
+                .map(|v| v.parse().ok().filter(|n| *n > 0).with_context(|| format!("STORAGE_LIMIT_MB must be a number of megabytes, not \"{v}\"")))
+                .transpose()?
+                .or(f.storage_limit_mb)
+                .unwrap_or(STORAGE_MB)
+                .saturating_mul(1024 * 1024),
         })
     }
 
@@ -87,6 +98,8 @@ mod tests {
         assert!(Config::from(f(), |k| (k == "RELAY_URL").then(|| "http://x".into())).is_err());
         assert!(Config::from(f(), |k| (k == "GATEWAY_ADMIN_TOOLS").then(|| "nö".into())).is_err());
         assert!(!Config::from(File::default(), |k| (k == "GATEWAY_ADMIN_TOOLS").then(|| "off".into())).unwrap().admin_tools);
+        assert_eq!(Config::from(f(), |k| (k == "STORAGE_LIMIT_MB").then(|| "10".into())).unwrap().storage_limit, 10 * 1024 * 1024);
+        assert!(Config::from(f(), |k| (k == "STORAGE_LIMIT_MB").then(|| "viel".into())).is_err());
         assert!(toml::from_str::<File>("ai_url = \"x\"").is_err());
         assert!(toml::from_str::<File>(include_str!("../gateway.example.toml")).is_ok());
     }

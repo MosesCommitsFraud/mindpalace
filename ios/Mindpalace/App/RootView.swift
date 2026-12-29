@@ -76,7 +76,7 @@ private struct OpenedEntry: View {
                 }
         }
         .environment(navigator)
-        .font(.ui(.body))
+        .paper()
         .safeAreaInset(edge: .bottom) { UndoToast() }
     }
 }
@@ -144,7 +144,7 @@ enum Route: Hashable {
     /// nil = entries without a topic
     case topic(Topic.ID?)
     case people, archive, trash, tidy
-    case ai, devices, data, about
+    case ai, devices, storage, data, look, about
 
     /// Launch argument for screenshots: `-open devices`.
     static var launchPath: [Route] {
@@ -156,6 +156,8 @@ enum Route: Hashable {
         case "ai": [.ai]
         case "devices": [.devices]
         case "data": [.data]
+        case "storage": [.storage]
+        case "look": [.look]
         default: []
         }
     }
@@ -180,7 +182,9 @@ struct RouteView: View {
         case .tidy: TidyView()
         case .ai: AISettingsView()
         case .devices: DevicesView()
+        case .storage: StorageView()
         case .data: DataView()
+        case .look: LookView()
         case .about: AboutView()
         }
     }

@@ -40,7 +40,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: Ink
-        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
+        # the colours follow the chosen scheme, see Design/Theme.swift; the catalog only serves the launch screen
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
     info:
       path: Mindpalace/Info.plist
       properties:
@@ -51,7 +52,7 @@ targets:
           UIColorName: Canvas
         UIAppFonts: [FunnelSans.ttf, GeistMono-Regular.ttf, GeistMono-Medium.ttf]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
-        NSCameraUsageDescription: Zum Scannen des Codes, mit dem du ein weiteres Gerät koppelst.
+        NSCameraUsageDescription: Zum Scannen des Codes, mit dem du ein Gerät koppelst, und für Fotos, die du an Einträge anhängst.
         NSLocalNetworkUsageDescription: Um dein Gateway oder deinen KI-Server im eigenen Netz direkt zu erreichen.
         # a KI server in one's own network rarely has a certificate; the core refuses public addresses without https
         NSAppTransportSecurity:

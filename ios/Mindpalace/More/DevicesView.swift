@@ -220,7 +220,7 @@ private struct NewDeviceView: View {
                 }
             }
         }
-        .font(.ui(.body))
+        .paper()
         .task { await load() }
         // the question for the new device appears behind this sheet
         .onChange(of: store.sync.devices) { _, devices in
@@ -333,7 +333,7 @@ private struct RecoveryKeyView: View {
                 }
             }
         }
-        .font(.ui(.body))
+        .paper()
         .interactiveDismissDisabled(key.isNew)
     }
 }

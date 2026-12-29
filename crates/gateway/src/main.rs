@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, bail};
 use mindpalace_gateway::config::Config;
-use mindpalace_gateway::mcp::Tools;
+use mindpalace_gateway::mcp::{Running, State, Tools};
 use mindpalace_gateway::server::{self, log};
 use mindpalace_gateway::store::Store;
 use mindpalace_link::ticket::palace_id;
@@ -11,7 +11,6 @@ use serde_json::json;
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const HELP: &str = "Mindpalace gateway: encrypted sync and access to your own AI
@@ -21,6 +20,10 @@ gateway [--config gateway.toml] <command>
   serve            run until stopped
   mcp              run and offer the operator's tools over MCP (stdio)
   invite           a code for the first device of a person, as text and QR code
+  team-code [people] [days] [label]
+                   one code for several people, each with a palace of their own; 20 people and 30 days if left out
+  team-codes       list the team codes
+  revoke-team-code <id>
   devices          list the paired devices
   revoke <id>      remove a device
   check            try the AI server: connection, model, answers in JSON
@@ -28,7 +31,8 @@ gateway [--config gateway.toml] <command>
   try <code>       on another computer: use an invitation once to try the way to the gateway,
                    store and read something, ask the AI, and clean up again
 
-Settings: AI_BASE_URL, AI_MODEL, AI_API_KEY, AI_SCHEMA_IN_PROMPT, RELAY_URL, GATEWAY_DATA, GATEWAY_ADMIN_TOOLS";
+Settings: AI_BASE_URL, AI_MODEL, AI_API_KEY, AI_SCHEMA_IN_PROMPT, RELAY_URL, STORAGE_LIMIT_MB, GATEWAY_DATA,
+GATEWAY_ADMIN_TOOLS";
 
 /// Two gateways on the same data would answer with the same identity and lose devices to each other.
 fn lock(dir: &Path) -> Result<Option<File>> {
@@ -142,12 +146,12 @@ async fn run(command: &str, args: &[String], config: Config) -> Result<()> {
     if command == "check" {
         return check(&config).await;
     }
-    if !matches!(command, "serve" | "mcp" | "invite" | "devices" | "revoke" | "status") {
+    if !matches!(command, "serve" | "mcp" | "invite" | "team-code" | "team-codes" | "revoke-team-code" | "devices" | "revoke" | "status") {
         bail!("unknown command {command}\n\n{HELP}");
     }
     let store = Arc::new(Store::open(&config.data)?);
-    let serving = Arc::new(AtomicBool::new(false));
-    let tools = Tools { config: config.clone(), store: store.clone(), serving: serving.clone() };
+    let running = State::new(Running::Elsewhere);
+    let tools = Tools { config: config.clone(), store: store.clone(), running: running.clone() };
     match command {
         "serve" => {
             let Some(_lock) = lock(&config.data)? else { bail!("another gateway already uses {}", config.data.display()) };
@@ -168,9 +172,10 @@ async fn run(command: &str, args: &[String], config: Config) -> Result<()> {
                     }
                     tokio::time::sleep(Duration::from_secs(5)).await;
                 };
+                running.set(Running::Starting);
                 match server::start(config, store).await {
                     Ok((router, _server)) => {
-                        serving.store(true, Ordering::Relaxed);
+                        running.set(Running::Here);
                         log(format_args!("ready, id {}", router.endpoint().id()));
                         let _keep = (guard, router);
                         std::future::pending::<()>().await;
@@ -182,9 +187,23 @@ async fn run(command: &str, args: &[String], config: Config) -> Result<()> {
         }
         "invite" => {
             let (t, secs) = server::invite(&store)?;
-            let code = t.to_text();
-            let qr = qrcode::QrCode::with_error_correction_level(&code, qrcode::EcLevel::L)?;
-            println!("{}\n{code}\n\nValid once, for {} minutes. On the first device: Mehr › Geräte (More › Devices).", render(&qr), secs / 60);
+            show(&t)?;
+            println!("Valid once, for {} minutes. On the first device: Mehr › Geräte (More › Devices).", secs / 60);
+        }
+        "team-code" => {
+            let n = |i: usize, name: &str, default: i64| args.get(i).map_or(Ok(default), |a| a.parse().with_context(|| format!("{name} must be a number, not {a}")));
+            let label = args.get(3..).unwrap_or_default().join(" ");
+            let (t, info) = server::team_code(&store, &label, n(1, "people", 20)?, n(2, "days", 30)?)?;
+            show(&t)?;
+            println!("\"{}\": for {} people, valid until {}. Not shown again. To withdraw it: gateway revoke-team-code {}", info.label, info.people, server::utc(info.expires), info.id);
+        }
+        "team-codes" => println!("{}", tools.team_codes()?),
+        "revoke-team-code" => {
+            let id = args.get(1).context("which code? gateway revoke-team-code <id>")?;
+            if !store.revoke_team_code(id)? {
+                bail!("there is no team code {id}");
+            }
+            println!("Withdrawn. Devices that are paired already stay.");
         }
         "devices" => println!("{}", tools.devices()?),
         "revoke" => {
@@ -195,11 +214,17 @@ async fn run(command: &str, args: &[String], config: Config) -> Result<()> {
             }
         }
         _ => {
-            serving.store(lock(&config.data)?.is_none(), Ordering::Relaxed);
-            let s = tools.status().await?;
-            println!("{}", if serving.load(Ordering::Relaxed) { s } else { s.replace(s.lines().nth(1).unwrap_or(""), "Running: no") });
+            running.set(if lock(&config.data)?.is_none() { Running::Here } else { Running::No });
+            println!("{}", tools.status().await?);
         }
     }
+    Ok(())
+}
+
+fn show(t: &Ticket) -> Result<()> {
+    let code = t.to_text();
+    let qr = qrcode::QrCode::with_error_correction_level(&code, qrcode::EcLevel::L)?;
+    println!("{}\n{code}\n", render(&qr));
     Ok(())
 }
 

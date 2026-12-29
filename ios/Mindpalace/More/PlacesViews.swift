@@ -113,7 +113,7 @@ private struct PersonEditor: View {
                 }
             }
         }
-        .font(.ui(.body))
+        .paper()
         .presentationDetents([.medium, .large])
     }
 

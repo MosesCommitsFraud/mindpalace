@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 
 struct App(Mutex<HashMap<String, Vec<u8>>>, AtomicBool);
 
+const ANSWER: &str = "### Dringend\\n\\n- **Vertrag** [[ID]]\\n  - bis *morgen* [[erfunden]]\\n1. Anrufen [[ID]]\\n\\n| a | b |\\n|---|---|\\n| 1 | `2` |";
+
 impl Observer for App {
     fn changed(&self) {}
     fn sync_changed(&self) {}
@@ -37,7 +39,14 @@ impl OnDeviceModel for App {
     fn unavailable(&self) -> Option<String> {
         None
     }
-    async fn ask(&self, _prompt: String, schema: String) -> Result<String, PalaceError> {
+    async fn ask(&self, prompt: String, schema: String) -> Result<String, PalaceError> {
+        if prompt.contains("Dauert ewig") {
+            std::future::pending::<()>().await;
+        }
+        if let Some((_, id)) = prompt.split_once("Formatiert ") {
+            let id = id.split_whitespace().next().unwrap();
+            return Ok(format!(r#"{{"answer":"{}","citations":["{id}"]}}"#, ANSWER.replace("ID", id)));
+        }
         if self.1.load(Ordering::Relaxed) {
             return Err(PalaceError::Message { text: "kaputt".into() });
         }
@@ -76,7 +85,7 @@ impl Phone {
         self.core = Self::start(&self.app, &self.dir);
     }
     fn write(&self, title: &str) -> String {
-        self.core.capture(Capture { title: title.into(), ..Default::default() }).unwrap()
+        self.core.capture(Capture { title: title.into(), ..Default::default() }).unwrap().unwrap()
     }
     fn entry(&self, id: &str) -> EntryView {
         self.core.state().entries.into_iter().find(|e| e.id == id).unwrap()
@@ -122,6 +131,7 @@ fn alone_everything_stays_and_can_be_taken_back() {
             remind_at: Some(1_900_000_000_000),
             ..Default::default()
         })
+        .unwrap()
         .unwrap();
     p.core.save_person(None, "AB".into(), "Anna".into(), "".into(), true).unwrap_err();
     p.core.save_person(Some("AB".into()), "AB".into(), "Anna".into(), "".into(), true).unwrap();
@@ -153,10 +163,10 @@ fn alone_everything_stays_and_can_be_taken_back() {
     assert_eq!(p.entry(&id).topic_id, Some(topic));
 
     let long = "x".repeat(120);
-    let l = p.core.capture(Capture { title: long.clone(), body: "mehr".into(), ..Default::default() }).unwrap();
+    let l = p.core.capture(Capture { title: long.clone(), body: "mehr".into(), ..Default::default() }).unwrap().unwrap();
     let l = p.entry(&l);
     assert!(l.title.ends_with('…') && l.body.contains(&long) && l.body.contains("mehr"));
-    assert!(p.core.capture(Capture { title: " \n".into(), ..Default::default() }).is_none());
+    assert!(p.core.capture(Capture { title: " \n".into(), ..Default::default() }).unwrap().is_none());
 
     // export, a second phone, and the link
     let q = Phone::new();
@@ -175,8 +185,13 @@ async fn the_ai_proposes_and_the_user_decides() {
     assert!(!p.core.ai_ready());
     p.app.1.store(true, Ordering::Relaxed);
     p.core.set_ai(AiSettings { route: AiRoute::Apple, ..Default::default() }, None, false).unwrap();
-    let c = Capture { title: "Klempner dringend, Hahn tropft".into(), due: Some("2031-03-03".into()), use_ai: true, ..Default::default() };
-    let id = p.core.capture(c.clone()).unwrap();
+    let photo = p.dir.join("foto.jpg");
+    std::fs::write(&photo, b"bild").unwrap();
+    let files = vec![NewFile { name: "Foto.jpg".into(), path: photo.to_str().unwrap().into() }];
+    p.core.capture(Capture { title: "x".into(), files: vec![NewFile { name: "weg".into(), path: "/gibt/es/nicht".into() }], ..Default::default() }).unwrap_err();
+    assert!(p.titles().is_empty(), "nothing half stored");
+    let c = Capture { files, title: "Klempner dringend, Hahn tropft".into(), due: Some("2031-03-03".into()), use_ai: true, ..Default::default() };
+    let id = p.core.capture(c.clone()).unwrap().unwrap();
     until("the failed attempt", || matches!(&p.entry(&id).draft, DraftState::Waiting { reason } if reason == "kaputt")).await;
 
     // the note survives a restart and is written up as soon as the model works
@@ -186,11 +201,12 @@ async fn the_ai_proposes_and_the_user_decides() {
     until("the proposal", || p.entry(&id).draft == DraftState::Proposed { more: 1 }).await;
     let e = p.entry(&id);
     assert_eq!((e.title.as_str(), e.due.as_deref(), e.priority), ("Klempner anrufen", Some("2031-03-03"), 4), "the date set by hand stays");
+    assert_eq!(e.resources.len(), 1, "the photo stays with the entry");
     p.core.settle_proposal(id.clone(), false);
     let e = p.entry(&id);
     assert_eq!((e.title.as_str(), e.draft, p.core.state().entries.len()), ("Klempner dringend, Hahn tropft", DraftState::None, 1));
 
-    let id = p.core.capture(c).unwrap();
+    let id = p.core.capture(c).unwrap().unwrap();
     until("the second proposal", || matches!(p.entry(&id).draft, DraftState::Proposed { .. })).await;
     p.core.settle_proposal(id.clone(), true);
     assert_eq!((p.entry(&id).draft, p.core.state().entries.len()), (DraftState::None, 3));
@@ -198,6 +214,37 @@ async fn the_ai_proposes_and_the_user_decides() {
     p.core.ask("Alles gut?".into(), false).await.unwrap();
     let s = p.core.state();
     assert_eq!((s.chat.len(), s.chat[1].text.as_str(), s.chat[1].failed), (2, "Ja.", false));
+
+    // Markdown arrives as blocks, invented entries are dropped, real ones are numbered
+    p.core.ask(format!("Formatiert {id} bitte"), false).await.unwrap();
+    let m = p.core.state().chat.pop().unwrap();
+    assert_eq!(m.citations, [id.clone()]);
+    assert!(matches!(&m.blocks[0], ChatBlock::Heading { runs } if runs[0].text == "Dringend"));
+    let ChatBlock::Item { depth: 0, marker, runs, .. } = &m.blocks[1] else { panic!("{:?}", m.blocks) };
+    assert!(marker == "•" && runs[0].bold && runs.iter().filter_map(|r| r.cite).eq([1]), "{runs:?}");
+    assert!(matches!(&m.blocks[2], ChatBlock::Item { depth: 1, runs, .. } if runs.iter().all(|r| r.cite.is_none())));
+    assert!(m.blocks.iter().any(|b| matches!(b, ChatBlock::Item { marker, .. } if marker == "1.")));
+    assert!(matches!(m.blocks.last(), Some(ChatBlock::Table { rows }) if rows.len() == 2 && rows[1][1][0].code));
+    let kept = p.core.keep_answer(m.id).unwrap();
+    let kept = p.entry(&kept);
+    assert!(!kept.is_task && kept.title.starts_with("Formatiert") && kept.body.contains("Klempner anrufen") && !kept.body.contains("[["));
+
+    // an answer that takes too long can be given up, and asked for again
+    let core = p.core.clone();
+    let asking = tokio::spawn(async move { core.ask("Dauert ewig".into(), false).await });
+    until("the question", || p.core.state().answering).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    p.core.stop_answer();
+    asking.await.unwrap().unwrap();
+    let s = p.core.state();
+    assert!(!s.answering && s.chat.last().unwrap().from_user && s.chat.len() == 5);
+    let core = p.core.clone();
+    let asking = tokio::spawn(async move { core.ask_again(false).await });
+    until("the second attempt", || p.core.state().answering).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(p.core.state().chat.len(), 5, "the question stands there once");
+    p.core.stop_answer();
+    asking.await.unwrap().unwrap();
 
     // servers outside one's own network only encrypted, and only after agreeing
     let far = AiSettings { route: AiRoute::Server, address: "http://ki.example.com".into(), ..Default::default() };
@@ -350,6 +397,91 @@ async fn two_phones_and_a_gateway() {
 
     a.core.unpair(true).await.unwrap();
     assert!(store.all_devices().unwrap().is_empty());
+    router.shutdown().await.ok();
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_travel_and_can_be_fetched_again() {
+    let dir = std::env::temp_dir().join(format!("mindpalace-phone-files-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    let store = Arc::new(Store::open(&dir.join("gw")).unwrap());
+    let config = Config { data: dir.join("gw"), reach: Reach::Direct, storage_limit: 4 * 1024 * 1024, ..Default::default() };
+    let (router, _s) = server::start(config, store.clone()).await.unwrap();
+    let source = dir.join("bild.bin");
+    let bytes: Vec<u8> = (0..1_500_000u32).map(|i| (i % 253) as u8).collect();
+    std::fs::write(&source, &bytes).unwrap();
+    let source = source.to_str().unwrap().to_string();
+
+    // alone: stays through a restart, undo and a backup
+    let mut a = Phone::new();
+    let id = a.write("Mit Bild");
+    a.core.add_file(id.clone(), "Plan.png".into(), source.clone()).unwrap();
+    a.core.add_file(id.clone(), "x".into(), dir.to_str().unwrap().into()).unwrap_err();
+    let r = a.entry(&id).resources[0].clone();
+    assert_eq!((r.name.as_str(), r.size, r.here), ("Plan.png", Some(1_500_000), true));
+    a.core.remove_resource(id.clone(), r.id.clone());
+    a.core.undo().unwrap();
+    a.restart();
+    let p = a.core.open_file(r.id.clone()).await.unwrap();
+    assert!(p.ends_with("Plan.png") && std::fs::read(&p).unwrap() == bytes);
+    let x = a.core.export().unwrap();
+    assert_eq!(x.left_out, 0);
+    let c = Phone::new();
+    c.core.import(x.bytes.clone()).unwrap();
+    let n = NewFile { name: "Beleg".into(), path: source.clone() };
+    let with = c.core.capture(Capture { title: "Beleg".into(), files: vec![n], ..Default::default() }).unwrap().unwrap();
+    assert_eq!(c.entry(&with).resources.len(), 1);
+    c.core.undo();
+    assert_eq!(c.titles(), ["Mit Bild"], "text and file are one step");
+    let copy = c.entry(&id).resources[0].clone();
+    assert!(std::fs::read(c.core.open_file(copy.id).await.unwrap()).unwrap() == bytes);
+    // importing its own backup neither doubles nor loses the file
+    a.core.import(x.bytes).unwrap();
+    assert_eq!((a.entry(&id).resources.len(), a.core.storage_view().files), (1, 1_500_000));
+    let json = std::fs::read(a.dir.join("mindpalace.json")).unwrap();
+    assert!(json.len() < 100_000, "contents are not in the data");
+
+    // two phones: B sees it at once and gets it when it is opened
+    a.core.pair(server::team_code(&store, "", 3, 1).unwrap().0.to_text(), "A".into(), None).await.unwrap();
+    until("the upload", || a.core.storage_view().list.iter().all(|f| f.on_server)).await;
+    let s = a.core.storage_view().server.unwrap();
+    assert!(s.files > 1_500_000 && s.files < 1_501_000 && s.entries > 0 && s.limit == 4 * 1024 * 1024);
+    let b = Phone::new();
+    b.core.pair(a.core.new_device_code().await.unwrap().text, "B".into(), None).await.unwrap();
+    until("the request", || a.core.sync_view().devices.iter().any(|d| d.waiting)).await;
+    let device = a.core.sync_view().devices.into_iter().find(|d| d.waiting).unwrap().id;
+    a.core.decide_device(device, true).await.unwrap();
+    until("the entry on B", || b.titles() == ["Mit Bild"]).await;
+    let r = b.entry(&id).resources[0].clone();
+    assert!(!r.here && r.size == Some(1_500_000));
+    assert!(std::fs::read(b.core.open_file(r.id.clone()).await.unwrap()).unwrap() == bytes);
+    assert!(b.entry(&id).resources[0].here);
+    for f in std::fs::read_dir(dir.join("gw")).unwrap() {
+        let raw = std::fs::read(f.unwrap().path()).unwrap();
+        assert!(!raw.windows(40).any(|w| w == &bytes[..40]), "readable at the gateway");
+    }
+
+    // room on the phone, and back again
+    assert_eq!(a.core.free_space().await.unwrap(), 1_500_000);
+    assert!(!a.entry(&id).resources[0].here && a.core.storage_view().files == 0);
+
+    // too much for the gateway: said clearly, the file stays here
+    std::fs::write(dir.join("gross.bin"), vec![7u8; 3_000_000]).unwrap();
+    a.core.add_file(id.clone(), "Groß.bin".into(), dir.join("gross.bin").to_str().unwrap().into()).unwrap();
+    until("the limit", || a.core.sync_view().files_problem.is_some_and(|p| p.contains("4 MB"))).await;
+    let big = a.entry(&id).resources[1].clone();
+    a.core.remove_resource(id.clone(), big.id);
+    until("the problem is gone", || a.core.sync_view().files_problem.is_none()).await;
+
+    // a new key: what lay only at the gateway is not lost
+    b.core.free_space().await.unwrap();
+    a.core.renew_key().await.unwrap();
+    assert!(a.entry(&id).resources[0].here);
+    until("sent again with the new key", || a.core.storage_view().list.iter().all(|f| f.on_server)).await;
+    a.core.free_space().await.unwrap();
+    a.core.unpair(true).await.unwrap();
+    assert!(std::fs::read(a.core.open_file(r.id).await.unwrap()).unwrap() == bytes);
     router.shutdown().await.ok();
     std::fs::remove_dir_all(&dir).ok();
 }

@@ -1,7 +1,7 @@
 //! The device's side of the connection.
 
 use crate::net::{self, Gateway};
-use crate::proto::{self, ALPN, Changes, Device, Envelope, ErrorCode, Event, Reply, Request, VERSION};
+use crate::proto::{self, ALPN, Changes, Device, Envelope, ErrorCode, Event, Reply, Request, Storage, VERSION};
 use iroh::Endpoint;
 use iroh::endpoint::Connection;
 use std::time::Duration;
@@ -35,7 +35,7 @@ fn offline(e: impl std::fmt::Display) -> LinkError {
 fn refused(code: ErrorCode, text: String) -> LinkError {
     let text = match code {
         ErrorCode::NotPaired => tr!("Dieses Gerät ist nicht mehr gekoppelt.", "This device is no longer paired.").into(),
-        ErrorCode::BadCode => tr!("Der Code ist abgelaufen oder wurde schon benutzt.", "The code has expired or was already used.").into(),
+        ErrorCode::BadCode => tr!("Der Code gilt nicht mehr. Er ist abgelaufen, zurückgezogen oder schon benutzt.", "The code is no longer valid. It has expired, was withdrawn or already used.").into(),
         ErrorCode::Version => tr!("App und Gateway passen nicht zusammen. Bitte beide aktualisieren.", "App and gateway do not match. Please update both.").into(),
         ErrorCode::Limit => trf!("Das Gateway hat eine Grenze erreicht ({text}).", "The gateway has reached a limit ({text})."),
         ErrorCode::Ai => text,
@@ -100,13 +100,18 @@ impl Link {
 
     async fn call(&self, req: Request) -> Result<Reply, LinkError> {
         let wait = if matches!(req, Request::Ai { .. }) { AI_ANSWER } else { ANSWER };
+        let new = req.is_new();
         let msg = Envelope { v: VERSION, req };
         let work = async {
             let c = self.connection().await?;
             let (mut s, mut r) = c.open_bi().await.map_err(offline)?;
             proto::send(&mut s, &msg).await.map_err(offline)?;
             s.finish().map_err(offline)?;
-            proto::receive_reply::<Reply>(&mut r).await.map_err(offline)
+            match proto::receive_reply::<Reply>(&mut r).await {
+                // an older gateway drops the stream but keeps the connection
+                Err(_) if new && c.close_reason().is_none() => Ok(Reply::Error { code: ErrorCode::Version, text: String::new() }),
+                r => r.map_err(offline),
+            }
         };
         match tokio::time::timeout(wait, work).await {
             Ok(Ok(Reply::Error { code, text })) => Err(refused(code, text)),
@@ -209,6 +214,31 @@ impl Link {
             Reply::Ai { json, model } => Ok((json, model)),
             _ => Self::odd(),
         }
+    }
+
+    /// Refused with `Version` by a gateway before 0.2, like all requests about files.
+    pub async fn storage(&self) -> Result<Storage, LinkError> {
+        match self.call(Request::Storage).await? {
+            Reply::Storage(s) => Ok(s),
+            _ => Self::odd(),
+        }
+    }
+
+    pub async fn put_part(&self, file: &str, part: u32, parts: u32, data: Vec<u8>) -> Result<(), LinkError> {
+        self.done(Request::PutPart { file: file.into(), part, parts, data }).await
+    }
+
+    /// The encrypted piece and how many the file has; None when the gateway does not have it.
+    pub async fn get_part(&self, file: &str, part: u32) -> Result<Option<(Vec<u8>, u32)>, LinkError> {
+        match self.call(Request::GetPart { file: file.into(), part }).await? {
+            Reply::Part { parts: 0, .. } => Ok(None),
+            Reply::Part { parts, data } => Ok(Some((data, parts))),
+            _ => Self::odd(),
+        }
+    }
+
+    pub async fn drop_files(&self, files: Vec<String>) -> Result<(), LinkError> {
+        self.done(Request::DropFiles { files }).await
     }
 
     /// Reports news until the connection ends; returns why it did.

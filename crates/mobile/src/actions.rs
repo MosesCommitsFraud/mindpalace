@@ -22,6 +22,15 @@ fn edit(d: &mut MindpalaceData, id: &str, f: impl FnOnce(&mut Entry)) {
     }
 }
 
+/// Hangs a link or a file on an entry or a topic.
+pub(crate) fn attach(d: &mut MindpalaceData, owner: &str, r: Resource) {
+    if let Some(t) = d.topics.iter_mut().find(|t| t.id == owner) {
+        t.resources.push(r);
+    } else {
+        edit(d, owner, |e| e.resources.push(r));
+    }
+}
+
 fn clean(list: &[String]) -> Vec<String> {
     list.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
 }
@@ -108,8 +117,9 @@ fn finish(d: &mut MindpalaceData, id: &str, c: &Chosen) {
 #[uniffi::export]
 impl Palace {
     /// Stores a note at once. With `use_ai` the AI works on it afterwards; whatever was set by hand stays. Returns
-    /// the id of the entry, None when there was nothing to store.
-    pub fn capture(&self, c: Capture) -> Option<String> {
+    /// the id of the entry, None when there was nothing to store. When a file cannot be
+    /// taken over, nothing is stored.
+    pub fn capture(&self, c: Capture) -> Result<Option<String>, PalaceError> {
         let captured = Captured::now();
         let chosen = Chosen {
             kind: c.is_task.map(view::kind),
@@ -124,8 +134,10 @@ impl Palace {
         let text = [c.title.trim(), c.body.trim()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n");
         let (time, mut draft) = {
             let i = self.lock();
-            (i.reminder_time(), capture::raw_draft(&i.data, &text, c.topic_id.as_deref())?)
+            let Some(draft) = capture::raw_draft(&i.data, &text, c.topic_id.as_deref()) else { return Ok(None) };
+            (i.reminder_time(), draft)
         };
+        let files = c.files.iter().map(|f| self.take_in(f)).collect::<Result<Vec<_>, _>>()?;
         // The first line is the title and the rest the description. A first line too long for a title stays in the
         // description as a whole.
         let first = text.lines().next().unwrap_or("");
@@ -145,8 +157,10 @@ impl Palace {
                 e.topic_id = c.topic_id.clone();
             }
             finish(d, &id, &chosen);
+            files.into_iter().for_each(|f| attach(d, &id, f));
             Some(id)
-        })?;
+        });
+        let Some(id) = id else { return Ok(None) };
         if c.use_ai && self.ai_ready() {
             {
                 let mut i = self.lock();
@@ -156,7 +170,7 @@ impl Palace {
             self.after_change();
             self.work_on_notes();
         }
-        Some(id)
+        Ok(Some(id))
     }
 
     /// Stores what changed between two states of the editor.
@@ -230,13 +244,7 @@ impl Palace {
             return Err(PalaceError::new(tr!("Das ist keine Webadresse.", "This is not a web address.")));
         };
         let r = Resource { id: uid(), name: if name.trim().is_empty() { host.to_string() } else { name.trim().into() }, content: Content::Web(a) };
-        self.commit(tr!("Link hinzugefügt", "Link added"), None, |d| {
-            if let Some(t) = d.topics.iter_mut().find(|t| t.id == owner) {
-                t.resources.push(r);
-            } else {
-                edit(d, &owner, |e| e.resources.push(r));
-            }
-        });
+        self.commit(tr!("Link hinzugefügt", "Link added"), None, |d| attach(d, &owner, r));
         Ok(())
     }
 
@@ -389,14 +397,22 @@ impl Palace {
 
     /// The same ZIP as on the PC: mindpalace.json and readable Markdown files.
     pub fn export(&self) -> Result<Exported, PalaceError> {
-        let (name, bytes) = backup::backup_zip(&self.lock().data).map_err(|e| PalaceError::new(e.to_string()))?;
-        Ok(Exported { name, bytes })
+        let (mut data, device) = {
+            let i = self.lock();
+            (i.data.clone(), i.device_name())
+        };
+        let left_out = crate::files::put_in(&self.dir, &mut data, &device);
+        let (name, bytes) = backup::backup_zip(&data).map_err(|e| PalaceError::new(e.to_string()))?;
+        Ok(Exported { name, bytes, left_out })
     }
 
     /// Adds a backup of the PC or this app. Entries with the same id are replaced. Returns what was added.
     pub fn import(&self, bytes: Vec<u8>) -> Result<String, PalaceError> {
         let mut inc = backup::read_backup(&bytes).map_err(PalaceError::new)?;
         mindpalace_sync::normalize(&mut inc);
+        crate::files::keep_known(&mut inc, &self.lock().data);
+        let new = crate::files::take_out(&self.dir, &mut inc);
+        self.lock().files_here.extend(new);
         self.keep_copy("before-import");
         self.commit(tr!("Import", "Import"), None, |d| backup::merge_backup(d, &inc));
         Ok(trf!("{} Einträge und {} Themen importiert", "{} entries and {} topics imported", inc.entries.len(), inc.topics.len()))
@@ -448,6 +464,8 @@ impl Palace {
 pub struct Exported {
     pub name: String,
     pub bytes: Vec<u8>,
+    /// Files too large for a backup, or not on this phone.
+    pub left_out: u32,
 }
 
 impl Palace {

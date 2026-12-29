@@ -76,6 +76,10 @@ pub fn from_text(text: &str) -> Option<Vec<u8>> {
     (buf == 0).then_some(out)
 }
 
+fn part_label(file: &str, part: u32, parts: u32) -> Vec<u8> {
+    format!("mindpalace/file/1/{file}/{part}/{parts}").into_bytes()
+}
+
 fn checksum(bytes: &[u8]) -> [u8; 2] {
     let sum = mindpalace_palace::model::stable_id(&[&to_text(bytes)]);
     [sum.as_bytes()[0], sum.as_bytes()[1]]
@@ -113,6 +117,21 @@ impl PalaceKey {
 
     fn cipher(&self) -> XChaCha20Poly1305 {
         XChaCha20Poly1305::new(Key::from_slice(&self.0))
+    }
+
+    /// Encrypts one piece of a file. It opens only as this piece of this file, so nobody can swap or shorten it.
+    pub fn seal_part(&self, file: &str, part: u32, parts: u32, plain: &[u8]) -> Vec<u8> {
+        let mut out = vec![0; NONCE];
+        getrandom::fill(&mut out).expect("the system has no randomness");
+        let aad = part_label(file, part, parts);
+        let ct = self.cipher().encrypt(XNonce::from_slice(&out), Payload { msg: plain, aad: &aad }).expect("message too large to encrypt");
+        out.extend(ct);
+        out
+    }
+
+    pub fn open_part(&self, file: &str, part: u32, parts: u32, sealed: &[u8]) -> Option<Vec<u8>> {
+        let (nonce, ct) = sealed.split_at_checked(NONCE)?;
+        self.cipher().decrypt(XNonce::from_slice(nonce), Payload { msg: ct, aad: &part_label(file, part, parts) }).ok()
     }
 
     pub fn seal(&self, kind: Kind, changes: &[Change]) -> Vec<u8> {

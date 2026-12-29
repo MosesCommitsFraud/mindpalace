@@ -1,6 +1,6 @@
 # Plan: Mindpalace fürs iPhone
 
-Stand: 29.12.2026 · Status: iPhone-App, Abgleich und Gateway gebaut und im Simulator gekoppelt getestet. Offen: Probelauf auf echtem iPhone und Server, Abgleich in der PC-App (Phase 8), Phase 9
+Stand: 29.12.2026 · Status: iPhone-App, Abgleich und Gateway gebaut und gekoppelt getestet, dazu Dateien, Speicheranzeige, Teamcode, Farbschemata und Englisch. Offen: Abgleich in der PC-App (Phase 8), Phase 9
 
 Dieses Dokument reicht aus, um an einem anderen Rechner weiterzumachen. Einstieg: [Womit es losgeht](#12-womit-es-losgeht).
 
@@ -10,7 +10,7 @@ Dieses Dokument reicht aus, um an einem anderen Rechner weiterzumachen. Einstieg
 - Sie soll später ohne Umbau in den öffentlichen App Store können.
 - Auf dem iPhone erfassen, lesen, bearbeiten und die KI nutzen, auch wenn der Laptop aus ist.
 - Beliebig viele eigene Geräte lassen sich koppeln: iPhone mit PC, aber auch PC mit PC. Abgeglichen wird über das eigene, immer laufende Gateway.
-- Synchronisiert werden Einträge, Erinnerungen, Themen und Links, aber keine Dateien. Der Abgleich läuft ohne Sync-Knopf. Beide Geräte müssen nicht gleichzeitig an sein.
+- Synchronisiert werden Einträge, Erinnerungen, Themen, Links und Dateien. Der Abgleich läuft ohne Sync-Knopf. Beide Geräte müssen nicht gleichzeitig an sein.
 - Die Daten liegen bei den Nutzern: vollständige Kopie auf jedem eigenen Gerät, keine lesbare Kopie auf einem Server.
 - Jeder kann seine eigene lokale KI anbinden. Claude und ChatGPT sind zusätzlich möglich, aber nie Voraussetzung (Abschnitt 6).
 - Im Repo und in den fertigen Apps stehen keine festen Server, Namen oder Zugänge. Alles davon trägt der Nutzer selbst ein.
@@ -52,7 +52,6 @@ flowchart LR
     GW[Gateway] --> BK[(Kleine Datenbank, nur Chiffrat)]
   end
   GW -->|eingestellte Adresse| LLM[Eigene lokale KI]
-  GW -->|optional| ASR[Eigene Spracherkennung]
   RK <-.->|iroh| GW
   RK -.->|HTTP oder HTTPS| LLM
   PK <-.->|iroh| GW
@@ -102,7 +101,6 @@ Daraus folgt:
 | Einstellung | Wo sie eingetragen wird |
 |---|---|
 | Adresse, API-Schlüssel und Modell der KI | In der iPhone-App oder in der Konfiguration des Gateways |
-| Spracherkennung (optional) | Konfiguration des Gateways |
 | Relay | Konfiguration des Gateways; Standard sind die öffentlichen iroh-Relays |
 | Gateway-Kennung | Wird beim ersten Start erzeugt, kommt per Einladung auf das erste Gerät und per QR-Code auf weitere |
 | Apple-Team, Bundle-ID, App-Group | Lokale `ios/Config/Local.xcconfig`, von Git ignoriert; dazu eine Vorlage |
@@ -147,7 +145,7 @@ Lösung: Pro Schritt nur die geänderten Felder mit altem und neuem Wert merken 
 
 ### 4.5 Eingebettete Dateien
 
-`Resource` speichert Dateien bis 8 MB als Text oder Base64 direkt in `mindpalace.json`. **Dateien werden nicht synchronisiert.** Links gehen vollständig mit, bei Dateien nur Titel und Art. Andere Geräte zeigen dann „Datei liegt auf <Gerätename>“.
+`Resource` speichert Dateien bis 8 MB als Text oder Base64 direkt in `mindpalace.json`. Das iPhone legt Dateien bis 100 MB einzeln neben den Einträgen ab (`Content::Stored`, `crates/mobile/src/files.rs`). Mit einem Gateway ab 0.2.0 gehen sie verschlüsselt und in Stücken mit; andere iPhones laden sie beim Öffnen. Der PC zeigt solche Dateien noch nicht an, und seine eingebetteten bleiben auf ihm: Andere Geräte zeigen dann, wo die Datei liegt.
 
 Wichtig: Fehlender Dateiinhalt auf einem anderen Gerät ist keine Löschung. Der Sync darf ihn am Ursprungsgerät nie entfernen, auch nicht, wenn dort der Titel geändert wird.
 
@@ -186,7 +184,7 @@ Jedes Gerät merkt sich den zuletzt synchronisierten Stand. Nach jedem Speichern
 **Wiederholungen:** Wird dieselbe Aufgabe auf beiden Geräten offline erledigt, entstünden zwei Folgeaufgaben. Die neue ID muss daher fest aus Ursprungs-ID und Fälligkeit berechnet werden.
 
 **Synchronisiert werden:** Einträge, Themen, Links, Papierkorb, Personen, Zusammenfassungen, ausgeblendete Hinweise und Chats (`chats.json`).
-**Lokal bleiben:** Darstellung, Fenster, KI-Anbieter, Schlüssel, Pfade, Dateiinhalte.
+**Lokal bleiben:** Darstellung, Fenster, KI-Anbieter, Schlüssel, Pfade.
 
 ### 5.3 Speicher im Gateway
 
@@ -282,7 +280,7 @@ flowchart LR
   "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
   "name": "mindpalace-gateway",
   "displayName": "Mindpalace Gateway",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Encrypted sync and access to your own AI for Mindpalace devices",
   "license": "MIT"
 }
@@ -301,7 +299,7 @@ flowchart LR
         "run", "-i", "--rm",
         "-v", "mindpalace-gateway:/data",
         "-e", "AI_BASE_URL", "-e", "AI_MODEL", "-e", "AI_API_KEY", "-e", "RELAY_URL",
-        "ghcr.io/mosescommitsfraud/mindpalace-gateway:0.1.0", "mcp"
+        "ghcr.io/mosescommitsfraud/mindpalace-gateway:0.2.0", "mcp"
       ]
     }
   }
@@ -312,11 +310,12 @@ flowchart LR
 |---|---|
 | `gateway_status` | Läuft es, ist die KI erreichbar, welche Einstellung fehlt |
 | `create_invitation` | Kurzlebiger Code für das erste Gerät eines Nutzers |
+| `create_team_code`, `list_team_codes`, `revoke_team_code` | Ein Code für mehrere Personen, jede mit eigenem Palace |
 | `list_devices`, `revoke_device` | Gekoppelte Geräte ansehen und sperren |
 
-- **Einstellungen:** `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` und optional `RELAY_URL` als Umgebungsvariablen. Die Spezifikation kennt kein Format für Einstellungen oder Geheimnisse; der Betreiber trägt sie in seiner Plattform ein. Fehlt etwas, startet das Gateway trotzdem und `gateway_status` nennt es.
+- **Einstellungen:** `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` und optional `RELAY_URL` und `STORAGE_LIMIT_MB` als Umgebungsvariablen. Die Spezifikation kennt kein Format für Einstellungen oder Geheimnisse; der Betreiber trägt sie in seiner Plattform ein. Fehlt etwas, startet das Gateway trotzdem und `gateway_status` nennt es.
 - **KI-Adresse:** direkt der OpenAI-kompatible Server. Ein Endpunkt, der einen eigenen Assistenten mit Systemprompt dazwischenschaltet, verfälscht die Antworten.
-- **Einladungen nur für Betreiber:** `create_invitation` und `revoke_device` dürfen im normalen Chat nicht freigegeben sein. Bietet die Plattform keine Freigabe pro Werkzeug, schaltet `GATEWAY_ADMIN_TOOLS=off` sie ab; dann gibt es Einladungen nur mit `gateway invite` auf dem Server.
+- **Einladungen nur für Betreiber:** `create_invitation`, `create_team_code` und `revoke_device` dürfen im normalen Chat nicht freigegeben sein. Bietet die Plattform keine Freigabe pro Werkzeug, schaltet `GATEWAY_ADMIN_TOOLS=off` sie ab; dann gibt es Einladungen nur mit `gateway invite` auf dem Server.
 - **Eigener Container:** `docker run` ist ein verbreiteter Startbefehl für MCP-Server. Das Gateway läuft so getrennt von der Plattform. Eine Plattform kann den Befehl auch auslesen und den Container selbst mit strengeren Grenzen starten.
 - **Dauerbetrieb:** Die Plattform muss den Container dauerhaft laufen lassen, nicht nur während eines Chats. Die Datenbank liegt im Volume und übersteht Neustarts und Updates. Eine Sperrdatei verhindert zwei Gateways mit denselben Daten.
 - **Ohne Plattform:** Derselbe Container läuft auch einzeln mit `serve` statt `mcp`, etwa über Docker Compose.
@@ -352,10 +351,9 @@ Stand Dezember 2026, vor der Umsetzung erneut prüfen:
 
 | Bereich | Anfragen |
 |---|---|
-| Kopplung | Einladung einlösen, Geräte auflisten, Gerät sperren |
-| Speicher | Änderungen ablegen und abholen, bei Neuem benachrichtigen, Gesamtstand; keine Dateien |
+| Kopplung | Einladung oder Teamcode einlösen, Geräte auflisten, Gerät sperren |
+| Speicher | Änderungen ablegen und abholen, bei Neuem benachrichtigen, Gesamtstand; Dateien in Stücken, belegter Platz und Grenze |
 | KI | Modelle auflisten, Anfrage mit JSON-Schema, abbrechen |
-| Sprache | Audio in Text umwandeln (Phase 9) |
 
 - Das iPhone baut den Prompt selbst, weil nur dort die Themen im Klartext liegen.
 - Das Gateway akzeptiert nur diese Anfragen. **Es leitet keine frei wählbaren Adressen weiter** und ist damit kein Zugang zum Intranet.
@@ -429,11 +427,12 @@ Einträge   Themen   ( + )   Fragen   Mehr
 | Schritte vorschlagen, strukturieren, Dubletten zusammenführen | ja | ja | 3 |
 | Erinnerungen | ja | ja, lokale Mitteilungen | 3 |
 | Einträge per Mindpalace-Link teilen und importieren | ja | ja | 3 |
-| Ressourcen | ja | Links werden abgeglichen; Text, Bilder und PDF nur auf dem eigenen Gerät | 3 |
+| Ressourcen | ja | ja: Links, Dateien, Fotos und Videos, mit Abgleich; die KI liest sie nicht | 3 |
+| Speicher auf Server und Gerät ansehen, Platz freigeben | – | ja | 3 |
 | Farbschemata, Deutsch und Englisch | ja | ja | 3 |
-| Diktat | ja | ja, auf dem Gerät; eigene Spracherkennung optional | 9 |
+| Diktat | ja | nein; die Tastatur von iOS bringt eins mit | – |
 | Teilen-Menü, Widget, Siri, Aktionstaste | – | ja | 9 |
-| Cloud-Dienste durchsuchen | ja | später, eigene Anmeldung nötig | offen |
+| Cloud-Dienste durchsuchen | ja | nein | – |
 | Alles exportieren und importieren, gleiches Format wie am PC | ja | ja, über die Dateien-App | 2 |
 | Markdown-Kopie, Datenordner | ja | nein | – |
 | Eigene KI einrichten, Verbindung testen | ja | ja | 2 |
@@ -507,7 +506,7 @@ Phase 1 bis 4 ergeben die eigenständige App. Sie hängen weder von der PC-App n
 **Fertig, wenn** du auf einem iPhone ohne Kopplung eine Woche damit arbeiten kannst, einmal ohne und einmal mit KI, ohne dass etwas verloren geht.
 
 ### Phase 3: Funktionsumfang wie am PC
-- [ ] Alle mit „3“ markierten Funktionen aus 8.2 (fehlt: Farbschemata und Englisch)
+- [x] Alle mit „3“ markierten Funktionen aus 8.2
 - [ ] Regeln für ChatGPT-Abo in iPhone-Apps klären, dann entscheiden
 
 **Fertig, wenn** jede dieser Funktionen auf einem ungekoppelten iPhone läuft.
@@ -558,7 +557,6 @@ Phase 1 bis 4 ergeben die eigenständige App. Sie hängen weder von der PC-App n
 ### Phase 9: iPhone-Extras
 - [ ] Teilen-Menü, Widget, Siri und Aktionstaste
 - [ ] Direkter Abgleich ohne Gateway (5.4), falls gewünscht
-- [ ] Diktat auf dem Gerät, eigene Spracherkennung optional
 - [ ] Stille Push-Nachrichten ohne Inhalt. Der Apple-Schlüssel dafür gehört zum Herausgeber der App; fremde Gateways brauchen einen eigenen App-Build oder verzichten darauf
 
 ### Phase 10: Im Team ausrollen

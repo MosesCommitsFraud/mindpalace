@@ -12,6 +12,11 @@ pub const MAX_BATCH: usize = 4 * 1024 * 1024;
 /// The whole encrypted palace.
 pub const MAX_SNAPSHOT: usize = 64 * 1024 * 1024;
 pub const MAX_PROMPT: usize = 1024 * 1024;
+/// Files travel in pieces of this size, each encrypted on its own: nobody has to hold a whole file in memory.
+pub const PIECE: usize = 1024 * 1024;
+/// One encrypted piece.
+pub const MAX_PART: usize = PIECE + 64;
+pub const MAX_PARTS: u32 = 100;
 const MAX_REQUEST: usize = MAX_SNAPSHOT + 64 * 1024;
 const MAX_REPLY: usize = MAX_SNAPSHOT + 64 * 1024;
 
@@ -46,6 +51,19 @@ pub enum Request {
     Watch,
     AiInfo,
     Ai { task: String, prompt: String, schema: String, model: Option<String> },
+    /// How much room the palace takes, and its files. This and the following exist since gateway 0.2.
+    Storage,
+    /// One encrypted piece of a file, in order from 0.
+    PutPart { file: String, part: u32, parts: u32, #[serde(with = "serde_bytes")] data: Vec<u8> },
+    GetPart { file: String, part: u32 },
+    DropFiles { files: Vec<String> },
+}
+
+impl Request {
+    /// Gateways before 0.2 cannot read these and end the stream without an answer.
+    pub fn is_new(&self) -> bool {
+        matches!(self, Self::Storage | Self::PutPart { .. } | Self::GetPart { .. } | Self::DropFiles { .. })
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -58,7 +76,30 @@ pub enum Reply {
     Changes(Changes),
     AiInfo { ready: bool, model: String, models: Vec<String> },
     Ai { json: String, model: Option<String> },
+    Storage(Storage),
+    /// `parts` is 0 when the gateway does not have the file (yet).
+    Part { parts: u32, #[serde(with = "serde_bytes")] data: Vec<u8> },
     Error { code: ErrorCode, text: String },
+}
+
+/// All sizes in bytes, as they lie encrypted at the gateway.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Storage {
+    pub entries: u64,
+    pub files: u64,
+    /// How much entries and files may take together.
+    pub limit: u64,
+    pub list: Vec<StoredFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StoredFile {
+    pub id: String,
+    pub size: u64,
+    pub added: i64,
+    /// Pieces that have arrived, and how many there are.
+    pub have: u32,
+    pub parts: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

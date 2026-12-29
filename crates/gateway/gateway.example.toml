@@ -20,5 +20,8 @@ ai_schema_in_prompt = false
 # "off" = no relay, for devices in the same network only. [RELAY_URL]
 relay_url = ""
 
-# false hides invitations and removals from the MCP tools. [GATEWAY_ADMIN_TOOLS]
+# What entries and files of one person may take together, in megabytes. [STORAGE_LIMIT_MB]
+storage_limit_mb = 2048
+
+# false hides invitations, team codes and removals from the MCP tools. [GATEWAY_ADMIN_TOOLS]
 admin_tools = true

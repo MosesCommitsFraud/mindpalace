@@ -90,7 +90,7 @@ private struct TopicMenu: View {
             Button("Bearbeiten", systemImage: "pencil") { edit(TopicDraft(topic)) }
             Button("Unterthema anlegen", systemImage: "plus.square.on.square") { edit(TopicDraft(parentID: topic.id)) }
             if store.aiReady {
-                Button(topic.summary == nil ? "Zusammenfassen" : "Neu zusammenfassen", systemImage: "sparkles") {
+                Button(topic.summary == nil ? "Zusammenfassen" : "Neu zusammenfassen", systemImage: "text.alignleft") {
                     summarizing = true
                     Task {
                         await store.summarize(topic.id)

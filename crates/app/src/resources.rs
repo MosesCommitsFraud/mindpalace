@@ -420,6 +420,7 @@ impl Workspace {
                 (if *folder { "folder" } else { "file" }, path.clone())
             }
             Content::Elsewhere { device } => ("file", trf!("Datei liegt auf {device}", "File is on {device}")),
+            Content::Stored { .. } => ("file", tr!("Noch nicht auf diesem Gerät", "Not on this device yet").to_string()),
             _ => {
                 let file = r.clone();
                 actions.push(MenuEntry::item(
@@ -450,7 +451,7 @@ impl Workspace {
                 )
             }
         };
-        if !matches!(r.content, Content::Web(_) | Content::Path { folder: true, .. } | Content::Elsewhere { .. }) {
+        if !matches!(r.content, Content::Web(_) | Content::Path { folder: true, .. } | Content::Elsewhere { .. } | Content::Stored { .. }) {
             let file = r.clone();
             actions.insert(0, MenuEntry::item("maximize-2", tr!("Groß öffnen", "Open large"), move |ws, cx| ws.open_resource_large(file.clone(), cx)));
         }

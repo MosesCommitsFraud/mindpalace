@@ -21,16 +21,15 @@ enum Typeface {
         }
     }
 
+    static func uiFont(_ size: CGFloat, _ style: UIFont.TextStyle, _ weight: UIFont.Weight) -> UIFont {
+        let descriptor = UIFontDescriptor(fontAttributes: [.family: sans, .traits: [UIFontDescriptor.TraitKey.weight: weight]])
+        return UIFontMetrics(forTextStyle: style).scaledFont(for: UIFont(descriptor: descriptor, size: size))
+    }
+
     /// Navigation titles are drawn by UIKit. Only the font changes; the bar itself stays the system's glass.
     static func installNavigationFonts() {
-        func font(_ size: CGFloat, _ style: UIFont.TextStyle) -> UIFont {
-            let descriptor = UIFontDescriptor(fontAttributes: [
-                .family: sans, .traits: [UIFontDescriptor.TraitKey.weight: UIFont.Weight.semibold],
-            ])
-            return UIFontMetrics(forTextStyle: style).scaledFont(for: UIFont(descriptor: descriptor, size: size))
-        }
-        UINavigationBar.appearance().largeTitleTextAttributes = [.font: font(33, .largeTitle)]
-        UINavigationBar.appearance().titleTextAttributes = [.font: font(17, .headline)]
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: uiFont(33, .largeTitle, .semibold)]
+        UINavigationBar.appearance().titleTextAttributes = [.font: uiFont(17, .headline, .semibold)]
     }
 }
 

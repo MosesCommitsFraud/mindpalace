@@ -3,12 +3,27 @@ import VisionKit
 
 /// Takes the code of the gateway or of another device: scanned, pasted or typed.
 struct PairView: View {
+    private enum Before: CaseIterable, Identifiable {
+        case nothing, otherDevice, lost
+
+        var id: Self { self }
+
+        var label: LocalizedStringResource {
+            switch self {
+            case .nothing: "Nein, ich fange neu an"
+            case .otherDevice: "Ja, auf einem anderen Gerät"
+            case .lost: "Ja, aber ich habe kein Gerät mehr"
+            }
+        }
+    }
+
     @Environment(PalaceStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var code = ""
     @State private var name = UIDevice.current.name
     @State private var recovery = ""
-    @State private var recovers = false
+    /// Only asked for an invitation: it starts a palace of its own, a device code joins an existing one.
+    @State private var before: Before?
     @State private var scanning = false
     @State private var working = false
     @State private var problem: String?
@@ -43,15 +58,32 @@ struct PairView: View {
                 .plateRow()
                 if joins == false {
                     Section {
-                        Toggle("Vorhandenen Palace zurückholen", isOn: $recovers)
-                        if recovers {
+                        ForEach(Before.allCases) { choice in
+                            Button { before = choice } label: {
+                                HStack {
+                                    Text(choice.label)
+                                    Spacer()
+                                    Image(systemName: "checkmark").fontWeight(.semibold).opacity(before == choice ? 1 : 0).accessibilityHidden(true)
+                                }
+                                .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(before == choice ? .isSelected : [])
+                        }
+                        if before == .lost {
                             TextField("Wiederherstellungsschlüssel", text: $recovery, axis: .vertical)
                                 .font(.mono(.subheadline))
                                 .textInputAutocapitalization(.characters)
                                 .autocorrectionDisabled()
                         }
+                    } header: {
+                        GroupHeader(title: "Gleichst du Mindpalace schon irgendwo ab?")
                     } footer: {
-                        GroupFooter(text: "Nur nötig, wenn du alle bisherigen Geräte verloren hast.")
+                        switch before {
+                        case .otherDevice: GroupFooter(text: "Dann nimm nicht diesen Code. Öffne auf dem anderen Gerät „Geräte“, wähle „Gerät hinzufügen“ und scanne den Code, der dort erscheint. So bekommt dieses iPhone deine Einträge.")
+                        case .lost: GroupFooter(text: "Mit dem Wiederherstellungsschlüssel holst du deine Einträge vom Gateway zurück.")
+                        default: GroupFooter(text: "Mit diesem Code bekommst du einen eigenen Palace. Niemand sonst sieht deine Einträge, auch wenn andere denselben Code benutzen.")
+                        }
                     }
                     .plateRow()
                 }
@@ -59,7 +91,7 @@ struct PairView: View {
                     Button(action: pair) {
                         if working { WorkingDots() } else { Text("Koppeln") }
                     }
-                    .disabled(joins == nil || working || (recovers && recovery.isEmpty))
+                    .disabled(working || !(joins == true || joins == false && (before == .nothing || before == .lost && !recovery.isEmpty)))
                 } footer: {
                     if let problem {
                         Text(verbatim: problem).font(.ui(.footnote)).foregroundStyle(.danger)
@@ -79,7 +111,7 @@ struct PairView: View {
                 }
             }
         }
-        .font(.ui(.body))
+        .paper()
         .interactiveDismissDisabled(working)
         .sheet(isPresented: $scanning) {
             CodeScanner { found in
@@ -96,7 +128,7 @@ struct PairView: View {
         problem = nil
         Task {
             do {
-                let key = try await store.pair(code: code, name: name, recovery: recovers ? recovery : nil)
+                let key = try await store.pair(code: code, name: name, recovery: before == .lost && store.readCode(code) == false ? recovery : nil)
                 dismiss()
                 done(key)
             } catch {
@@ -113,9 +145,9 @@ private struct CodeHint: View {
 
     var body: some View {
         switch joins {
-        case _ where isEmpty: GroupFooter(text: "Am Gateway erzeugt „mindpalace-gateway invite“ eine Einladung. Auf einem gekoppelten Gerät steht der Code unter „Gerät hinzufügen“.")
+        case _ where isEmpty: GroupFooter(text: "Den Teamcode oder eine Einladung bekommst du von der Person, die das Gateway betreibt. Auf einem gekoppelten Gerät steht der Code unter „Gerät hinzufügen“.")
         case true?: GroupFooter(text: "Code eines gekoppelten Geräts. Du bestätigst dieses iPhone dort.")
-        case false?: GroupFooter(text: "Einladung des Gateways.")
+        case false?: GroupFooter(text: "Einladung oder Teamcode des Gateways.")
         case nil: Text("Der Code ist unvollständig.").font(.ui(.footnote)).foregroundStyle(.danger)
         }
     }

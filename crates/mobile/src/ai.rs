@@ -186,21 +186,59 @@ impl Palace {
         self.after_change();
         let started = Instant::now();
         let at = now_ms();
-        let res = self.ask_model("chat", prompt, chat::chat_schema()).await;
+        // dropping the request ends it at the AI as well
+        let res = tokio::select! {
+            r = self.ask_model("chat", prompt, chat::chat_schema()) => Some(r),
+            _ = self.stop_answer.notified() => None,
+        };
         {
             let mut i = self.lock();
-            let msg = match res {
+            let msg = res.map(|r| match r {
                 Ok((v, model)) => chat::answer_message(&i.data, &v, "local".into(), Some(model), started.elapsed().as_millis() as i64),
                 Err(f) => chat::error_message(f.text, at),
-            };
+            });
             i.answering = false;
             if let Some(c) = i.chats.chats.iter_mut().find(|c| c.id == asked) {
                 c.updated_at = now_ms();
-                c.messages.push(msg);
+                c.messages.extend(msg);
             }
         }
         self.after_change();
         Ok(())
+    }
+
+    /// Gives up on the answer under way. The question stays.
+    pub fn stop_answer(&self) {
+        self.stop_answer.notify_waiters();
+    }
+
+    /// Asks the last question of the open chat once more, in place of what came after it.
+    pub async fn ask_again(&self, archive: bool) -> Result<(), PalaceError> {
+        let question = {
+            let mut i = self.lock();
+            let i = &mut *i;
+            if i.answering {
+                return Ok(());
+            }
+            let Some(c) = i.phone.chat.as_ref().and_then(|id| i.chats.chats.iter_mut().find(|c| &c.id == id)) else { return Ok(()) };
+            let Some(at) = c.messages.iter().rposition(|m| m.role == "user") else { return Ok(()) };
+            let q = c.messages[at].text.clone();
+            c.messages.truncate(at);
+            q
+        };
+        self.ask(question, archive).await
+    }
+
+    /// Keeps an answer as a thought, with the question as its title. Returns the entry.
+    pub fn keep_answer(&self, message: String) -> Option<String> {
+        let (title, body) = {
+            let i = self.lock();
+            let c = i.chats.chats.iter().find(|c| c.messages.iter().any(|m| m.id == message))?;
+            let m = c.messages.iter().find(|m| m.id == message)?;
+            let title = |id: &str| i.data.entries.iter().find(|e| e.id == id).map(|e| e.title.clone());
+            (chat::title_from(&chat::question_for(c, &message)), chat::markdown_to_plain(&m.text, title))
+        };
+        self.capture(crate::view::Capture { title, body, is_task: Some(false), ..Default::default() }).ok()?
     }
 
     /// Shows an earlier chat, or an empty one.
@@ -313,6 +351,18 @@ impl Palace {
     }
 }
 
+/// Runs on the core's own threads and ends with whoever waits for it.
+async fn working<T: Send + 'static>(f: impl Future<Output = T> + Send + 'static) -> Result<T, tokio::task::JoinError> {
+    struct Ends<T>(tokio::task::JoinHandle<T>);
+    impl<T> Drop for Ends<T> {
+        fn drop(&mut self) {
+            self.0.abort();
+        }
+    }
+    let mut w = Ends(runtime().spawn(f));
+    (&mut w.0).await
+}
+
 fn unreadable(e: impl std::fmt::Display) -> Failed {
     Failed { text: trf!("Antwort der KI unlesbar: {e}", "Couldn't read the AI's answer: {e}"), later: false }
 }
@@ -342,13 +392,13 @@ impl Palace {
             }
             AiRoute::Server => {
                 let server = server_of(&s, self.secrets.read(AI_KEY.into()));
-                let a = runtime().spawn(async move { server.ask(task, &prompt, &schema, None, TIMEOUT).await }).await.map_err(unreadable)?.map_err(|text| Failed { text, later: true })?;
+                let a = working(async move { server.ask(task, &prompt, &schema, None, TIMEOUT).await }).await.map_err(unreadable)?.map_err(|text| Failed { text, later: true })?;
                 Ok((a.data, a.model))
             }
             AiRoute::Gateway => {
                 let link = self.link().await.map_err(|e| Failed { text: e.to_string(), later: true })?;
                 let model = Some(s.gateway_model).filter(|m| !m.is_empty());
-                let (json, used) = runtime().spawn(async move { link.ai(task, &prompt, &schema.to_string(), model.as_deref()).await }).await.map_err(unreadable)??;
+                let (json, used) = working(async move { link.ai(task, &prompt, &schema.to_string(), model.as_deref()).await }).await.map_err(unreadable)??;
                 Ok((serde_json::from_str(&json).map_err(unreadable)?, used.unwrap_or_default()))
             }
         }

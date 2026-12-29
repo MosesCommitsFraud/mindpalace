@@ -1,7 +1,7 @@
 //! Answers the devices. Log lines carry time, device, request and duration, never contents.
 
 use crate::config::Config;
-use crate::store::{Refused, Store};
+use crate::store::{Refused, Store, TeamCode};
 use anyhow::{Context, Result};
 use iroh::Endpoint;
 use iroh::endpoint::{Connection, RecvStream, SendStream};
@@ -185,6 +185,19 @@ impl Server {
                 s.palace_of(device)?;
                 self.ask(device, &task, &prompt, &schema, model.as_deref()).await?
             }
+            Request::Storage => Reply::Storage(s.storage(device, self.config.storage_limit)?),
+            Request::PutPart { file, part, parts, data } => {
+                s.put_part(device, &file, part, parts, &data, self.config.storage_limit)?;
+                Reply::Done
+            }
+            Request::GetPart { file, part } => {
+                let (parts, data) = s.part(device, &file, part)?.unwrap_or_default();
+                Reply::Part { parts, data }
+            }
+            Request::DropFiles { files } => {
+                s.drop_files(device, &files)?;
+                Reply::Done
+            }
             Request::Watch => return Err(Refused(ErrorCode::Internal, "watch".into())),
         })
     }
@@ -297,6 +310,10 @@ fn request_name(r: &Request) -> &'static str {
         Request::Watch => "watch",
         Request::AiInfo => "ai-info",
         Request::Ai { .. } => "ai",
+        Request::Storage => "storage",
+        Request::PutPart { .. } => "put-part",
+        Request::GetPart { .. } => "get-part",
+        Request::DropFiles { .. } => "drop-files",
     }
 }
 
@@ -325,9 +342,21 @@ impl ProtocolHandler for Handler {
 
 /// An invitation for the first device of a palace; works from another process than the server's, too.
 pub fn invite(store: &Store) -> Result<(Ticket, i64)> {
-    let g = store.meta(ADDRESS)?.context("the gateway has not run yet; start it first (gateway serve)")?;
+    let gateway = address(store)?;
     let (code, secs) = store.invitation()?;
-    Ok((Ticket { gateway: serde_json::from_str(&g)?, code, key: None }, secs))
+    Ok((Ticket { gateway, code, key: None }, secs))
+}
+
+/// One code for several people, each with a palace of their own. To the app it is an ordinary invitation.
+pub fn team_code(store: &Store, label: &str, people: i64, days: i64) -> Result<(Ticket, TeamCode)> {
+    let gateway = address(store)?;
+    let (code, t) = store.team_code(label, people, days)?;
+    Ok((Ticket { gateway, code, key: None }, t))
+}
+
+fn address(store: &Store) -> Result<Gateway> {
+    let g = store.meta(ADDRESS)?.context("the gateway has not run yet; start it first (gateway serve)")?;
+    Ok(serde_json::from_str(&g)?)
 }
 
 #[cfg(test)]

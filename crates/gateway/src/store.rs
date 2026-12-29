@@ -2,7 +2,7 @@
 //! from another process (`gateway revoke`) takes effect at once.
 
 use anyhow::{Context, Result};
-use mindpalace_link::proto::{Changes, Device, ErrorCode, Sealed};
+use mindpalace_link::proto::{Changes, Device, ErrorCode, MAX_PART, MAX_PARTS, Sealed, Storage, StoredFile};
 use mindpalace_sync::seal::to_text;
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
@@ -11,12 +11,15 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const MAX_DEVICES: i64 = 20;
-/// Encrypted data per palace.
+/// Encrypted entries per palace; files have the limit from the settings.
 pub const MAX_STORED: i64 = 256 * 1024 * 1024;
 /// How much one answer to `Pull` carries.
 const PORTION: usize = 8 * 1024 * 1024;
 const INVITATION_SECS: i64 = 60 * 60;
 const CODE_SECS: i64 = 10 * 60;
+/// How many files one palace may have.
+const MAX_FILES: i64 = 5000;
+const DAY: i64 = 24 * 60 * 60;
 
 pub struct Store(Mutex<Connection>);
 
@@ -47,6 +50,21 @@ fn clean(name: &str) -> String {
     if n.trim().is_empty() { "?".into() } else { n.trim().into() }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct TeamCode {
+    pub id: String,
+    pub label: String,
+    /// How many may use it, and how many have.
+    pub people: i64,
+    pub used: i64,
+    pub created: i64,
+    pub expires: i64,
+}
+
+fn entries_size(c: &Connection, palace: &str) -> rusqlite::Result<i64> {
+    c.query_row("SELECT coalesce(length(snap),0) + (SELECT coalesce(sum(length(data)),0) FROM batches WHERE palace=?1) FROM palaces WHERE id=?1", [palace], |r| r.get(0))
+}
+
 impl Store {
     pub fn open(dir: &Path) -> Result<Self> {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
@@ -68,6 +86,12 @@ impl Store {
              CREATE TABLE IF NOT EXISTS batches(palace TEXT NOT NULL REFERENCES palaces(id) ON DELETE CASCADE ON UPDATE CASCADE, seq INTEGER NOT NULL,
                 data BLOB NOT NULL, PRIMARY KEY(palace, seq)) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS codes(hash TEXT PRIMARY KEY, palace TEXT REFERENCES palaces(id) ON DELETE CASCADE ON UPDATE CASCADE, expires INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS team_codes(id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, label TEXT NOT NULL, people INTEGER NOT NULL,
+                used INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, expires INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS files(palace TEXT NOT NULL REFERENCES palaces(id) ON DELETE CASCADE ON UPDATE CASCADE, id TEXT NOT NULL,
+                parts INTEGER NOT NULL, added INTEGER NOT NULL, PRIMARY KEY(palace, id)) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS pieces(palace TEXT NOT NULL, file TEXT NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL,
+                PRIMARY KEY(palace, file, part), FOREIGN KEY(palace, file) REFERENCES files(palace, id) ON DELETE CASCADE ON UPDATE CASCADE);
              CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
         )?;
         Ok(Self(Mutex::new(c)))
@@ -101,6 +125,35 @@ impl Store {
         self.code(None, INVITATION_SECS)
     }
 
+    /// A code several people can use, each for a palace of their own. Only its hash is kept.
+    pub fn team_code(&self, label: &str, people: i64, days: i64) -> Result<(String, TeamCode)> {
+        if !(1..=1000).contains(&people) || !(1..=365).contains(&days) {
+            anyhow::bail!("a team code is for 1 to 1000 people and valid for 1 to 365 days");
+        }
+        let mut b = [0; 14];
+        getrandom::fill(&mut b).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
+        let (code, id) = (to_text(&b[..10]), to_text(&b[10..]).to_lowercase());
+        let label = if label.trim().is_empty() { "Team".into() } else { clean(label) };
+        let t = TeamCode { id, label, people, used: 0, created: now(), expires: now() + days * DAY };
+        let db = self.db();
+        // what ran out long ago only clutters the list
+        db.execute("DELETE FROM team_codes WHERE expires<?1", [now() - 30 * DAY])?;
+        db.execute("INSERT INTO team_codes(id,hash,label,people,created,expires) VALUES(?1,?2,?3,?4,?5,?6)", params![t.id, hash(&code), t.label, people, t.created, t.expires])?;
+        Ok((code, t))
+    }
+
+    pub fn team_codes(&self) -> Result<Vec<TeamCode>> {
+        let db = self.db();
+        let mut q = db.prepare("SELECT id,label,people,used,created,expires FROM team_codes ORDER BY created, id")?;
+        let l = q.query_map([], |r| Ok(TeamCode { id: r.get(0)?, label: r.get(1)?, people: r.get(2)?, used: r.get(3)?, created: r.get(4)?, expires: r.get(5)? }))?;
+        Ok(l.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Nobody else gets in with it. Devices that are in already stay.
+    pub fn revoke_team_code(&self, id: &str) -> Result<bool> {
+        Ok(self.db().execute("DELETE FROM team_codes WHERE id=?1", [id.trim().to_lowercase()])? > 0)
+    }
+
     /// The palace of a paired device.
     pub fn palace_of(&self, device: &str) -> Result<String, Refused> {
         let p: Option<String> = self.db().query_row("SELECT palace FROM devices WHERE id=?1 AND waiting=0", [device], |r| r.get(0)).optional()?;
@@ -119,7 +172,15 @@ impl Store {
         if known.as_deref() == Some(palace) {
             return Ok(());
         }
-        let used = tx.execute("DELETE FROM codes WHERE hash=?1 AND palace IS NULL AND expires>=?2", params![hash(code), now()])?;
+        let mut used = tx.execute("DELETE FROM codes WHERE hash=?1 AND palace IS NULL AND expires>=?2", params![hash(code), now()])?;
+        if used == 0 {
+            // A team code stays valid for long. It must not let a device back in that was removed from a palace, so it
+            // only opens new ones; bringing a palace back takes an invitation.
+            used = tx.execute(
+                "UPDATE team_codes SET used=used+1 WHERE hash=?1 AND expires>=?2 AND used<people AND NOT EXISTS(SELECT 1 FROM devices WHERE palace=?3)",
+                params![hash(code), now(), palace],
+            )?;
+        }
         if used == 0 {
             return refuse(ErrorCode::BadCode, "");
         }
@@ -223,6 +284,8 @@ impl Store {
         tx.execute("DELETE FROM devices WHERE palace=?1 AND id<>?2", [&palace, by])?;
         tx.execute("DELETE FROM batches WHERE palace=?1", [&palace])?;
         tx.execute("DELETE FROM codes WHERE palace=?1", [&palace])?;
+        // encrypted with the old key: nobody could open them any more
+        tx.execute("DELETE FROM files WHERE palace=?1", [&palace])?;
         tx.execute("UPDATE palaces SET id=?2, seq=0, snap_seq=0, snap=NULL WHERE id=?1", [&palace, new])?;
         tx.commit()?;
         Ok(())
@@ -232,11 +295,7 @@ impl Store {
         let palace = self.palace_of(by)?;
         let mut db = self.db();
         let tx = db.transaction()?;
-        let stored: i64 = tx.query_row(
-            "SELECT coalesce(length(snap),0) + (SELECT coalesce(sum(length(data)),0) FROM batches WHERE palace=?1) FROM palaces WHERE id=?1",
-            [&palace],
-            |r| r.get(0),
-        )?;
+        let stored = entries_size(&tx, &palace)?;
         if stored + data.len() as i64 > MAX_STORED {
             return refuse(ErrorCode::Limit, "256 MB");
         }
@@ -244,6 +303,70 @@ impl Store {
         tx.execute("INSERT INTO batches VALUES(?1,?2,?3)", params![palace, seq, data])?;
         tx.commit()?;
         Ok((palace, seq as u64))
+    }
+
+    /// `limit`: how much entries and files of one palace may take together.
+    pub fn storage(&self, by: &str, limit: u64) -> Result<Storage, Refused> {
+        let palace = self.palace_of(by)?;
+        let db = self.db();
+        let mut q = db.prepare(
+            "SELECT f.id, f.parts, f.added, count(p.part), coalesce(sum(length(p.data)),0) FROM files f
+             LEFT JOIN pieces p ON p.palace=f.palace AND p.file=f.id WHERE f.palace=?1 GROUP BY f.id ORDER BY f.added, f.id",
+        )?;
+        let list: Vec<StoredFile> = q
+            .query_map([&palace], |r| Ok(StoredFile { id: r.get(0)?, parts: r.get(1)?, added: r.get(2)?, have: r.get(3)?, size: r.get::<_, i64>(4)? as u64 }))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(Storage { entries: entries_size(&db, &palace)? as u64, files: list.iter().map(|f| f.size).sum(), limit, list })
+    }
+
+    pub fn put_part(&self, by: &str, file: &str, part: u32, parts: u32, data: &[u8], limit: u64) -> Result<(), Refused> {
+        let palace = self.palace_of(by)?;
+        if parts == 0 || parts > MAX_PARTS || data.len() > MAX_PART {
+            return refuse(ErrorCode::Limit, "100 MB");
+        }
+        if part >= parts || file.is_empty() || file.len() > 64 {
+            return refuse(ErrorCode::Internal, "part");
+        }
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let known: Option<u32> = tx.query_row("SELECT parts FROM files WHERE palace=?1 AND id=?2", [palace.as_str(), file], |r| r.get(0)).optional()?;
+        match known {
+            Some(n) if n == parts => {}
+            Some(_) => return refuse(ErrorCode::Internal, "part"),
+            None => {
+                let n: i64 = tx.query_row("SELECT count(*) FROM files WHERE palace=?1", [&palace], |r| r.get(0))?;
+                if n >= MAX_FILES {
+                    return refuse(ErrorCode::Limit, "5000 files");
+                }
+                tx.execute("INSERT INTO files VALUES(?1,?2,?3,?4)", params![palace, file, parts, now()])?;
+            }
+        }
+        let files: i64 = tx.query_row("SELECT coalesce(sum(length(data)),0) FROM pieces WHERE palace=?1 AND NOT (file=?2 AND part=?3)", params![palace, file, part], |r| r.get(0))?;
+        if (entries_size(&tx, &palace)? + files) as u64 + data.len() as u64 > limit {
+            return refuse(ErrorCode::Limit, &format!("{} MB", limit / (1024 * 1024)));
+        }
+        tx.execute("INSERT OR REPLACE INTO pieces VALUES(?1,?2,?3,?4)", params![palace, file, part, data])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The piece and the number of pieces; None while the file is not here completely.
+    pub fn part(&self, by: &str, file: &str, part: u32) -> Result<Option<(u32, Vec<u8>)>, Refused> {
+        let palace = self.palace_of(by)?;
+        let sql = "SELECT f.parts, p.data FROM files f JOIN pieces p ON p.palace=f.palace AND p.file=f.id AND p.part=?3
+                   WHERE f.palace=?1 AND f.id=?2 AND f.parts=(SELECT count(*) FROM pieces WHERE palace=?1 AND file=?2)";
+        Ok(self.db().query_row(sql, params![palace, file, part], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+    }
+
+    pub fn drop_files(&self, by: &str, files: &[String]) -> Result<(), Refused> {
+        let palace = self.palace_of(by)?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        for f in files {
+            tx.execute("DELETE FROM files WHERE palace=?1 AND id=?2", [&palace, f])?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn latest(&self, by: &str) -> Result<(String, u64), Refused> {
@@ -329,6 +452,56 @@ mod tests {
 
         s.db().execute("INSERT INTO codes VALUES(?1,NULL,?2)", params![hash("OLD"), now() - 1]).unwrap();
         assert_eq!(code(s.redeem("d", "OLD", P, "D")), ErrorCode::BadCode);
+    }
+
+    #[test]
+    fn a_team_code_opens_a_palace_for_each_person() {
+        let s = Store::in_memory().unwrap();
+        assert!(s.team_code("", 0, 30).is_err() && s.team_code("", 5, 400).is_err());
+        let (c, t) = s.team_code(" Vertrieb ", 2, 30).unwrap();
+        s.redeem("a", &c, P, "A").unwrap();
+        s.redeem("a", &c, P, "A").unwrap();
+        assert_eq!(code(s.redeem("x", &c, P, "X")), ErrorCode::BadCode, "nobody joins a palace with it");
+        assert_eq!(code(s.join("x", &c, P, "X")), ErrorCode::BadCode);
+        s.redeem("b", &c, Q, "B").unwrap();
+        assert_eq!(code(s.redeem("c", &c, "CCCCCCCCCCCCCCCCCCCCCCCCCC", "C")), ErrorCode::BadCode, "used up");
+        let l = s.team_codes().unwrap();
+        assert_eq!((l[0].label.as_str(), l[0].used, l[0].people), ("Vertrieb", 2, 2));
+
+        let (c, _) = s.team_code("", 5, 1).unwrap();
+        s.db().execute("UPDATE team_codes SET expires=?1 WHERE label='Team'", [now() - 1]).unwrap();
+        assert_eq!(code(s.redeem("d", &c, "DDDDDDDDDDDDDDDDDDDDDDDDDD", "D")), ErrorCode::BadCode);
+        let (c, other) = s.team_code("Weg", 5, 1).unwrap();
+        assert!(s.revoke_team_code(&other.id.to_uppercase()).unwrap() && !s.revoke_team_code(&other.id).unwrap());
+        assert_eq!(code(s.redeem("d", &c, "DDDDDDDDDDDDDDDDDDDDDDDDDD", "D")), ErrorCode::BadCode);
+        assert!(s.pull("a", 0).is_ok() && t.expires > now() + 29 * DAY);
+    }
+
+    #[test]
+    fn files_have_a_limit_and_belong_to_one_palace() {
+        let s = Store::in_memory().unwrap();
+        for (d, p) in [("a", P), ("b", Q)] {
+            let (i, _) = s.invitation().unwrap();
+            s.redeem(d, &i, p, d).unwrap();
+        }
+        s.push("a", b"12345").unwrap();
+        s.put_part("a", "f", 0, 2, b"abc", 11).unwrap();
+        assert!(s.part("a", "f", 0).unwrap().is_none(), "half a file is none");
+        assert_eq!(code(s.put_part("a", "f", 1, 2, b"defg", 11)), ErrorCode::Limit);
+        s.put_part("a", "f", 1, 2, b"def", 11).unwrap();
+        s.put_part("a", "f", 1, 2, b"DEF", 11).unwrap();
+        assert_eq!(s.part("a", "f", 1).unwrap(), Some((2, b"DEF".to_vec())));
+        assert!(s.part("b", "f", 1).unwrap().is_none());
+        assert_eq!(code(s.put_part("a", "g", 0, MAX_PARTS + 1, b"", 99)), ErrorCode::Limit);
+        let u = s.storage("a", 11).unwrap();
+        assert_eq!((u.entries, u.files, u.list.len(), u.list[0].have), (5, 6, 1, 2));
+        s.drop_files("b", &["f".into()]).unwrap();
+        assert_eq!(s.storage("a", 11).unwrap().files, 6);
+        s.drop_files("a", &["f".into()]).unwrap();
+        assert_eq!(s.storage("a", 11).unwrap().files, 0);
+        s.put_part("a", "h", 0, 1, b"x", 99).unwrap();
+        s.rekey("a", "CCCCCCCCCCCCCCCCCCCCCCCCCC").unwrap();
+        assert!(s.storage("a", 11).unwrap().list.is_empty());
     }
 
     #[test]
