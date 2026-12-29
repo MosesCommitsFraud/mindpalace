@@ -304,8 +304,8 @@ impl Workspace {
                             .child(
                                 row("undo", false, cx)
                                     .flex_1()
-                                    .when(self.undo_stack.is_empty(), |d| d.opacity(0.64))
-                                    .tip(self.undo_stack.last().map(|(l, _)| trf!("Rückgängig: {l} (Strg+Z)", "Undo: {l} (Ctrl+Z)")).unwrap_or_else(|| tr!("Nichts rückgängig zu machen", "Nothing to undo").into()))
+                                    .when(self.steps.next_undo().is_none(), |d| d.opacity(0.64))
+                                    .tip(self.steps.next_undo().map(|l| trf!("Rückgängig: {l} (Strg+Z)", "Undo: {l} (Ctrl+Z)")).unwrap_or_else(|| tr!("Nichts rückgängig zu machen", "Nothing to undo").into()))
                                     .on_click(cx.listener(|this, _, _, cx| this.undo(cx)))
                                     .child(row_icon("undo-2", cx))
                                     .child(div().flex_1().truncate().child(tr!("Rückgängig", "Undo"))),
@@ -315,8 +315,8 @@ impl Workspace {
                                     .w_8()
                                     .justify_center()
                                     .px_0()
-                                    .when(self.redo_stack.is_empty(), |d| d.opacity(0.64))
-                                    .tip(self.redo_stack.last().map(|(l, _)| trf!("Wiederholen: {l} (Strg+Y)", "Redo: {l} (Ctrl+Y)")).unwrap_or_else(|| tr!("Nichts zu wiederholen", "Nothing to redo").into()))
+                                    .when(self.steps.next_redo().is_none(), |d| d.opacity(0.64))
+                                    .tip(self.steps.next_redo().map(|l| trf!("Wiederholen: {l} (Strg+Y)", "Redo: {l} (Ctrl+Y)")).unwrap_or_else(|| tr!("Nichts zu wiederholen", "Nothing to redo").into()))
                                     .on_click(cx.listener(|this, _, _, cx| this.redo(cx)))
                                     .child(row_icon("redo-2", cx)),
                             ),

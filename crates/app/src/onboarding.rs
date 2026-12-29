@@ -41,8 +41,8 @@ impl Workspace {
             Err(e) => self.load_error = Some(format!("{e:#}")),
         }
         self.chats = storage::load_chats(&dir);
-        self.undo_stack.clear();
-        self.redo_stack.clear();
+        self.steps.clear();
+        self.open_palace();
         cx.notify();
     }
 
@@ -153,7 +153,7 @@ impl Workspace {
                             .child(div().flex().items_center().gap_2().px_1().child(div().mono().t_px(12., 16.).text_color(t.faint).child("02")).child(caps(tr!("KI verbinden", "Connect AI"), &t)))
                             .child(
                                 group()
-                                    .child(div().px_4().py_3().t_xs().text_color(t.muted_foreground).child(tr!("Mindpalace nutzt Claude Code oder Codex mit deinem Claude- bzw. ChatGPT-Abo, oder ein lokales Modell (in den Einstellungen unter Anbieter).", "Mindpalace uses Claude Code or Codex with your Claude or ChatGPT subscription, or a local model (in Settings under Providers).")))
+                                    .child(div().px_4().py_3().t_xs().text_color(t.muted_foreground).child(tr!("Mindpalace nutzt Claude Code oder Codex mit deinem Claude- bzw. ChatGPT-Abo, oder ein lokales Modell (in den Einstellungen unter Anbieter). Hast du einen Team-Code, trag ihn danach in den Einstellungen unter Geräte ein.", "Mindpalace uses Claude Code or Codex with your Claude or ChatGPT subscription, or a local model (in Settings under Providers). If you have a team code, enter it afterwards in Settings under Devices.")))
                                     .children(rows),
                             )
                             .child(

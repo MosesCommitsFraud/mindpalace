@@ -107,6 +107,18 @@ impl Workspace {
             .max_w(px(page_w))
             .child(self.page_header(&d, cx))
             .when_some(self.load_error.clone(), |d, e| d.child(div().t_sm().text_color(t.destructive_foreground).child(e)))
+            .when_some(self.devices_notice(), |d, text| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .t_sm()
+                        .text_color(t.destructive_foreground)
+                        .child(div().min_w_0().flex_1().child(text))
+                        .child(button("devices-notice", BtnVariant::Outline, BtnSize::Sm, cx).child(tr!("Ansehen", "View")).on_click(cx.listener(|ws, _, _, cx| ws.open_devices(cx)))),
+                )
+            })
             .when(show_capture, |el| el.child(div().flex().flex_col().child(self.capture(window, cx)).children(self.render_mention(window, cx))))
             .when(!two_col && !trash, |el| el.child(self.details_card(st, cx)))
             .when(!trash, |el| el.children(self.render_hints(&base, cx)).child(self.render_entries(&base, &d, cx)))
@@ -238,6 +250,7 @@ impl Workspace {
     pub fn ai_label(&self) -> String {
         match self.settings.active_provider() {
             "codex" => "Codex".into(),
+            "gateway" => mindpalace_core::model_icons::family_name(&self.team_model()).map(str::to_string).unwrap_or_else(|| tr!("Team-KI", "Team AI").into()),
             "local" => {
                 let model = self.settings.local_model().to_string();
                 let model = if model.is_empty() { self.local_caps.first().map(|c| c.id.clone()).unwrap_or_default() } else { model };
