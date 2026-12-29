@@ -21,6 +21,18 @@ pub enum Task {
 }
 
 impl Task {
+    /// The name the gateway knows the task by.
+    pub fn name(self) -> &'static str {
+        match self {
+            Task::Formulate => "formulate",
+            Task::Steps => "steps",
+            Task::Summarize => "summary",
+            Task::Structure => "structure",
+            Task::Chat => "chat",
+            Task::Merge => "merge",
+        }
+    }
+
     /// Interactive tasks use the "quick" model.
     fn quick(self) -> bool {
         matches!(self, Task::Formulate | Task::Steps | Task::Chat | Task::Merge)

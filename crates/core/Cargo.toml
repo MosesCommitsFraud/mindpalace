@@ -6,6 +6,9 @@ license.workspace = true
 
 [dependencies]
 mindpalace-palace = { path = "../palace" }
+mindpalace-sync = { path = "../sync" }
+mindpalace-link = { path = "../link" }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 anyhow.workspace = true
@@ -22,3 +25,9 @@ flate2 = "1"
 regex = "1"
 lopdf = { version = "0.42", default-features = false }
 zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
+[dev-dependencies]
+mindpalace-gateway = { path = "../gateway" }

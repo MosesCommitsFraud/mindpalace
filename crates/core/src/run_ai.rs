@@ -21,6 +21,7 @@ pub struct AiResult {
 pub fn provider_label(s: &Settings, id: &str) -> String {
     match id {
         "codex" => "Codex".into(),
+        "gateway" => tr!("Team-KI", "Team AI").into(),
         "local" => {
             let n = s.local_display_name();
             if n.is_empty() { tr!("Lokales Modell", "Local model").into() } else { n }
@@ -93,6 +94,12 @@ fn run_on(s: &Settings, provider: &str, task: Task, prompt: &str, schema: &Value
             run_local(s, s.local_api_key(), &LocalRequest { task, prompt, schema, model, effort, timeout: None })
         }
         "codex" => run_codex(s, task, prompt, schema, pick),
+        "gateway" => {
+            let model = model.or(pick.map(|k| k.model.as_str())).filter(|m| !m.is_empty()).unwrap_or(s.str_value("/providers/gateway/model"));
+            let started = Instant::now();
+            let (data, model) = crate::devices::ask_ai(task.name(), prompt, schema, Some(model).filter(|m| !m.is_empty()))?;
+            Ok(AiOk { data, model, duration: started.elapsed() })
+        }
         _ => {
             if crate::provider_status::resolve_binary_full(s, "claude").is_none() {
                 return Err(tr!("Claude Code wurde nicht gefunden. Bitte in den Einstellungen installieren.", "Claude Code was not found. Please install it under Settings.").into());
