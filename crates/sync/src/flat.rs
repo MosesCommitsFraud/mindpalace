@@ -51,7 +51,7 @@ fn object<T: serde::Serialize>(v: &T) -> Map<String, Value> {
 /// A resource as other devices see it: links in full, of files only name and place.
 fn shared_resource(r: &Resource, device: &str) -> Value {
     let content = match &r.content {
-        c @ (Content::Web(_) | Content::Elsewhere { .. }) => c.clone(),
+        c @ (Content::Web(_) | Content::Elsewhere { .. } | Content::Stored { .. }) => c.clone(),
         Content::Path { .. } | Content::Text(_) | Content::Binary(_) => Content::Elsewhere { device: device.to_string() },
     };
     json!(Resource { id: r.id.clone(), name: r.name.clone(), content })
@@ -218,7 +218,7 @@ fn contents(d: &MindpalaceData) -> HashMap<String, Content> {
     let mut out = HashMap::new();
     let mut add = |list: &[Resource]| {
         for r in list {
-            if !matches!(r.content, Content::Web(_) | Content::Elsewhere { .. }) {
+            if !matches!(r.content, Content::Web(_) | Content::Elsewhere { .. } | Content::Stored { .. }) {
                 out.insert(r.id.clone(), r.content.clone());
             }
         }

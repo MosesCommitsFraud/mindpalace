@@ -27,6 +27,7 @@ final class PalaceStore {
     private(set) var aiReady = false
     private(set) var canUndo = false
     private(set) var sync = SyncInfo()
+    private(set) var storage = StorageInfo()
     private(set) var toast: Toast?
     /// An error the user has to see, wherever they are.
     var failure: String?
@@ -42,6 +43,8 @@ final class PalaceStore {
     @ObservationIgnored private var refreshing = false
 
     init(folder: URL) throws {
+        // the core's texts follow the language iOS shows this app in
+        setLanguage(code: Bundle.main.preferredLocalizations.first?.hasPrefix("de") == true ? "de" : "en")
         link = CoreLink()
         core = try Palace.open(folder: folder.path(percentEncoded: false), observer: link, secrets: Keychain(), apple: AppleModel())
         link.store = self
@@ -85,17 +88,19 @@ final class PalaceStore {
         set(\.trash, s.trash.map(TrashItem.init))
         set(\.counts, Dictionary(uniqueKeysWithValues: s.counts.map { (EntryFilter($0.filter), Int($0.count)) }))
         set(\.chat, s.chat.map(ChatMessage.init))
-        set(\.chats, s.chats.map { ChatInfo(id: $0.id, title: $0.title) })
+        set(\.chats, s.chats.map { ChatInfo(id: $0.id, title: $0.title, updatedAt: Date(ms: $0.updatedAt)) })
         set(\.chatID, s.chatId)
         set(\.answering, s.answering)
         set(\.ai, AISettings(s.ai))
         set(\.aiReady, s.aiReady)
         set(\.canUndo, s.canUndo)
+        set(\.storage, StorageInfo(core.storageView()))
         reminders.update(core)
     }
 
     fileprivate func refreshSync() {
         set(\.sync, SyncInfo(core.syncView()))
+        set(\.storage, StorageInfo(core.storageView()))
         // pairing decides whether the gateway's AI can be used
         set(\.aiReady, core.aiReady())
     }
@@ -203,9 +208,15 @@ final class PalaceStore {
         }
     }
 
-    @discardableResult
-    func capture(_ note: Note, useAI: Bool) -> Entry.ID? {
-        act { core.capture(c: Capture(note, useAI: useAI)) }
+    /// False when a file could not be taken over; then nothing is stored and the note stays open.
+    func capture(_ note: Note, useAI: Bool) -> Bool {
+        do {
+            try act { _ = try core.capture(c: Capture(note, useAI: useAI)) }
+            return true
+        } catch {
+            failure = message(of: error)
+            return false
+        }
     }
 
     func toggleDone(_ id: Entry.ID) {
@@ -251,7 +262,7 @@ final class PalaceStore {
     }
 
     func removeResource(_ id: Resource.ID, of owner: String) {
-        act("Link entfernt") { core.removeResource(owner: owner, resource: id) }
+        act("Entfernt") { core.removeResource(owner: owner, resource: id) }
     }
 
     func settleVersion(_ id: Entry.ID, _ version: TextVersion.ID, take: Bool) {
@@ -385,6 +396,19 @@ final class PalaceStore {
         await attempt { try await core.ask(question: question, archive: archive) }
     }
 
+    func stopAnswer() {
+        core.stopAnswer()
+    }
+
+    func askAgain(archive: Bool) async {
+        await attempt { try await core.askAgain(archive: archive) }
+    }
+
+    /// Keeps an answer as a thought.
+    func keepAnswer(_ id: ChatMessage.ID) {
+        act("Als Gedanke gesichert") { _ = core.keepAnswer(message: id) }
+    }
+
     func openChat(_ id: String?) {
         act { core.openChat(id: id) }
     }
@@ -441,9 +465,49 @@ final class PalaceStore {
 
     // MARK: Files
 
+    func addFiles(_ files: [PickedFile], to owner: String) {
+        for f in files {
+            do {
+                try act { try core.addFile(owner: owner, name: f.name, from: f.url.path(percentEncoded: false)) }
+            } catch {
+                failure = message(of: error)
+            }
+        }
+    }
+
+    /// Fetches the file if necessary. Returns a copy that carries its real name.
+    func openFile(_ id: Resource.ID) async -> URL? {
+        do {
+            return URL(filePath: try await core.openFile(resource: id))
+        } catch {
+            failure = message(of: error)
+            return nil
+        }
+    }
+
+    /// Asks the gateway. Returns why it did not answer.
+    func refreshStorage() async -> String? {
+        do {
+            try await core.refreshStorage()
+            return nil
+        } catch {
+            return message(of: error)
+        }
+    }
+
+    func freeSpace() async {
+        await attempt {
+            let freed = try await core.freeSpace()
+            show(String(localized: "\(Int64(freed).formatted(.byteCount(style: .memory, spellsOutZero: false))) freigegeben"), canUndo: false)
+        }
+    }
+
     func export() -> PalaceArchive? {
         do {
             let x = try core.export()
+            if x.leftOut > 0 {
+                show(String(localized: "\(Int(x.leftOut)) Dateien sind zu groß oder nicht auf diesem iPhone und fehlen im Export"), canUndo: false)
+            }
             return PalaceArchive(name: x.name, data: x.bytes)
         } catch {
             failure = message(of: error)

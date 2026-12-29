@@ -1,6 +1,6 @@
 # Gateway einrichten
 
-Das Gateway ist optional. Es gleicht mehrere Geräte ab und gibt ihnen Zugang zu einer eigenen KI, auch von unterwegs. Einträge liegen dort nur verschlüsselt, den Schlüssel haben allein die Geräte. KI-Anfragen dagegen gehen im Klartext durch das Gateway an den KI-Server.
+Das Gateway ist optional. Es gleicht mehrere Geräte ab und gibt ihnen Zugang zu einer eigenen KI, auch von unterwegs. Einträge und Dateien liegen dort nur verschlüsselt, den Schlüssel haben allein die Geräte. KI-Anfragen dagegen gehen im Klartext durch das Gateway an den KI-Server.
 
 Es muss kein Port geöffnet werden: Gateway und Geräte verbinden sich ausgehend über [iroh](https://www.iroh.computer), direkt oder über ein Relay.
 
@@ -16,7 +16,7 @@ Es muss kein Port geöffnet werden: Gateway und Geräte verbinden sich ausgehend
 Veröffentlichte Versionen liegen unter `ghcr.io/mosescommitsfraud/mindpalace-gateway:<version>`. Gibt es die Version noch nicht oder willst du einen anderen Stand testen, baust du das Image selbst, im Hauptordner des Repos:
 
 ```bash
-docker build -f crates/gateway/Dockerfile -t ghcr.io/mosescommitsfraud/mindpalace-gateway:0.1.0 .
+docker build -f crates/gateway/Dockerfile -t ghcr.io/mosescommitsfraud/mindpalace-gateway:0.2.0 .
 ```
 
 Mit genau diesem Namen finden es auch Plugin und Beispiele, solange sie auf demselben Rechner laufen.
@@ -42,7 +42,8 @@ docker compose -f compose.example.yml up -d
 | `AI_API_KEY` | Nur wenn der Server einen verlangt |
 | `AI_SCHEMA_IN_PROMPT` | `on`, wenn der Server `response_format` ignoriert |
 | `RELAY_URL` | Eigenes Relay. Leer = öffentliche iroh-Relays, `off` = nur im selben Netz |
-| `GATEWAY_ADMIN_TOOLS` | `off` blendet Einladen und Entfernen in den MCP-Werkzeugen aus |
+| `STORAGE_LIMIT_MB` | Speicher pro Person für Einträge und Dateien zusammen, in MB. Leer = 2048 |
+| `GATEWAY_ADMIN_TOOLS` | `off` blendet Einladen, Teamcodes und Entfernen in den MCP-Werkzeugen aus |
 
 Aus dem Container heraus meint `localhost` den Container selbst. Läuft die KI auf demselben Rechner, nimm dessen Namen oder Adresse im Netz.
 
@@ -68,6 +69,21 @@ Die Einladung gilt einmal und 60 Minuten. Auf dem iPhone: **Mehr › Geräte ›
 
 Danach zeigt das iPhone den Wiederherstellungsschlüssel. Sichere ihn: Sind alle Geräte verloren, kommen die Einträge nur mit ihm zurück. Auch der Betreiber des Gateways kann sie nicht lesen.
 
+### Mehrere Personen: Teamcode
+
+Mit einem Teamcode muss der Betreiber nicht für jede Person eine Einladung erzeugen. Alle geben denselben Code ein, und jede Person bekommt einen eigenen Palace mit eigenem Schlüssel. Niemand sieht die Einträge der anderen; gemeinsame Palaces gibt es nicht.
+
+Erzeugen mit dem Werkzeug `create_team_code` oder so, hier für 12 Personen und 14 Tage:
+
+```bash
+docker compose -f compose.example.yml exec gateway /usr/local/bin/gateway team-code 12 14 Team
+```
+
+- Ohne Angaben gilt der Code für 20 Personen und 30 Tage.
+- Er wird nur einmal angezeigt, das Gateway kennt danach nur noch seinen Prüfwert. Wer ihn hat, kommt hinein: also nicht öffentlich ablegen.
+- `team-codes` oder `list_team_codes` zeigt, wie oft er benutzt wurde. `revoke-team-code <id>` oder `revoke_team_code` zieht ihn zurück; schon gekoppelte Geräte bleiben.
+- Das zweite Gerät derselben Person kommt **nicht** mit dem Teamcode dazu, sondern wie unter 6. beschrieben. Sonst entsteht ein zweiter, leerer Palace. Die App fragt deshalb nach.
+
 ## 5. KI einschalten
 
 **Mehr › KI › Über das Gateway**. Die App fragt einmal, ob sie Notizen dorthin senden darf. Darunter steht, welche Modelle das Gateway anbietet.
@@ -83,7 +99,7 @@ Eine neue Einladung ist für eine andere Person mit eigenen Einträgen gedacht.
 `try` löst eine Einladung ein, legt etwas ab, liest es zurück, fragt die KI und räumt wieder auf. Auf einem anderen Rechner, am besten in einem anderen Netz:
 
 ```bash
-docker run --rm ghcr.io/mosescommitsfraud/mindpalace-gateway:0.1.0 try MP1-…
+docker run --rm ghcr.io/mosescommitsfraud/mindpalace-gateway:0.2.0 try MP1-…
 ```
 
 ## Betrieb
@@ -93,6 +109,8 @@ docker run --rm ghcr.io/mosescommitsfraud/mindpalace-gateway:0.1.0 try MP1-…
 | Geräte ansehen | `gateway devices` oder `list_devices` |
 | Gerät entfernen | In der App unter **Geräte**, sonst `gateway revoke <id>` oder `revoke_device` |
 | iPhone verloren | Gerät entfernen, danach in der App **Schlüssel erneuern** und die übrigen Geräte neu koppeln |
+| Teamcodes verwalten | `gateway team-codes` und `gateway revoke-team-code <id>`, oder `list_team_codes` und `revoke_team_code` |
+| Speicher | Jede Person sieht ihren Verbrauch in der App unter **Mehr › Speicher**. Die Grenze setzt `STORAGE_LIMIT_MB`; eine Datei darf höchstens 100 MB groß sein |
 | Sicherung | Das Volume `/data` sichern, während das Gateway steht. Geht es verloren, müssen alle Geräte neu gekoppelt werden; die Einträge auf den Geräten bleiben |
 | Aktualisieren | Neues Image starten, `/data` behalten |
 
@@ -102,4 +120,6 @@ docker run --rm ghcr.io/mosescommitsfraud/mindpalace-gateway:0.1.0 try MP1-…
 |---|---|
 | Gateway nicht erreichbar | Container läuft nicht, oder das Relay ist gesperrt. Mit `try` von einem anderen Rechner eingrenzen |
 | Code ungültig | Abgelaufen oder schon benutzt. Neue Einladung erzeugen |
+| „Dein Gateway ist zu alt für Dateien“ | Dateien, Speicheranzeige und Teamcodes brauchen Version 0.2.0. Image aktualisieren, `/data` behalten |
+| „Kein Platz mehr für alle Dateien“ | Grenze erreicht. Dateien in der App löschen oder `STORAGE_LIMIT_MB` erhöhen |
 | Abgleich geht, KI nicht | `check` ausführen. Meist ist `AI_BASE_URL` aus dem Container nicht erreichbar |

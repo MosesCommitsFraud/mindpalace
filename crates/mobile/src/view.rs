@@ -7,7 +7,7 @@ use mindpalace_palace::model::{ChatsFile, Entry, EntryKind, MindpalaceData, Recu
 use mindpalace_palace::resources::Content;
 use mindpalace_palace::{chat, reminders, time};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// What the AI is doing with a captured note.
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
@@ -39,9 +39,14 @@ pub struct RepeatRule {
 pub struct LinkView {
     pub id: String,
     pub name: String,
-    /// None for a file that stays on another device.
+    /// Only a web address has one.
     pub url: Option<String>,
+    /// Set for a file that stays on another device.
     pub device: Option<String>,
+    /// Bytes; set for a file that can be opened.
+    pub size: Option<u64>,
+    /// The file lies on this phone, otherwise it is fetched first.
+    pub here: bool,
 }
 
 /// A text another device had changed at the same time.
@@ -125,9 +130,37 @@ pub struct TrashView {
 pub struct ChatView {
     pub id: String,
     pub from_user: bool,
+    /// Without markup, for copying.
     pub text: String,
+    /// What to draw; empty for the user's own messages and errors.
+    pub blocks: Vec<ChatBlock>,
+    /// Entries the answer rests on. `ChatRun::cite` counts from 1 through this list.
     pub citations: Vec<String>,
     pub failed: bool,
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
+pub struct ChatRun {
+    pub text: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub code: bool,
+    pub link: Option<String>,
+    pub cite: Option<u32>,
+}
+
+/// Lists are flat, with the depth of each item.
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum ChatBlock {
+    Heading { runs: Vec<ChatRun> },
+    Text { runs: Vec<ChatRun> },
+    Item { depth: u32, marker: String, checked: Option<bool>, runs: Vec<ChatRun> },
+    Quote { runs: Vec<ChatRun> },
+    Code { text: String },
+    /// The first row is the head.
+    Table { rows: Vec<Vec<Vec<ChatRun>>> },
+    Rule,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -248,6 +281,7 @@ pub struct Capture {
     pub remind_at: Option<i64>,
     pub assignees: Vec<String>,
     pub subtasks: Vec<String>,
+    pub files: Vec<crate::files::NewFile>,
     /// Let the AI write it up.
     pub use_ai: bool,
 }
@@ -280,7 +314,74 @@ fn versions(e: &Entry) -> Vec<VersionView> {
     v
 }
 
-pub fn entry(e: &Entry, phone: &Phone, working: Option<&str>, idx: &TopicIndex) -> EntryView {
+/// Turns the answer's Markdown into blocks. `cites` collects the entries in the order they are mentioned.
+fn runs(text: &str, exists: &impl Fn(&str) -> bool, cites: &mut Vec<String>) -> Vec<ChatRun> {
+    let mut out: Vec<ChatRun> = vec![];
+    for s in chat::parse_inline(text) {
+        let cite = match &s.cite {
+            // the model made it up
+            Some(id) if !exists(id) => continue,
+            Some(id) => Some(match cites.iter().position(|c| c == id) {
+                Some(i) => i + 1,
+                None => {
+                    cites.push(id.clone());
+                    cites.len()
+                }
+            } as u32),
+            None => None,
+        };
+        out.push(ChatRun { text: s.text, bold: s.bold, italic: s.italic, code: s.code, link: s.link, cite });
+    }
+    out
+}
+
+fn blocks(src: Vec<chat::Block>, depth: u32, exists: &impl Fn(&str) -> bool, cites: &mut Vec<String>, out: &mut Vec<ChatBlock>) {
+    for b in src {
+        match b {
+            chat::Block::Heading(_, t) => out.push(ChatBlock::Heading { runs: runs(&t, exists, cites) }),
+            chat::Block::Para(t) => out.push(ChatBlock::Text { runs: runs(&t, exists, cites) }),
+            chat::Block::Code(text) => out.push(ChatBlock::Code { text }),
+            chat::Block::Rule => out.push(ChatBlock::Rule),
+            chat::Block::Quote(inner) => {
+                let mut quoted = vec![];
+                blocks(inner, 0, exists, cites, &mut quoted);
+                out.extend(quoted.into_iter().map(|b| match b {
+                    ChatBlock::Text { runs } => ChatBlock::Quote { runs },
+                    b => b,
+                }));
+            }
+            chat::Block::List { ordered, start, items } => {
+                for (i, item) in items.into_iter().enumerate() {
+                    let marker = if ordered { format!("{}.", start as usize + i) } else { "•".into() };
+                    out.push(ChatBlock::Item { depth, marker, checked: item.checked, runs: runs(&item.text, exists, cites) });
+                    blocks(item.children, depth + 1, exists, cites, out);
+                }
+            }
+            chat::Block::Table { head, rows } => {
+                let rows = std::iter::once(head).chain(rows).map(|r| r.iter().map(|c| runs(c, exists, cites)).collect()).collect();
+                out.push(ChatBlock::Table { rows });
+            }
+        }
+    }
+}
+
+fn message(m: &mindpalace_palace::model::ChatMessage, title: &impl Fn(&str) -> Option<String>) -> ChatView {
+    let (from_user, failed) = (m.role == "user", m.error == Some(true));
+    let exists = |id: &str| title(id).is_some();
+    let (mut citations, mut drawn) = (vec![], vec![]);
+    if !from_user && !failed {
+        blocks(chat::parse_blocks(&m.text), 0, &exists, &mut citations, &mut drawn);
+        for id in m.citations.iter().flatten().filter(|id| exists(id)) {
+            if !citations.contains(id) {
+                citations.push(id.clone());
+            }
+        }
+    }
+    let text = if from_user { m.text.clone() } else { chat::markdown_to_plain(&m.text, title) };
+    ChatView { id: m.id.clone(), from_user, text, blocks: drawn, citations, failed, at: m.at }
+}
+
+pub fn entry(e: &Entry, phone: &Phone, working: Option<&str>, idx: &TopicIndex, files: &HashSet<String>) -> EntryView {
     let draft = if let Some(p) = phone.proposals.iter().find(|p| p.entry == e.id) {
         DraftState::Proposed { more: p.added.len() as u32 }
     } else if let Some(n) = phone.notes.iter().find(|n| n.entry == e.id) {
@@ -316,6 +417,8 @@ pub fn entry(e: &Entry, phone: &Phone, working: Option<&str>, idx: &TopicIndex) 
                 name: r.name.clone(),
                 url: if let Content::Web(u) = &r.content { Some(u.clone()) } else { None },
                 device: if let Content::Elsewhere { device } = &r.content { Some(device.clone()) } else { None },
+                size: if let Content::Stored { size, .. } = &r.content { Some(*size) } else { None },
+                here: matches!(&r.content, Content::Stored { file, .. } if files.contains(file)),
             })
             .collect(),
         versions: versions(e),
@@ -381,7 +484,7 @@ fn trash(d: &MindpalaceData) -> Vec<TrashView> {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn state(d: &MindpalaceData, chats: &ChatsFile, phone: &Phone, working: Option<&str>, answering: bool, ai_ready: bool, can_undo: bool) -> State {
+pub fn state(d: &MindpalaceData, chats: &ChatsFile, phone: &Phone, working: Option<&str>, answering: bool, ai_ready: bool, can_undo: bool, files: &HashSet<String>) -> State {
     let idx = TopicIndex::new(&d.topics);
     let figures = lists::figures(d);
     let live = lists::live(d);
@@ -390,7 +493,7 @@ pub fn state(d: &MindpalaceData, chats: &ChatsFile, phone: &Phone, working: Opti
     let title = |id: &str| d.entries.iter().find(|e| e.id == id).map(|e| e.title.clone());
     let unsorted = Topic { id: String::new(), ..Default::default() };
     State {
-        entries: d.entries.iter().map(|e| entry(e, phone, working, &idx)).collect(),
+        entries: d.entries.iter().map(|e| entry(e, phone, working, &idx, files)).collect(),
         topics: topics(d, &idx, &figures),
         unsorted: TopicView { path: String::new(), ..topic(&unsorted, 0, &idx, figures.get(&None)) },
         people: d
@@ -410,18 +513,7 @@ pub fn state(d: &MindpalaceData, chats: &ChatsFile, phone: &Phone, working: Opti
         trash: trash(d),
         counts: FILTERS.iter().map(|f| FilterCount { filter: *f, count: live.iter().filter(|e| lists::matches(e, (*f).into())).count() as u32 }).collect(),
         chat: current
-            .map(|c| {
-                c.messages
-                    .iter()
-                    .map(|m| ChatView {
-                        id: m.id.clone(),
-                        from_user: m.role == "user",
-                        text: if m.role == "user" { m.text.clone() } else { chat::markdown_to_plain(&m.text, title) },
-                        citations: m.citations.clone().unwrap_or_default().into_iter().filter(|id| title(id).is_some()).collect(),
-                        failed: m.error == Some(true),
-                    })
-                    .collect()
-            })
+            .map(|c| c.messages.iter().map(|m| message(m, &title)).collect())
             .unwrap_or_default(),
         chats: chats.chats.iter().map(|c| ChatInfo { id: c.id.clone(), title: c.title.clone(), updated_at: c.updated_at }).collect(),
         chat_id: current.map(|c| c.id.clone()),

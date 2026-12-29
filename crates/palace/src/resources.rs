@@ -20,6 +20,19 @@ pub enum Content {
     Binary(Arc<str>),
     /// A file that stays on another device; only its name is shared.
     Elsewhere { device: String },
+    /// A file whose contents lie beside the data under the name `file`: on the device that added it, at the gateway,
+    /// and wherever it was opened.
+    Stored { file: String, size: u64 },
+}
+
+impl Content {
+    /// File contents inside the data itself.
+    pub fn inline(bytes: Vec<u8>) -> Self {
+        match std::str::from_utf8(&bytes) {
+            Ok(s) if !s.contains('\0') => Content::Text(s.into()),
+            _ => Content::Binary(STANDARD.encode(bytes).into()),
+        }
+    }
 }
 
 pub fn provider(link: &str) -> Option<String> {
@@ -116,11 +129,7 @@ impl Resource {
                 folder,
             }
         } else {
-            let bytes = read_file(path)?;
-            match std::str::from_utf8(&bytes) {
-                Ok(s) if !s.contains('\0') => Content::Text(s.into()),
-                _ => Content::Binary(STANDARD.encode(bytes).into()),
-            }
+            Content::inline(read_file(path)?)
         };
         Ok(Self { id: uid(), name, content })
     }
@@ -131,6 +140,7 @@ impl Resource {
             Content::Web(s) => s.as_bytes().to_vec(),
             Content::Path { path, .. } => read_file(Path::new(path))?,
             Content::Elsewhere { device } => bail!("{}", trf!("Die Datei liegt auf {device}.", "The file is on {device}.")),
+            Content::Stored { .. } => bail!("{}", tr!("Die Datei ist noch nicht auf diesem Gerät.", "The file is not on this device yet.")),
         })
     }
 }

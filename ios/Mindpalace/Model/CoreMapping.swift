@@ -51,7 +51,7 @@ extension Entry {
         original = e.original
         createdAt = Date(ms: e.createdAt)
         links = e.links
-        resources = e.resources.map { Resource(id: $0.id, name: $0.name, url: $0.url.flatMap(URL.init(string:)), device: $0.device) }
+        resources = e.resources.map { Resource(id: $0.id, name: $0.name, url: $0.url.flatMap(URL.init(string:)), device: $0.device, size: $0.size.map(Int64.init), isHere: $0.here) }
         versions = e.versions.map { TextVersion(id: $0.id, text: $0.text, at: Date(ms: $0.at)) }
         draft = switch e.draft {
         case .none: .none
@@ -124,7 +124,37 @@ extension TrashItem {
 
 extension ChatMessage {
     init(_ m: PalaceCore.ChatView) {
-        self.init(id: m.id, fromUser: m.fromUser, text: m.text, citations: m.citations, failed: m.failed)
+        self.init(id: m.id, fromUser: m.fromUser, text: m.text, blocks: m.blocks.map(ChatBlock.init), citations: m.citations, failed: m.failed, at: Date(ms: m.at))
+    }
+}
+
+extension ChatRun {
+    init(_ r: PalaceCore.ChatRun) {
+        self.init(text: r.text, bold: r.bold, italic: r.italic, code: r.code, link: r.link.flatMap(URL.init(string:)), cite: r.cite.map(Int.init))
+    }
+}
+
+extension ChatBlock {
+    init(_ b: PalaceCore.ChatBlock) {
+        self = switch b {
+        case .heading(let runs): .heading(runs.map(ChatRun.init))
+        case .text(let runs): .text(runs.map(ChatRun.init))
+        case .item(let depth, let marker, let checked, let runs): .item(depth: Int(depth), marker: marker, checked: checked, runs: runs.map(ChatRun.init))
+        case .quote(let runs): .quote(runs.map(ChatRun.init))
+        case .code(let text): .code(text)
+        case .table(let rows): .table(rows.map { $0.map { $0.map(ChatRun.init) } })
+        case .rule: .rule
+        }
+    }
+}
+
+extension StorageInfo {
+    init(_ s: PalaceCore.StorageView) {
+        entries = Int64(s.entries)
+        files = Int64(s.files)
+        server = s.server.map { Server(entries: Int64($0.entries), files: Int64($0.files), limit: Int64($0.limit)) }
+        problem = s.problem
+        list = s.list.map { File(id: $0.resource, owner: $0.owner, name: $0.name, size: Int64($0.size), isHere: $0.here, isOnServer: $0.onServer) }
     }
 }
 
@@ -205,15 +235,18 @@ extension SyncInfo {
         direct = s.direct
         pending = Int(s.pending)
         saveError = s.saveError
+        filesProblem = s.filesProblem
     }
 }
 
 extension PalaceCore.Capture {
     init(_ n: Note, useAI: Bool) {
         self.init(
-            title: n.title, body: n.body, isTask: n.kind.map { $0 == .task }, topicId: n.topicID,
+            // a file alone is worth an entry too
+            title: n.title.isEmpty ? n.files.first.map { URL(filePath: $0.name).deletingPathExtension().lastPathComponent } ?? "" : n.title, body: n.body, isTask: n.kind.map { $0 == .task }, topicId: n.topicID,
             priority: n.priority == .none ? nil : UInt8(n.priority.rawValue), due: Day.text(n.due), repeat: n.recurrence.map(RepeatRule.init),
-            remindAt: n.remindAt?.ms, assignees: n.assignees, subtasks: n.subtasks.map(\.text), useAi: useAI)
+            remindAt: n.remindAt?.ms, assignees: n.assignees, subtasks: n.subtasks.map(\.text),
+            files: n.files.map { NewFile(name: $0.name, path: $0.url.path(percentEncoded: false)) }, useAi: useAI)
     }
 }
 

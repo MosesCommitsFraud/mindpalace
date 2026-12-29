@@ -14,7 +14,7 @@ struct MindpalaceApp: App {
     var body: some Scene {
         WindowGroup {
             StartView(palace: palace)
-                .font(.ui(.body))
+                .paper()
                 .tint(.ink)
                 .preferredColorScheme(appearance.scheme)
         }

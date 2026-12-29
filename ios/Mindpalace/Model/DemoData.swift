@@ -31,23 +31,23 @@ extension PalaceStore {
             try? core.savePerson(oldCode: nil, code: code, name: name, aliases: "", me: code == "JS")
         }
         let notes = [
-            Note(title: "Rahmenvertrag verlängern", body: "Der Vertrag läuft Ende des Monats aus. Konditionen vom letzten Jahr als Grundlage nehmen.", topicID: ids["Nordwind Logistik"], priority: .urgent, due: day(1), assignees: ["JS"], subtasks: steps("Entwurf prüfen", "Rabattstaffel abstimmen", "Zur Unterschrift schicken")),
-            Note(title: "Rückruf bei Frau Petersen", body: "Es geht um den Lieferverzug. Vormittags erreichbar.", topicID: ids["Nordwind Logistik"], priority: .high, due: day(0), assignees: ["PW"]),
-            Note(title: "Rechnung 2026-118 anmahnen", topicID: ids["Rechnungen"], priority: .high, due: day(-9), assignees: ["SN"]),
-            Note(title: "Mapping der Altdaten prüfen", body: "14 Felder sind noch ohne Zuordnung.", topicID: ids["Datenmigration"], priority: .high, due: day(-2), assignees: ["AB"]),
-            Note(title: "Login mit Passkeys umsetzen", topicID: ids["Kundenportal"], priority: .high, due: day(9), assignees: ["MK", "AB"], subtasks: steps("Entwurf", "Umsetzung", "Test auf iOS")),
-            Note(title: "Kubernetes-Schulung buchen", topicID: ids["Anna Berger"], priority: .medium, due: day(12), assignees: ["AB"]),
-            Note(title: "Statusrunde vorbereiten", topicID: ids["Team"], due: day(4), recurrence: Recurrence(kind: "weekly"), assignees: ["JS"]),
-            Note(title: "Reisepass verlängern", kind: .task, topicID: ids["Reisen"], priority: .low),
-            Note(title: "Teamtag im Februar", body: "Drei Vorschläge stehen im Raum, das Budget liegt bei etwa 60 € pro Kopf.", topicID: ids["Team"]),
-            Note(title: "Altsystem liefert Datumsfelder in drei Formaten", topicID: ids["Datenmigration"]),
-            Note(title: "Dunkles Farbschema wird oft gewünscht", topicID: ids["Kundenportal"]),
-            Note(title: "Podcast über Gedächtnistechniken anhören"),
-            Note(title: "Podcast zu Gedächtnistechniken hören"),
-            Note(title: "Testplan abstimmen", kind: .task, topicID: ids["Datenmigration"], assignees: ["AB"]),
+            Note(text: "Rahmenvertrag verlängern\nDer Vertrag läuft Ende des Monats aus. Konditionen vom letzten Jahr als Grundlage nehmen.", topicID: ids["Nordwind Logistik"], priority: .urgent, due: day(1), assignees: ["JS"], subtasks: steps("Entwurf prüfen", "Rabattstaffel abstimmen", "Zur Unterschrift schicken")),
+            Note(text: "Rückruf bei Frau Petersen\nEs geht um den Lieferverzug. Vormittags erreichbar.", topicID: ids["Nordwind Logistik"], priority: .high, due: day(0), assignees: ["PW"]),
+            Note(text: "Rechnung 2026-118 anmahnen", topicID: ids["Rechnungen"], priority: .high, due: day(-9), assignees: ["SN"]),
+            Note(text: "Mapping der Altdaten prüfen\n14 Felder sind noch ohne Zuordnung.", topicID: ids["Datenmigration"], priority: .high, due: day(-2), assignees: ["AB"]),
+            Note(text: "Login mit Passkeys umsetzen", topicID: ids["Kundenportal"], priority: .high, due: day(9), assignees: ["MK", "AB"], subtasks: steps("Entwurf", "Umsetzung", "Test auf iOS")),
+            Note(text: "Kubernetes-Schulung buchen", topicID: ids["Anna Berger"], priority: .medium, due: day(12), assignees: ["AB"]),
+            Note(text: "Statusrunde vorbereiten", topicID: ids["Team"], due: day(4), recurrence: Recurrence(kind: "weekly"), assignees: ["JS"]),
+            Note(text: "Reisepass verlängern", kind: .task, topicID: ids["Reisen"], priority: .low),
+            Note(text: "Teamtag im Februar\nDrei Vorschläge stehen im Raum, das Budget liegt bei etwa 60 € pro Kopf.", topicID: ids["Team"]),
+            Note(text: "Altsystem liefert Datumsfelder in drei Formaten", topicID: ids["Datenmigration"]),
+            Note(text: "Dunkles Farbschema wird oft gewünscht", topicID: ids["Kundenportal"]),
+            Note(text: "Podcast über Gedächtnistechniken anhören"),
+            Note(text: "Podcast zu Gedächtnistechniken hören"),
+            Note(text: "Testplan abstimmen", kind: .task, topicID: ids["Datenmigration"], assignees: ["AB"]),
         ]
         var made: [String: Entry.ID] = [:]
-        for n in notes { made[n.title] = core.capture(c: Capture(n, useAI: false)) }
+        for n in notes { made[n.title] = (try? core.capture(c: Capture(n, useAI: false))) ?? nil }
         if let id = made["Testplan abstimmen"] { _ = core.toggleDone(id: id) }
         if let id = made["Teamtag im Februar"] {
             core.setPinned(id: id, pinned: true)
@@ -56,6 +56,11 @@ extension PalaceStore {
         }
         refresh()
         if let id = made["Rahmenvertrag verlängern"], let first = entry(id)?.subtasks.first { toggleSubtask(id, first.id) }
+        // launch argument for screenshots: -ai http://127.0.0.1:8080/v1 -ask "Was ist dringend?"
+        if let address = UserDefaults.standard.string(forKey: "ai") {
+            setAI(AISettings(route: .server, address: address, model: "demo"), agreed: true)
+            if let question = UserDefaults.standard.string(forKey: "ask") { Task { await ask(question) } }
+        }
         // launch argument for screenshots: -show Rahmenvertrag
         if let title = UserDefaults.standard.string(forKey: "show") { opened = made.first { $0.key.hasPrefix(title) }?.value }
     }

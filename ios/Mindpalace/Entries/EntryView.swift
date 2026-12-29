@@ -27,9 +27,7 @@ struct EntryView: View {
             if !entry.links.isEmpty {
                 ConnectionSection(id: id, links: entry.links.compactMap(store.entry))
             }
-            if !entry.resources.isEmpty {
-                ResourceSection(owner: id, resources: entry.resources)
-            }
+            ResourceSection(owner: id, resources: entry.resources)
             if !entry.original.isEmpty && ![entry.title, "\(entry.title)\n\(entry.body)"].contains(entry.original) {
                 OriginalNote(text: entry.original)
             }
@@ -39,6 +37,10 @@ struct EntryView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Tastatur schließen", systemImage: "keyboard.chevron.compact.down") { Keyboard.close() }
+            }
             if entry.isTask {
                 ToolbarItem {
                     Button(entry.done ? "Wieder öffnen" : "Erledigen", systemImage: entry.done ? "arrow.uturn.left" : "checkmark") {
@@ -49,7 +51,7 @@ struct EntryView: View {
             ToolbarItem {
                 Menu {
                     if store.aiReady {
-                        Button(entry.isTask ? "Schritte vorschlagen" : "Strukturieren", systemImage: "sparkles") {
+                        Button(entry.isTask ? "Schritte vorschlagen" : "Strukturieren", systemImage: entry.isTask ? "checklist" : "list.bullet.indent") {
                             think { entry.isTask ? await store.suggestSteps(id) : await store.structure(id) }
                         }
                     }
@@ -126,7 +128,7 @@ private struct EntryNotice: View {
             .plateRow()
         case .proposed(let more):
             VStack(alignment: .leading, spacing: 12) {
-                Label("Von der KI ausformuliert", systemImage: "sparkles")
+                Label("Von der KI ausformuliert", systemImage: "pencil.line")
                     .font(.ui(.subheadline, weight: .semibold))
                 Text("Deine Notiz: \(original)")
                     .font(.ui(.subheadline))
@@ -431,37 +433,6 @@ private struct ConnectionSection: View {
     }
 }
 
-private struct ResourceSection: View {
-    @Environment(PalaceStore.self) private var store
-    let owner: String
-    let resources: [Resource]
-
-    var body: some View {
-        Section {
-            ForEach(resources) { r in
-                if let url = r.url {
-                    Link(destination: url) {
-                        Label { Text(verbatim: r.name) } icon: { Image(systemName: "globe").foregroundStyle(.inkMuted) }
-                    }
-                    .swipeActions {
-                        Button("Entfernen", systemImage: "trash", role: .destructive) { store.removeResource(r.id, of: owner) }
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Label { Text(verbatim: r.name) } icon: { Image(systemName: "doc").foregroundStyle(.inkMuted) }
-                        Text("Liegt nur auf „\(r.device ?? String(localized: "einem anderen Gerät"))“")
-                            .font(.ui(.footnote))
-                            .foregroundStyle(.inkMuted)
-                    }
-                }
-            }
-        } header: {
-            GroupHeader(title: "Ressourcen", count: resources.count)
-        }
-        .plateRow()
-    }
-}
-
 private struct WebLinkDialog: ViewModifier {
     @Binding var isPresented: Bool
     let add: (String) -> Void
@@ -523,7 +494,7 @@ private struct EntryPicker: View {
                 }
             }
         }
-        .font(.ui(.body))
+        .paper()
     }
 }
 

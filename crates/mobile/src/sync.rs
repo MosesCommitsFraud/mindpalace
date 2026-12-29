@@ -50,6 +50,8 @@ pub struct SyncView {
     /// Changes not sent yet.
     pub pending: u32,
     pub save_error: Option<String>,
+    /// Why files do not get to the other devices.
+    pub files_problem: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -137,12 +139,12 @@ impl Side for PhoneSide {
     }
 }
 
-fn not_paired() -> PalaceError {
+pub(crate) fn not_paired() -> PalaceError {
     PalaceError::new(tr!("Dieses iPhone ist nicht gekoppelt.", "This iPhone is not paired."))
 }
 
 /// Runs network work on the core's own threads, whoever calls.
-async fn on_net<T: Send + 'static>(f: impl Future<Output = Result<T, LinkError>> + Send + 'static) -> Result<T, PalaceError> {
+pub(crate) async fn on_net<T: Send + 'static>(f: impl Future<Output = Result<T, LinkError>> + Send + 'static) -> Result<T, PalaceError> {
     runtime().spawn(f).await.map_err(|e| PalaceError::new(e.to_string()))?.map_err(Into::into)
 }
 
@@ -157,6 +159,7 @@ impl Palace {
             direct: i.sync.direct,
             pending: i.replica.as_ref().map_or(0, |r| r.outbox.len() as u32),
             save_error: i.sync.save_error.clone(),
+            files_problem: i.remote.problem.clone(),
         }
     }
 
@@ -248,6 +251,9 @@ impl Palace {
         let key = PalaceKey::generate();
         let id = palace_id(&key);
         let link = self.link().await?;
+        // the gateway drops everything written with the old key
+        self.fetch_all().await?;
+        let _files = self.filing.lock().await;
         // nobody may write with the old key in between
         let _one = self.round.lock().await;
         on_net(async move { link.rekey(&id).await }).await?;
@@ -258,6 +264,7 @@ impl Palace {
             r.outbox = r.snapshot();
             r.cursor = 0;
         }
+        self.lock().remote = Default::default();
         self.after_change();
         self.local_change.notify_one();
         Ok(())
@@ -268,6 +275,13 @@ impl Palace {
     pub async fn unpair(&self, everywhere: bool) -> Result<(), PalaceError> {
         // first, or it would still report that the gateway has let this device go
         self.stop_sync();
+        // the palace stays here as a whole, so what lies only at the gateway comes along
+        if let Err(e) = self.fetch_all().await
+            && everywhere
+        {
+            self.start_sync();
+            return Err(e);
+        }
         if let Ok(link) = self.link().await {
             let me = self.secrets.read(DEVICE_KEY.into()).and_then(|s| Some(net::device_id(&s.try_into().ok()?))).unwrap_or_default();
             let res = on_net(async move { if everywhere { link.forget().await } else { link.revoke(&me).await } }).await;
@@ -285,6 +299,7 @@ impl Palace {
             i.phone.pairing = Pairing::default();
             i.replica = None;
             i.sync = SyncState::default();
+            i.remote = Default::default();
             if i.phone.ai.route == AiRoute::Gateway {
                 i.phone.ai.route = AiRoute::Off;
             }
@@ -334,6 +349,9 @@ impl Palace {
         if let Some(t) = self.sync_task.lock().unwrap_or_else(|e| e.into_inner()).take() {
             t.abort();
         }
+        if let Some(t) = self.file_task.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            t.abort();
+        }
     }
 
     /// One exchange, for the background and for the last moment before the app is left. True when it worked.
@@ -342,7 +360,16 @@ impl Palace {
         if p.lock().replica.is_none() {
             return false;
         }
-        runtime().spawn(async move { p.exchange().await.is_ok() }).await.unwrap_or(false)
+        runtime()
+            .spawn(async move {
+                let ok = p.exchange().await.is_ok();
+                if ok {
+                    p.exchange_files().await;
+                }
+                ok
+            })
+            .await
+            .unwrap_or(false)
     }
 
     /// The phone has changed networks or was unlocked.
@@ -362,7 +389,7 @@ fn replica_name(secret: &[u8; 32]) -> String {
 }
 
 impl Palace {
-    fn palace_key(&self) -> Option<PalaceKey> {
+    pub(crate) fn palace_key(&self) -> Option<PalaceKey> {
         PalaceKey::from_bytes(&self.secrets.read(PALACE_KEY.into())?)
     }
 
@@ -425,6 +452,7 @@ impl Palace {
         self.save();
         self.set_status(SyncStatus::Current);
         self.observer.sync_changed();
+        self.work_on_files();
         Ok(())
     }
 
@@ -489,6 +517,7 @@ impl Palace {
 
     /// Exchanges, then listens for news from both sides until the connection breaks.
     async fn connected(self: &Arc<Self>, pause: &mut u64) -> Result<std::convert::Infallible, Option<LinkError>> {
+        self.lock().remote.settled = None;
         self.exchange().await?;
         *pause = 1;
         self.refresh_devices().await.ok();

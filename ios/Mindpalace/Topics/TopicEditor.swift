@@ -72,7 +72,7 @@ struct TopicEditor: View {
                 }
             }
         }
-        .font(.ui(.body))
+        .paper()
         .onAppear { naming = draft.topicID == nil }
     }
 
