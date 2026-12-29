@@ -402,14 +402,20 @@ impl Workspace {
             _subs: vec![sub, search_sub, inline_sub, palette_sub, mention_keys],
         };
         this.start_devices(from_devices, window, cx);
-        this.start_reminders(window, cx);
-        crate::quick_capture::register_main(window, cx);
+        // a test must not take the global hotkey, notify, or update the CLIs of the computer it runs on
+        let real = !cfg!(test);
+        if real {
+            this.start_reminders(window, cx);
+            crate::quick_capture::register_main(window, cx);
+        }
         // Capture.tsx autoFocus: the composer has the keyboard at startup
         this.composer.update(cx, |s, cx| s.focus(window, cx));
-        this.refresh_provider_status(cx);
-        this.auto_update_clis(cx);
+        if real {
+            this.refresh_provider_status(cx);
+            this.auto_update_clis(cx);
+            this.refresh_usage(cx);
+        }
         this.apply_debug_import(cx);
-        this.refresh_usage(cx);
         this.apply_debug_view();
         this.debug_settings_search(window, cx);
         // MINDPALACE_DEBUG_TOAST="text": an undo toast every few seconds (screenshots)

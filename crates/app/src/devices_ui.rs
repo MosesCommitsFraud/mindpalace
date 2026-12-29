@@ -927,3 +927,139 @@ mod tests {
         assert!(rows[0][0] && !rows[7][7] && rows[6][6]);
     }
 }
+
+/// Builds and lays out every state of the page and of what sync adds elsewhere, on gpui's test platform: no window
+/// opens. Nobody sees the result, but nothing panics and every element id is unique enough to render.
+#[cfg(test)]
+mod screens {
+    use super::*;
+    // gpui's macro expands to a plain #[test], which the glob above would turn into gpui's again
+    use core::prelude::v1::test;
+    use crate::state::Selection;
+    use mindpalace_core::devices::Device;
+    use mindpalace_core::i18n::{Lang, set_lang};
+    use mindpalace_core::model::{Entry, MindpalaceData};
+    use mindpalace_core::storage;
+
+    fn data() -> MindpalaceData {
+        let mut d = MindpalaceData::default();
+        for id in ["t1", "t2"] {
+            d.topics.push(serde_json::from_value(json!({ "id": id, "name": "Garten" })).unwrap());
+        }
+        let versions = json!([
+            { "id": "v1", "field": "title", "value": "Hecke stutzen", "at": 1 },
+            { "id": "v2", "field": "body", "value": "Am Samstag", "at": time::now_ms() },
+            { "id": "v3", "field": "bullets", "value": ["Schere", "Leiter"], "at": 0 },
+        ]);
+        let mut e = Entry { id: "e1".into(), title: "Hecke schneiden".into(), body: "Am Sonntag".into(), topic_id: Some("t1".into()), ..Default::default() };
+        e.extra.insert("versions".into(), versions);
+        d.entries.push(e);
+        d
+    }
+
+    #[gpui_kit::test]
+    fn every_state_can_be_drawn(cx: &mut TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("mindpalace-screens-{}", mindpalace_core::model::uid()));
+        let (user, folder) = (dir.join("user"), dir.join("data"));
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        storage::save_all(&folder, &data(), false).unwrap();
+        std::fs::write(user.join("settings.json"), json!({ "dataDir": folder }).to_string()).unwrap();
+        // SAFETY: no other test of this crate reads or writes the environment
+        unsafe { std::env::set_var("MINDPALACE_USER_DATA", &user) };
+        cx.update(crate::init_ui);
+        let (ws, cx) = cx.add_window_view(Workspace::new);
+
+        let mut draw = |what: &str, change: &mut dyn FnMut(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
+            for lang in [Lang::De, Lang::En] {
+                set_lang(lang);
+                eprintln!("{what} {lang:?}");
+                cx.update(|window, cx| {
+                    ws.update(cx, |ws, cx| {
+                        change(ws, window, cx);
+                        cx.notify();
+                    });
+                });
+                cx.run_until_parked();
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+            }
+        };
+
+        draw("entries", &mut |ws, _, _| {
+            assert_eq!((ws.data.entries.len(), ws.load_error.clone()), (1, None));
+            ws.selection = Selection::All;
+            ws.expanded.insert("e1".into());
+        });
+        for gone in [false, true] {
+            draw("editing while it changes elsewhere", &mut |ws, window, cx| {
+                ws.devices_ui.view.status = Status::Current;
+                ws.data = data();
+                ws.start_edit("e1", window, cx);
+                ws.data.entries[0].due = Some("2027-01-04".into());
+                if gone {
+                    ws.data.entries.clear();
+                }
+            });
+        }
+        draw("page, not paired", &mut |ws, _, _| {
+            (ws.edit, ws.data) = (None, data());
+            ws.devices_ui.view.status = Status::Off;
+        });
+        draw("page, not paired", &mut |ws, _, cx| ws.open_devices(cx));
+        draw("a wrong code", &mut |ws, window, cx| {
+            ws.devices_ui.code.clone().update(cx, |s, cx| s.set_value("MP1-NEIN", window, cx));
+            ws.enter_code(window, cx);
+            assert!(ws.devices_ui.error.is_some());
+        });
+        for stage in [Stage::Ask, Stage::Elsewhere] {
+            draw("asking", &mut |ws, _, _| (ws.devices_ui.stage, ws.devices_ui.busy) = (stage, stage == Stage::Elsewhere));
+        }
+
+        let device = |id: &str, waiting, this| Device { id: id.into(), name: format!("Gerät {id}"), seen: 1, waiting, this };
+        let devices = vec![device("a", false, true), device("b", false, false), device("c", true, false)];
+        for status in [
+            Status::WaitingForApproval,
+            Status::Connecting,
+            Status::Current,
+            Status::Offline("Kein Netz.".into()),
+            Status::Lost("Entfernt.".into()),
+            Status::AskAboutLoss { gone: 30, total: 40 },
+        ] {
+            draw(&format!("{status:?}"), &mut |ws, _, _| {
+                let u = &mut ws.devices_ui;
+                u.view = View { status: status.clone(), devices: devices.clone(), direct: Some(false), pending: 3, last_sync: 1, ..Default::default() };
+                (u.busy, u.models, u.sure) = (false, vec!["klein".into(), "gross".into()], Some(Sure::Unpair));
+                (u.key, u.key_is_new) = (Some("ABCD-EFGH".into()), status == Status::Current);
+                let text = format!("MP1-{}", "A7".repeat(120));
+                u.offer = Some(Offer { qr: qr(&text), text, until: Instant::now() + Duration::from_secs(600), devices: 3 });
+                assert_eq!(ops::same_topics(&ws.data).len(), 1);
+            });
+        }
+        draw("team AI", &mut |ws, _, cx| {
+            ws.use_team_ai(true, cx);
+            assert_eq!(ws.settings.active_provider(), "gateway");
+        });
+        for tab in [SettingsTab::General, SettingsTab::Providers, SettingsTab::Devices] {
+            draw("settings with the team AI", &mut |ws, _, _| ws.settings_tab = tab);
+        }
+        draw("main view with a notice", &mut |ws, _, _| {
+            ws.settings_open = false;
+            ws.devices_ui.view.status = Status::AskAboutLoss { gone: 30, total: 40 };
+            assert!(ws.devices_notice().is_some());
+        });
+        draw("chat", &mut |ws, _, _| ws.chat_open = true);
+        draw("a version taken", &mut |ws, _, _| {
+            ws.chat_open = false;
+            if let Some(e) = ws.data.entries.first_mut() {
+                settle(e, "v1", true);
+                settle(e, "v3", false);
+                assert_eq!((e.title.as_str(), e.bullets.len()), ("Hecke stutzen", 0));
+            }
+        });
+        draw("back to the AI from before", &mut |ws, _, cx| {
+            ws.use_team_ai(false, cx);
+            assert_ne!(ws.settings.active_provider(), "gateway");
+        });
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
