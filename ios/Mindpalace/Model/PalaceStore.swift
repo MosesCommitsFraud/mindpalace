@@ -17,6 +17,7 @@ final class PalaceStore {
     /// The figures of what has no topic.
     private(set) var unsorted = Topic(id: "")
     private(set) var people: [Person] = []
+    var me: Person? { people.first(where: \.isMe) }
     private(set) var trash: [TrashItem] = []
     private(set) var counts: [EntryFilter: Int] = [:]
     private(set) var chat: [ChatMessage] = []

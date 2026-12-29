@@ -36,9 +36,7 @@ struct TopicsView: View {
         .animation(.default, value: store.topics)
         .navigationTitle("Themen")
         .pageHead(search: $query, isSearching: $searching, prompt: "Themen durchsuchen") {
-            Text("Themen")
-                .font(.ui(.title, weight: .bold))
-                .accessibilityAddTraits(.isHeader)
+            PageTitle("Themen")
         } actions: {
             Button { editing = TopicDraft() } label: { RoundIcon(icon: "folder.badge.plus", style: .glass) }
                 .buttonStyle(.plain)

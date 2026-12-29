@@ -28,9 +28,10 @@ Einmalig: `ios/Config/Local.example.xcconfig` nach `Local.xcconfig` kopieren, Te
 mit derselben Bundle-ID in App Store Connect anlegen. In Xcode muss ein Konto dieses Teams angemeldet sein.
 
 In Xcode als Ziel *Any iOS Device* wählen, dann *Product → Archive* und im Organizer *Distribute App → App Store Connect*.
-Xcode baut dabei zuerst den Rust-Kern, falls sich in `crates/` etwas geändert hat. Die Build-Nummer ist die Uhrzeit in UTC
-und steigt damit von selbst; die Version steht als `MARKETING_VERSION` in `ios/project.yml`, nach einer Änderung dort in
-`ios/` einmal `xcodegen` ausführen. Ein Build läuft nach 90 Tagen ab.
+Xcode baut dabei zuerst den Rust-Kern, falls sich in `crates/` etwas geändert hat. Version und Build-Nummer
+stehen als `MARKETING_VERSION` und `CURRENT_PROJECT_VERSION` in `ios/project.yml`. Mit jeder Version steigt die Build-Nummer
+um eins, ebenso wenn dieselbe Version noch einmal hochgeladen wird: App Store Connect nimmt jede Nummer je Version nur
+einmal. Nach einer Änderung in `ios/` einmal `xcodegen` ausführen. Ein Build läuft nach 90 Tagen ab.
 
 Greift die App auf weitere Schnittstellen zu, für die Apple eine Begründung verlangt, gehören sie in
 `ios/Mindpalace/Resources/PrivacyInfo.xcprivacy`.

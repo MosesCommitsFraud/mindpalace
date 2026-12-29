@@ -64,22 +64,6 @@ struct PersonTag: View {
     }
 }
 
-/// The mark and the name, as at the top of the desktop app.
-struct Wordmark: View {
-    var body: some View {
-        HStack(spacing: 9) {
-            Image(.logo).resizable().frame(width: 26, height: 26)
-            Text(verbatim: "MINDPALACE")
-                .font(.ui(.body, weight: .bold))
-                .kerning(2)
-                .fixedSize()
-        }
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "Mindpalace"))
-    }
-}
-
 /// While the AI works.
 struct WorkingDots: View {
     @ScaledMetric(relativeTo: .footnote) private var size = 17

@@ -4,7 +4,7 @@ import SwiftUI
 struct UndoToast: View {
     @Environment(PalaceStore.self) private var store
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    /// The page has a bar of its own at the bottom.
+    /// The page has something of its own at the bottom.
     var aboveBar = false
 
     var body: some View {

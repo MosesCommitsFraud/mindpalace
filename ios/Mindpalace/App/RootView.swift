@@ -8,6 +8,7 @@ struct RootView: View {
     @Environment(PalaceStore.self) private var store
     @State private var tab = AppTab(rawValue: UserDefaults.standard.string(forKey: "tab") ?? "") ?? .entries
     @State private var capturing = false
+    @State private var askDraft = AskDraft()
 
     /// The round tab beside the others is a button: it opens the capture sheet and leaves the current tab where it is.
     private var selection: Binding<AppTab> {
@@ -38,6 +39,8 @@ struct RootView: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .tabViewBottomAccessory(isEnabled: tab == .ask && askDraft.isOnPage && !askDraft.isOpen) { AskField(draft: askDraft) }
+        .environment(askDraft)
         .sheet(isPresented: $capturing) {
             CaptureView(topicID: nil)
         }
@@ -141,6 +144,7 @@ final class Navigator {
 
 /// The navigation stack of one tab with all destinations and the undo message.
 private struct TabRoot<Content: View>: View {
+    @Environment(AskDraft.self) private var askDraft
     @State private var navigator = Navigator(path: Route.launchPath)
     @Namespace private var cards
     @ViewBuilder let content: Content
@@ -152,7 +156,7 @@ private struct TabRoot<Content: View>: View {
         }
         .environment(navigator)
         .environment(\.topicCards, cards)
-        .safeAreaInset(edge: .bottom) { UndoToast(aboveBar: navigator.showsEntry) }
+        .safeAreaInset(edge: .bottom) { UndoToast(aboveBar: navigator.showsEntry || askDraft.showsArrow) }
     }
 }
 
@@ -175,6 +179,7 @@ enum Route: Hashable {
         case "data": [.data]
         case "storage": [.storage]
         case "look": [.look]
+        case "about": [.about]
         default: []
         }
     }

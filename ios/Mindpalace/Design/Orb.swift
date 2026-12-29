@@ -19,7 +19,7 @@ struct Orb: View {
         self.mood = mood
         self.size = size
         self.levels = levels
-        _field = State(initialValue: OrbField(across: size < 26 ? 5 : size < 40 ? 7 : size < 60 ? 9 : 13))
+        _field = State(initialValue: OrbField(across: size < 26 ? 5 : size < 40 ? 7 : size < 60 ? 9 : size < 150 ? 13 : 17))
     }
 
     var body: some View {

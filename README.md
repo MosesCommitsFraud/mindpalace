@@ -33,7 +33,7 @@ xcodegen                    # again after adding or removing files
 open Mindpalace.xcodeproj
 ```
 
-From then on Xcode does the rest: every build first compiles what has changed in `crates/`, and *Product › Archive* gives each archive its own build number.
+From then on Xcode does the rest: every build first compiles what has changed in `crates/`.
 
 To run it on your own iPhone, copy `ios/Config/Local.example.xcconfig` to `Local.xcconfig` and enter your team and bundle ID.
 

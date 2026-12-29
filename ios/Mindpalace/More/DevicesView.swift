@@ -40,6 +40,10 @@ struct DevicesView: View {
         List {
             if store.sync.isPaired {
                 StatusSection(sync: store.sync)
+                // a device that has just joined first gets to know who it belongs to
+                if store.me != nil || store.sync.status == .current {
+                    MeSection(me: store.me, people: store.people)
+                }
                 if !store.sync.devices.isEmpty {
                     DeviceSection(devices: store.sync.devices)
                 }
@@ -115,6 +119,55 @@ private struct StatusSection: View {
             GroupHeader(title: "Abgleich")
         }
         .plateRow()
+    }
+}
+
+/// Who the devices belong to. The operator of the gateway sees this name beside them.
+private struct MeSection: View {
+    @Environment(PalaceStore.self) private var store
+    let me: Person?
+    let people: [Person]
+    @State private var editing: PersonDraft?
+
+    var body: some View {
+        Section {
+            Group {
+                if let me {
+                    Button { editing = PersonDraft(me) } label: {
+                        HStack(spacing: 12) {
+                            PersonTag(code: me.id, style: .footnote)
+                            Text(verbatim: me.name)
+                            Spacer()
+                            Text("Bearbeiten").foregroundStyle(.inkMuted)
+                        }
+                        .contentShape(.rect)
+                    }
+                } else if people.isEmpty {
+                    Button("Namen festlegen") { editing = PersonDraft(isMe: true) }
+                } else {
+                    Menu("Namen festlegen") {
+                        ForEach(people) { person in
+                            Button { choose(person) } label: { Text(verbatim: person.name.isEmpty ? person.id : person.name) }
+                        }
+                        Divider()
+                        Button("Neue Person", systemImage: "plus") { editing = PersonDraft(isMe: true) }
+                    }
+                }
+            }
+            .sheet(item: $editing) { PersonEditor(draft: $0) }
+        } header: {
+            GroupHeader(title: "Das bin ich")
+        } footer: {
+            GroupFooter(text: me == nil ? "Unter diesem Namen sieht dich, wer das Gateway betreibt. Ohne Namen stehen dort nur deine Geräte." : "Unter diesem Namen sieht dich, wer das Gateway betreibt.")
+        }
+        .plateRow()
+    }
+
+    private func choose(_ person: Person) {
+        var me = person
+        me.isMe = true
+        // the code stays the same, which is all that saving can refuse
+        try? store.savePerson(person.id, me)
     }
 }
 

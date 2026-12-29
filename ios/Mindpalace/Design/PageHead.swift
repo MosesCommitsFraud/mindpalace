@@ -16,6 +16,20 @@ extension View {
     }
 }
 
+struct PageTitle: View {
+    let title: LocalizedStringKey
+
+    init(_ title: LocalizedStringKey) {
+        self.title = title
+    }
+
+    var body: some View {
+        Text(title)
+            .font(.ui(.title, weight: .bold))
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
 private struct PageHead<Title: View, Actions: View, Below: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var query: String

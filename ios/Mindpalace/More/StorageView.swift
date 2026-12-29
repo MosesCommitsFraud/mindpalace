@@ -24,7 +24,7 @@ struct StorageView: View {
                 } header: {
                     GroupHeader(title: "Auf dem Server")
                 } footer: {
-                    if info.server != nil { GroupFooter(text: "Einträge, Dateien und ihre Namen liegen dort verschlüsselt. Wer das Gateway betreibt, legt die Grenze fest, sieht Größe und Art der Dateien und kann sie dort löschen.") }
+                    if info.server != nil { GroupFooter(text: "Einträge, Dateien und ihre Namen liegen dort verschlüsselt. Wer das Gateway betreibt, legt die Grenze fest und kann Dateien löschen. Sichtbar sind dort Größe und Art der Dateien, die Namen deiner Geräte und dein Name aus „Das bin ich“.") }
                 }
                 .plateRow()
             }

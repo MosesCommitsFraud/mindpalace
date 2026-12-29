@@ -137,23 +137,36 @@ struct NothingToSend: ViewModifier {
     }
 }
 
-/// Small capitals in mono, the label over every group on the PC too.
+/// The name over every group: a bubble of the same glass as everything around it, but calm, because it cannot be touched.
 struct GroupHeader: View {
-    let title: LocalizedStringResource
-    var color = Color.inkMuted
+    let title: Text
+    var color = Color.ink
     var count: Int?
 
+    init(title: LocalizedStringResource, color: Color = .ink, count: Int? = nil) {
+        (self.title, self.color, self.count) = (Text(title), color, count)
+    }
+
+    init(verbatim title: String) {
+        self.title = Text(verbatim: title)
+    }
+
     var body: some View {
-        HStack(spacing: 8) {
-            Text(title)
-                .textCase(.uppercase)
-                .kerning(0.9)
+        HStack(spacing: 7) {
+            title
             if let count {
-                Text(count, format: .number).opacity(0.65)
+                Text(count, format: .number)
+                    .monospacedDigit()
+                    .fontWeight(.regular)
+                    .foregroundStyle(color == .ink ? .inkMuted : color)
             }
         }
-        .font(.mono(.caption, weight: .medium))
+        .textCase(nil)
+        .font(.ui(.subheadline, weight: .semibold))
         .foregroundStyle(color)
+        .padding(.horizontal, 13)
+        .padding(.vertical, 6)
+        .glassEffect(.regular, in: .capsule)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
