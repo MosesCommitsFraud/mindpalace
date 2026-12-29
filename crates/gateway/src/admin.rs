@@ -27,6 +27,13 @@ pub const TEAM_PEOPLE: i64 = 20;
 pub const AI_PER_HOUR: usize = 300;
 pub const MAX_DEVICES: i64 = 20;
 
+impl Person {
+    /// How to call them: the operator's note, their own name, or else the first device.
+    pub fn called(&self) -> &str {
+        [&self.label, &self.name].into_iter().find(|n| !n.is_empty()).or(self.devices.first().map(|d| &d.name)).map_or("(no name)", |n| n)
+    }
+}
+
 impl Settings {
     fn check(&self) -> Result<()> {
         let within = |name: &str, v: Option<i64>, min: i64, max: i64| match v {
@@ -41,11 +48,14 @@ impl Settings {
     }
 }
 
-/// One palace. Its owner is known to the gateway only by the names of the devices and what the operator noted.
+/// One palace.
 #[derive(Debug, Clone, Serialize)]
 pub struct Person {
     pub id: String,
+    /// What the operator noted; goes before `name`.
     pub label: String,
+    /// Who the owner says to be: the person marked as "Ich" in their palace.
+    pub name: String,
     /// The team code it was opened with.
     pub via: String,
     pub created: i64,
@@ -152,8 +162,8 @@ impl Store {
         let mut q = db.prepare(
             "SELECT p.id, p.created, coalesce(i.label,''), coalesce(i.via,''), i.limit_mb,
                 (SELECT count(*) FROM files WHERE palace=p.id), (SELECT coalesce(sum(length(data)),0) FROM pieces WHERE palace=p.id),
-                (SELECT count(*) FROM file_info WHERE palace=p.id AND removed>0)
-             FROM palaces p LEFT JOIN palace_info i ON i.palace=p.id ORDER BY p.created, p.id",
+                (SELECT count(*) FROM file_info WHERE palace=p.id AND removed>0), coalesce(n.name,'')
+             FROM palaces p LEFT JOIN palace_info i ON i.palace=p.id LEFT JOIN palace_names n ON n.palace=p.id ORDER BY p.created, p.id",
         )?;
         let mut out: Vec<Person> = q
             .query_map([], |r| {
@@ -167,6 +177,7 @@ impl Store {
                     file_count: r.get::<_, i64>(5)? as u64,
                     files: r.get::<_, i64>(6)? as u64,
                     removed_count: r.get::<_, i64>(7)? as u64,
+                    name: r.get(8)?,
                     entries: 0,
                     seen: devices.iter().map(|d| d.seen).max().unwrap_or(0),
                     devices,
@@ -357,6 +368,40 @@ mod tests {
         s.delete_files(P, &["f".into()]).unwrap();
         s.drop_files("a", &["f".into()]).unwrap();
         assert!(s.files_of(Some(P)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn people_are_called_by_their_own_name() {
+        let s = Store::in_memory().unwrap();
+        two(&s);
+        let called = || s.people().unwrap().iter().find(|p| p.id == P).unwrap().called().to_string();
+        assert_eq!(called(), "iPhone A");
+        s.introduce("a", " Anna\nBerg ").unwrap();
+        assert_eq!(called(), "AnnaBerg");
+        s.set_person(P, Some("Anna (Vertrieb)"), None).unwrap();
+        assert_eq!(called(), "Anna (Vertrieb)");
+        s.set_person(P, Some(""), None).unwrap();
+        // a new key does not make a stranger of them
+        const N: &str = "NNNNNNNNNNNNNNNNNNNNNNNNNN";
+        s.rekey("a", N).unwrap();
+        assert_eq!(s.people().unwrap().iter().find(|p| p.id == N).unwrap().name, "AnnaBerg");
+        s.introduce("a", "").unwrap();
+        assert!(s.people().unwrap().iter().all(|p| p.name.is_empty()));
+        assert_eq!(s.introduce("x", "X").unwrap_err().0, ErrorCode::NotPaired);
+    }
+
+    #[test]
+    fn a_team_code_can_be_shown_again() {
+        let s = Store::in_memory().unwrap();
+        let (c, t) = s.team_code("Team", 5, 0).unwrap();
+        assert_eq!(s.team_code_text(&t.id.to_uppercase()).unwrap(), (c, t.clone()));
+        // from an older gateway
+        s.db().execute("DELETE FROM team_code_texts", []).unwrap();
+        assert!(!s.team_codes().unwrap()[0].kept && s.team_code_text(&t.id).unwrap_err().to_string().contains("0.5"));
+        let (_, t) = s.team_code("Weg", 5, 0).unwrap();
+        s.revoke_team_code(&t.id).unwrap();
+        assert_eq!(s.db().query_row("SELECT count(*) FROM team_code_texts", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        assert!(s.team_code_text(&t.id).is_err());
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use crate::admin::{self, Settings};
 use crate::config::Config;
-use crate::server::{invite, log, team_code, utc};
+use crate::server::{invite, log, team_code, team_code_again, utc};
 use crate::store::Store;
 use anyhow::{Result, bail};
 use base64::Engine;
@@ -174,7 +174,7 @@ impl Tools {
         if self.config.admin_tools {
             t.push(json!({ "name": "create_invitation", "description": "Creates a code that lets the first device of a person use this gateway. Valid once, for one hour. Only for the operator; whoever has the code gets in.",
                 "inputSchema": none, "annotations": { "readOnlyHint": false, "destructiveHint": false } }));
-            t.push(json!({ "name": "create_team_code", "description": "Creates one code for several people. Everyone who enters it in Mindpalace gets a separate, private palace and can use the AI of this gateway. The code is shown only this once. Only for the operator; whoever has the code gets in.",
+            t.push(json!({ "name": "create_team_code", "description": "Creates one code for several people. Everyone who enters it in Mindpalace gets a separate, private palace and can use the AI of this gateway. show_team_code shows it again. Only for the operator; whoever has the code gets in.",
                 "inputSchema": { "type": "object", "properties": {
                     "days": { "type": "string", "description": "How many days the code is valid, up to 3650; 0 = without end. Default: 365" },
                     "people": { "type": "string", "description": "How many people can use it, 1 to 1000. Default: 20" },
@@ -203,8 +203,11 @@ impl Tools {
                 json!({ "storage_limit_mb": { "type": "string", "description": "Storage per person in MB" }, "max_devices": { "type": "string", "description": "Devices per person" }, "ai_per_hour": { "type": "string", "description": "Requests to the AI per device and hour" },
                     "team_days": { "type": "string", "description": "Days a new team code is valid, 0 = without end" }, "team_people": { "type": "string", "description": "People a new team code is for" } }), &[], false));
             t.push(tool("compact_storage", "Gives the room of deleted data back to the disk. Devices wait for a moment.", json!({}), &[], false));
-            t.push(json!({ "name": "list_team_codes", "description": "Lists the team codes with their id, how often they were used and when they expire. The codes themselves are not stored.",
+            t.push(json!({ "name": "list_team_codes", "description": "Lists the team codes with their id, how often they were used and when they expire. show_team_code shows a code itself.",
                 "inputSchema": none, "annotations": { "readOnlyHint": true } }));
+            t.push(json!({ "name": "show_team_code", "description": "Shows a team code again, to pass it on to more people. Only for the operator; whoever has the code gets in.",
+                "inputSchema": { "type": "object", "properties": { "code": { "type": "string", "description": "Id from list_team_codes" } }, "required": ["code"], "additionalProperties": false },
+                "annotations": { "readOnlyHint": true } }));
             t.push(json!({ "name": "revoke_team_code", "description": "Withdraws a team code: nobody else gets in with it. Devices that are paired already stay. Only for the operator.",
                 "inputSchema": { "type": "object", "properties": { "code": { "type": "string", "description": "Id from list_team_codes" } }, "required": ["code"], "additionalProperties": false },
                 "annotations": { "readOnlyHint": false, "destructiveHint": true } }));
@@ -278,7 +281,7 @@ impl Tools {
         text.extend(people.iter().map(|p| {
             let names = p.devices.iter().map(|d| d.name.as_str()).collect::<Vec<_>>().join(", ");
             let of = p.limit_mb.or(set.storage_limit_mb).unwrap_or(preset);
-            format!("{}  {}  devices: {names}  {} of {of} MB, {} files", p.id, if p.label.is_empty() { "(no name)" } else { &p.label }, size(p.entries + p.files), p.file_count)
+            format!("{}  {}  devices: {names}  {} of {of} MB, {} files", p.id, p.called(), size(p.entries + p.files), p.file_count)
         }));
         Ok(Answer::text(text.join("\n")).data(json!({
             "version": env!("CARGO_PKG_VERSION"), "running": self.running.word(), "now": crate::store::now(), "disk": disk,
@@ -286,7 +289,7 @@ impl Tools {
             "kinds": kinds.iter().map(|(g, (size, count))| json!({ "group": g, "size": size, "count": count })).collect::<Vec<_>>(),
             "people": people, "settings": set,
             "presets": { "storage_limit_mb": preset, "max_devices": admin::MAX_DEVICES, "ai_per_hour": admin::AI_PER_HOUR, "team_days": admin::TEAM_DAYS, "team_people": admin::TEAM_PEOPLE },
-            "team_codes": self.store.team_codes()?.iter().map(|t| json!({ "id": t.id, "label": t.label, "people": t.people, "used": t.used, "created": t.created,
+            "team_codes": self.store.team_codes()?.iter().map(|t| json!({ "id": t.id, "label": t.label, "people": t.people, "used": t.used, "created": t.created, "kept": t.kept,
                 "expires": if t.expires >= admin::NEVER { None } else { Some(t.expires) } })).collect::<Vec<_>>(),
         })))
     }
@@ -364,11 +367,16 @@ impl Tools {
                 let (t, info) = team_code(&self.store, label, number(args, "people", set.team_people.unwrap_or(admin::TEAM_PEOPLE))?, number(args, "days", set.team_days.unwrap_or(admin::TEAM_DAYS))?)?;
                 let code = t.to_text();
                 Answer::text(format!(
-                        "Team code \"{}\" for {} people, valid {}. Everyone opens Mindpalace, goes to Mehr › Geräte (More › Devices) and scans or pastes it. Each person gets a palace of their own. Further devices of the same person are added on their first device, not with this code.\n\nThis code is not shown again. To withdraw it: revoke_team_code {}\n\n{code}",
-                        info.label, info.people, until(info.expires), info.id
+                        "Team code \"{}\" for {} people, valid {}. Everyone opens Mindpalace, goes to Mehr › Geräte (More › Devices) and scans or pastes it. Each person gets a palace of their own. Further devices of the same person are added on their first device, not with this code.\n\nTo show it again: show_team_code {}. To withdraw it: revoke_team_code {}\n\n{code}",
+                        info.label, info.people, until(info.expires), info.id, info.id
                     ))
                     .code(&code)?
                     .data(json!({ "code": code, "id": info.id }))
+            }
+            "show_team_code" if self.config.admin_tools => {
+                let (t, info) = team_code_again(&self.store, text_of(args, "code")?)?;
+                let code = t.to_text();
+                Answer::text(format!("Team code \"{}\", used {} of {}, valid {}.\n\n{code}", info.label, info.used, info.people, until(info.expires))).code(&code)?.data(json!({ "code": code, "id": info.id }))
             }
             "list_team_codes" if self.config.admin_tools => Answer::text(self.team_codes()?),
             "revoke_team_code" if self.config.admin_tools => {
@@ -491,6 +499,8 @@ mod tests {
         let c = call("create_team_code", json!({ "label": "Neu", "people": 3, "days": 0 })).await;
         assert!(mindpalace_link::Ticket::parse(c["code"].as_str().unwrap()).is_some());
         call("update_team_code", json!({ "code": c["id"], "days": 30 })).await;
+        assert_eq!(call("show_team_code", json!({ "code": c["id"] })).await, c);
+        assert_eq!(call("storage_overview", json!({})).await["team_codes"][1]["kept"], true);
         assert!(call("create_invitation", json!({})).await["code"].is_string());
         call("compact_storage", json!({})).await;
         call("delete_person", json!({ "person": P })).await;
@@ -506,7 +516,7 @@ mod tests {
         let ask = |m: &str, p: Value| json!({ "jsonrpc": "2.0", "id": 1, "method": m, "params": p });
         assert_eq!(t.handle(&ask("initialize", json!({ "protocolVersion": "2025-06-18" }))).await.unwrap()["result"]["protocolVersion"], "2025-06-18");
         assert!(t.handle(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).await.is_none());
-        assert_eq!(t.handle(&ask("tools/list", json!({}))).await.unwrap()["result"]["tools"].as_array().unwrap().len(), 16);
+        assert_eq!(t.handle(&ask("tools/list", json!({}))).await.unwrap()["result"]["tools"].as_array().unwrap().len(), 17);
         let s = t.handle(&ask("tools/call", json!({ "name": "gateway_status" }))).await.unwrap();
         assert!(s["result"]["content"][0]["text"].as_str().unwrap().contains("AI_BASE_URL"));
         // team codes: numbers may arrive as text

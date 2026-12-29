@@ -78,6 +78,13 @@ impl Replica {
         self.regs.is_empty()
     }
 
+    /// Whose palace it is: the name of the person marked as "Ich", or their initials; empty when nobody is marked.
+    pub fn owner(&self) -> String {
+        let Some(code) = self.value("m", "me").as_str().filter(|c| !c.is_empty()) else { return String::new() };
+        let name = self.value(&format!("p/{code}"), "info").get("name").and_then(Value::as_str).unwrap_or("").trim();
+        if name.is_empty() { code } else { name }.into()
+    }
+
     fn tick(&mut self, now_ms: i64) -> Stamp {
         let now = now_ms.max(0) as u64;
         self.clock = if now > self.clock.0 { (now, 0) } else { (self.clock.0, self.clock.1 + 1) };

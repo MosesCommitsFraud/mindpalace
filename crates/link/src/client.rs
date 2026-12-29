@@ -53,13 +53,15 @@ pub struct Link {
     endpoint: Endpoint,
     gateway: Gateway,
     conn: Mutex<Option<Connection>>,
+    /// The name this connection has already told the gateway.
+    told: Mutex<Option<String>>,
 }
 
 impl Link {
     /// Prepares the connection; it is made with the first request.
     pub async fn new(secret: &[u8; 32], gateway: Gateway) -> Result<Self, LinkError> {
         let endpoint = net::bind(secret, gateway.reach, gateway.relay.as_deref(), vec![]).await.map_err(offline)?;
-        Ok(Self { endpoint, gateway, conn: Mutex::new(None) })
+        Ok(Self { endpoint, gateway, conn: Mutex::new(None), told: Mutex::new(None) })
     }
 
     pub async fn close(&self) {
@@ -89,6 +91,8 @@ impl Link {
             .map_err(|_| offline(tr!("keine Antwort", "no answer")))?
             .map_err(offline)?;
         *slot = Some(c.clone());
+        // it may be a newer gateway by now
+        *self.told.lock().await = None;
         Ok(c)
     }
 
@@ -139,11 +143,13 @@ impl Link {
     }
 
     pub async fn redeem(&self, code: &str, palace: &str, name: &str) -> Result<(), LinkError> {
+        *self.told.lock().await = None;
         self.done(Request::Redeem { code: code.into(), palace: palace.into(), name: name.into() }).await
     }
 
     /// True once the other device has agreed; ask again until then.
     pub async fn join(&self, code: &str, palace: &str, name: &str) -> Result<bool, LinkError> {
+        *self.told.lock().await = None;
         match self.call(Request::Join { code: code.into(), palace: palace.into(), name: name.into() }).await? {
             Reply::Done => Ok(true),
             Reply::Waiting => Ok(false),
@@ -247,6 +253,21 @@ impl Link {
     /// Tells the kinds of files that are stored already. Refused with `Version` by a gateway before 0.4.
     pub async fn describe_files(&self, files: Vec<(String, String)>) -> Result<(), LinkError> {
         self.done(Request::DescribeFiles { files }).await
+    }
+
+    /// Tells the operator whose palace this is, once per connection and when it changes. A gateway before 0.5 cannot
+    /// note it, which is no reason to ask it again and again.
+    pub async fn introduce(&self, name: String) -> Result<(), LinkError> {
+        if self.told.lock().await.as_ref() == Some(&name) {
+            return Ok(());
+        }
+        match self.done(Request::Introduce { name: name.clone() }).await {
+            // without the name everything else still works
+            Ok(()) | Err(LinkError::Refused { .. }) => {}
+            Err(e) => return Err(e),
+        }
+        *self.told.lock().await = Some(name);
+        Ok(())
     }
 
     /// The encrypted piece and how many the file has; None when the gateway does not have it.

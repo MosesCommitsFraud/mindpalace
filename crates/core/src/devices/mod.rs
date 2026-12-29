@@ -946,6 +946,9 @@ impl Side for PcSide {
     fn everything(&self) -> Vec<Change> {
         self.with(|r| r.snapshot())
     }
+    fn owner(&self) -> String {
+        self.with(|r| r.owner())
+    }
     fn start_over(&self) {
         self.with(|r| {
             r.outbox = r.snapshot();

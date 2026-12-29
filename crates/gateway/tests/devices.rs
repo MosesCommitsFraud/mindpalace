@@ -58,6 +58,9 @@ impl Side for Phone {
     fn everything(&self) -> Vec<Change> {
         self.state.lock().unwrap().1.snapshot()
     }
+    fn owner(&self) -> String {
+        self.state.lock().unwrap().1.owner()
+    }
     fn start_over(&self) {
         let mut s = self.state.lock().unwrap();
         s.1.outbox = s.1.snapshot();

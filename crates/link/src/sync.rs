@@ -13,6 +13,8 @@ pub trait Side: Send + Sync {
     fn confirm(&self, n: usize);
     fn receive(&self, changes: Vec<Change>, cursor: u64);
     fn everything(&self) -> Vec<Change>;
+    /// Whose palace it is, see [`mindpalace_sync::Replica::owner`].
+    fn owner(&self) -> String;
     /// The gateway has less than it once had (an older backup): send everything again.
     fn start_over(&self);
 }
@@ -71,5 +73,5 @@ pub async fn round(link: &Link, key: &PalaceKey, side: &dyn Side) -> Result<(), 
             link.snapshot(upto, data).await?;
         }
     }
-    Ok(())
+    link.introduce(side.owner()).await
 }

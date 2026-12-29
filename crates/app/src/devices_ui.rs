@@ -574,6 +574,7 @@ impl Workspace {
                 vec![
                     setting_row(tr!("Deine Einträge", "Your entries"), Some(tr!("Sie verlassen diesen PC nur verschlüsselt. Lesen können sie allein deine eigenen Geräte.", "They leave this PC only encrypted. Only your own devices can read them.").into()), None, None, &t),
                     setting_row(tr!("Fragen an die Team-KI", "Questions to the team AI"), Some(tr!("Was du der KI schickst, liest das Modell deines Teams im Klartext. Angehängte Dateien bleiben hier.", "What you send to the AI is read by your team's model in plain text. Attached files stay here.").into()), None, None, &t),
+                    setting_row(tr!("Was dein Admin sieht", "What your admin sees"), Some(tr!("Deinen Namen, die Namen deiner Geräte und wie viel Platz du brauchst.", "Your name, the names of your devices and how much room you take.").into()), None, None, &t),
                 ],
                 &t,
             )
@@ -656,6 +657,33 @@ impl Workspace {
         };
         let pending = (v.pending > 0 && v.status != Status::Current).then(|| div().child(trf!("{} Änderungen warten", "{} changes waiting", v.pending)).into_any_element());
         out.push(section(tr!("Abgleich", "Sync"), vec![setting_row(title, Some(detail), v.save_error.clone().map(|e| div().text_color(t.destructive_foreground).child(e).into_any_element()).or(pending), control, &t)], &t).into_any_element());
+
+        // who this is, for the operator of the gateway
+        let me = self.data.me.clone();
+        let name = me.as_ref().map(|c| self.data.assignee_info.get(c).map(|i| i.name.trim()).filter(|n| !n.is_empty()).unwrap_or(c).to_string());
+        out.push(
+            section(
+                tr!("Ich", "Me"),
+                vec![setting_row(
+                    name.unwrap_or_else(|| tr!("Noch kein Name", "No name yet").into()),
+                    Some(tr!("So sieht dich dein Admin am Gateway. Ohne Namen stehen dort nur deine Geräte.", "This is how your admin sees you at the gateway. Without a name, only the names of your devices are visible there.").into()),
+                    None,
+                    Some(
+                        plain("dev-me", if me.is_some() { tr!("Ändern", "Change") } else { tr!("Festlegen", "Set") }, cx)
+                            .on_click(cx.listener(move |ws, _, window, cx| {
+                                ws.open_person_editor(me.as_deref(), window, cx);
+                                if let Some(pe) = ws.person_edit.as_mut() {
+                                    pe.is_me = true;
+                                }
+                            }))
+                            .into_any_element(),
+                    ),
+                    &t,
+                )],
+                &t,
+            )
+            .into_any_element(),
+        );
 
         // devices
         let mut rows = vec![];

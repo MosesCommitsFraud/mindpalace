@@ -20,7 +20,7 @@ Startet das Mindpalace-Gateway in einem eigenen Container: verschlüsselter Abgl
 | `gateway_status` | Läuft es, sind KI und Sprachmodell erreichbar, was fehlt |
 | `create_invitation` | Einmal-Code für das erste Gerät eines Nutzers. Nur für Betreiber |
 | `create_team_code` | Ein Code für mehrere Personen, jede bekommt einen eigenen Palace. Nur für Betreiber |
-| `list_team_codes`, `revoke_team_code` | Teamcodes ansehen und zurückziehen. Nur für Betreiber |
+| `list_team_codes`, `show_team_code`, `revoke_team_code` | Teamcodes ansehen, wieder anzeigen und zurückziehen. Nur für Betreiber |
 | `update_team_code` | Teamcode verlängern oder für mehr Personen öffnen. Nur für Betreiber |
 | `storage_overview`, `list_files` | Belegter Speicher pro Person, Dateien mit Größe und Art, nie Namen oder Inhalte. Nur für Betreiber |
 | `delete_files`, `allow_files` | Dateien löschen und wieder zulassen. Nur für Betreiber |

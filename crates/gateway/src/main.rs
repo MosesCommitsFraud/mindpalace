@@ -24,6 +24,7 @@ gateway [--config gateway.toml] <command>
   team-code [people] [days] [label]
                    one code for several people, each with a palace of their own; 20 people and 365 days if left out, 0 days = without end
   team-codes       list the team codes
+  show-team-code <id>
   revoke-team-code <id>
   devices          list the paired devices
   revoke <id>      remove a device
@@ -167,7 +168,7 @@ async fn run(command: &str, args: &[String], config: Config) -> Result<()> {
     if command == "check" {
         return check(&config).await;
     }
-    if !matches!(command, "serve" | "mcp" | "invite" | "team-code" | "team-codes" | "revoke-team-code" | "devices" | "revoke" | "status") {
+    if !matches!(command, "serve" | "mcp" | "invite" | "team-code" | "team-codes" | "show-team-code" | "revoke-team-code" | "devices" | "revoke" | "status") {
         bail!("unknown command {command}\n\n{HELP}");
     }
     let store = Arc::new(Store::open(&config.data)?);
@@ -217,9 +218,10 @@ async fn run(command: &str, args: &[String], config: Config) -> Result<()> {
             let label = args.get(3..).unwrap_or_default().join(" ");
             let (t, info) = server::team_code(&store, &label, n(1, "people", set.team_people.unwrap_or(TEAM_PEOPLE))?, n(2, "days", set.team_days.unwrap_or(TEAM_DAYS))?)?;
             show(&t)?;
-            println!("\"{}\": for {} people, valid {}. Not shown again. To withdraw it: gateway revoke-team-code {}", info.label, info.people, mcp::until(info.expires), info.id);
+            println!("\"{}\": for {} people, valid {}. To show it again: gateway show-team-code {}. To withdraw it: gateway revoke-team-code {}", info.label, info.people, mcp::until(info.expires), info.id, info.id);
         }
         "team-codes" => println!("{}", tools.team_codes()?),
+        "show-team-code" => println!("{}", server::team_code_again(&store, args.get(1).context("which code? gateway show-team-code <id>")?)?.0.to_text()),
         "revoke-team-code" => {
             let id = args.get(1).context("which code? gateway revoke-team-code <id>")?;
             if !store.revoke_team_code(id)? {

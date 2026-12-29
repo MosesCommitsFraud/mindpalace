@@ -131,6 +131,9 @@ impl Side for PhoneSide {
     fn everything(&self) -> Vec<Change> {
         self.0.lock().replica.as_ref().map_or(vec![], Replica::snapshot)
     }
+    fn owner(&self) -> String {
+        self.0.lock().replica.as_ref().map(Replica::owner).unwrap_or_default()
+    }
     fn start_over(&self) {
         if let Some(r) = &mut self.0.lock().replica {
             r.outbox = r.snapshot();

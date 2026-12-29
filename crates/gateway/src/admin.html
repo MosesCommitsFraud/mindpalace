@@ -16,7 +16,6 @@
   --line: var(--color-border-primary, light-dark(#e2e2e2, #3a3a3d));
   --accent: var(--color-ring-primary, light-dark(#2a78d6, #3987e5));
   --bad: var(--color-text-danger, light-dark(#b42318, #ff8a7a));
-  --good: var(--color-text-success, light-dark(#1a7f37, #56c271));
   --warn: var(--color-text-warning, light-dark(#8a5a00, #e0a83e));
   --r: var(--border-radius-md, 8px);
 }
@@ -71,8 +70,8 @@ td.wrap { overflow-wrap: anywhere }
 .gone { color: var(--muted) }
 summary { cursor: pointer; list-style: none }
 summary::-webkit-details-marker { display: none }
-summary .row::after { content: "›"; color: var(--muted); font-size: 18px; line-height: 1 }
-details[open] summary .row::after { transform: rotate(90deg) }
+summary .row::after { content: ""; width: 7px; height: 7px; margin: 0 4px; border: solid var(--muted); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg) }
+details[open] summary .row::after { transform: rotate(135deg) }
 .inside { padding: 12px 0 2px }
 @media (max-width: 520px) { .opt { display: none } }
 </style>
@@ -94,11 +93,12 @@ const DE = {
   askFiles: (n, s) => `${n === 1 ? 'Diese Datei' : `Diese ${n} Dateien`} (${s}) endgültig vom Server löschen?`,
   askFilesMore: 'Hat ein iPhone seine eigene Kopie mit „Platz schaffen“ entfernt, liegt die Datei nur noch hier und ist danach für immer weg. Geräte, die sie noch haben, behalten sie, laden sie aber nicht wieder hoch.',
   allow: 'Wieder zulassen', allowHint: 'Geräte, die die Datei noch haben, laden sie dann wieder hoch.',
-  noName: 'Ohne Namen', seen: 'zuletzt aktiv', never: 'nie', via: 'über', name: 'Name', nameHint: 'Nur für dich sichtbar', ownLimit: 'Eigene Grenze in MB', likeAll: n => `wie alle: ${n}`, save: 'Speichern', saved: 'Gespeichert.',
+  noName: 'Ohne Namen', seen: 'zuletzt aktiv', never: 'nie', via: 'über', name: 'Eigene Bezeichnung', nameHint: 'Nur für dich sichtbar. Leer = der Name, den die Person in Mindpalace unter „Das bin ich“ angibt',
+  callsSelf: n => `nennt sich ${n}`, noMe: 'Diese Person hat in Mindpalace noch nicht „Das bin ich“ gewählt, oder ihre App ist älter. Deshalb steht hier der Name des Geräts.', ownLimit: 'Eigene Grenze in MB', likeAll: n => `wie alle: ${n}`, save: 'Speichern', saved: 'Gespeichert.',
   devices: 'Geräte', noDevices: 'Kein Gerät gekoppelt.', waiting: 'wartet auf Bestätigung', remove: 'Entfernen', askDevice: n => `„${n}“ entfernen? Das Gerät behält seine Daten, gleicht aber nicht mehr ab und kann die KI nicht mehr nutzen.`,
   delPerson: 'Person löschen', askPerson: n => `Alles von „${n}“ vom Server löschen? Einträge, Dateien und gekoppelte Geräte sind danach hier weg.`, askPersonMore: 'Was auf den Geräten liegt, bleibt dort. Dateien, die nur noch auf dem Server liegen, sind für immer verloren. Danach muss die Person neu koppeln.',
   newCode: 'Neuer Team-Code', codeHint: 'Alle geben denselben Code ein, jede Person bekommt ihren eigenen, verschlüsselten Bereich und Zugang zur KI.', nameOfCode: 'Name', forPeople: 'Für wie viele Personen', valid: 'Gültig', create: 'Erstellen',
-  days: n => n === 0 ? 'Ohne Ablauf' : n === 365 ? '1 Jahr' : n === 730 ? '2 Jahre' : n === 1 ? '1 Tag' : `${n} Tage`, onlyOnce: 'Der Code wird nur jetzt angezeigt. Wer ihn hat, kommt hinein.', copy: 'Kopieren', copied: 'Kopiert', done: 'Fertig',
+  days: n => n === 0 ? 'Ohne Ablauf' : n === 365 ? '1 Jahr' : n === 730 ? '2 Jahre' : n === 1 ? '1 Tag' : `${n} Tage`, whoHas: 'Wer den Code hat, kommt hinein. Du kannst ihn hier jederzeit wieder anzeigen.', showCode: 'Code anzeigen', notKept: 'Von einer älteren Version erstellt, lässt sich nicht mehr anzeigen.', copy: 'Kopieren', copied: 'Kopiert', done: 'Fertig',
   noCodes: 'Noch keine Team-Codes.', usedOf: (a, b) => `${a} von ${b} Plätzen belegt`, until: d => `gültig bis ${d}`, noEnd: 'ohne Ablauf', expired: 'abgelaufen', full: 'aufgebraucht',
   change: 'Ändern', validNew: 'Ab heute gültig', keep: 'Unverändert', revoke: 'Zurückziehen', askRevoke: n => `„${n}“ zurückziehen? Niemand kommt mehr damit hinein. Wer schon gekoppelt ist, bleibt.`,
   single: 'Einladung für eine Person', singleHint: 'Gilt einmal und eine Stunde.', invite: 'Einladen', newDevice: 'Weitere Geräte derselben Person werden auf ihrem ersten Gerät hinzugefügt, nicht mit einem Code von hier.',
@@ -118,11 +118,12 @@ const EN = {
   askFiles: (n, s) => `Delete ${n === 1 ? 'this file' : `these ${n} files`} (${s}) from the server for good?`,
   askFilesMore: 'If an iPhone has freed its own copy, the file only exists here and is gone forever. Devices that still have it keep it, but do not upload it again.',
   allow: 'Allow again', allowHint: 'Devices that still have the file upload it again.',
-  noName: 'No name', seen: 'last active', never: 'never', via: 'via', name: 'Name', nameHint: 'Only you see it', ownLimit: 'Own limit in MB', likeAll: n => `like everybody: ${n}`, save: 'Save', saved: 'Saved.',
+  noName: 'No name', seen: 'last active', never: 'never', via: 'via', name: 'Your name for them', nameHint: 'Only you see it. Empty = the name the person gives in Mindpalace under “This is me”',
+  callsSelf: n => `calls themselves ${n}`, noMe: 'This person has not chosen “This is me” in Mindpalace yet, or their app is older. That is why the name of the device is shown here.', ownLimit: 'Own limit in MB', likeAll: n => `like everybody: ${n}`, save: 'Save', saved: 'Saved.',
   devices: 'Devices', noDevices: 'No device is paired.', waiting: 'waits for approval', remove: 'Remove', askDevice: n => `Remove “${n}”? The device keeps its data, but no longer syncs and can no longer use the AI.`,
   delPerson: 'Delete person', askPerson: n => `Delete everything of “${n}” from the server? Entries, files and paired devices are then gone here.`, askPersonMore: 'What is on the devices stays there. Files that only exist on the server are lost forever. The person has to pair again.',
   newCode: 'New team code', codeHint: 'Everybody enters the same code; each person gets a private, encrypted space and access to the AI.', nameOfCode: 'Name', forPeople: 'For how many people', valid: 'Valid', create: 'Create',
-  days: n => n === 0 ? 'Without end' : n === 365 ? '1 year' : n === 730 ? '2 years' : n === 1 ? '1 day' : `${n} days`, onlyOnce: 'The code is shown only now. Whoever has it gets in.', copy: 'Copy', copied: 'Copied', done: 'Done',
+  days: n => n === 0 ? 'Without end' : n === 365 ? '1 year' : n === 730 ? '2 years' : n === 1 ? '1 day' : `${n} days`, whoHas: 'Whoever has the code gets in. You can show it here again at any time.', showCode: 'Show code', notKept: 'Created by an older version, cannot be shown any more.', copy: 'Copy', copied: 'Copied', done: 'Done',
   noCodes: 'No team codes yet.', usedOf: (a, b) => `${a} of ${b} places used`, until: d => `valid until ${d}`, noEnd: 'without end', expired: 'expired', full: 'used up',
   change: 'Change', validNew: 'Valid from today', keep: 'Unchanged', revoke: 'Withdraw', askRevoke: n => `Withdraw “${n}”? Nobody else gets in with it. Whoever is paired already stays.`,
   single: 'Invitation for one person', singleHint: 'Valid once, for one hour.', invite: 'Invite', newDevice: 'Further devices of the same person are added on their first device, not with a code from here.',
@@ -190,7 +191,7 @@ const date = s => s ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).f
 const moment = s => s ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(s * 1000) : T.never;
 const sum = (l, f) => l.reduce((a, x) => a + f(x), 0);
 const person = id => state.data.people.find(p => p.id === id);
-const nameOf = p => !p ? '?' : p.label || (p.devices[0] ? p.devices[0].name : `${T.noName} (${p.id.slice(0, 6)})`);
+const nameOf = p => !p ? '?' : p.label || p.name || (p.devices[0] ? p.devices[0].name : `${T.noName} (${p.id.slice(0, 6)})`);
 const groupOf = g => T[g || 'unknown'];
 const track = (part, whole, label) => h('div', { class: 'track', role: 'img', 'aria-label': label, title: label }, part > 0 && h('i', { style: `width:${Math.min(100, 100 * part / Math.max(whole, 1))}%` }));
 const field = (label, input, hint) => h('label', { title: hint }, h('span', null, label), input);
@@ -245,7 +246,7 @@ function confirmable(id, label, question, more, work) {
 // --- pages ---
 function overview() {
   const d = state.data, s = state.status;
-  const line = (label, text, good) => h('p', null, h('span', { class: 'muted' }, `${label}: `), h('span', { style: `color:var(--${good === undefined ? 'muted' : good ? 'good' : 'warn'})` }, good === undefined ? '' : good ? '✓ ' : '! '), text);
+  const line = (label, text, good) => h('p', null, h('span', { class: 'muted' }, `${label}: `), h('span', { style: good === false && 'color:var(--warn)' }, text));
   // the gateway says it in English; what is wrong stays in its words
   const model = (label, text) => {
     const uses = text?.match(/^reachable, uses (.*)/);
@@ -331,17 +332,18 @@ function people() {
   if (!d.people.length) return h('p', { class: 'muted' }, T.noPeople);
   return d.people.map(p => {
     const used = p.entries + p.files, limit = limitOf(p);
-    const name = h('input', { value: p.label, maxlength: 80 }), own = h('input', { type: 'number', min: 1, value: p.limit_mb ?? '', placeholder: T.likeAll(nf(everybody())) });
+    const name = h('input', { value: p.label, placeholder: p.name, maxlength: 60 }), own = h('input', { type: 'number', min: 1, value: p.limit_mb ?? '', placeholder: T.likeAll(nf(everybody())) });
     const save = () => run(() => call('set_person', { person: p.id, label: name.value, limit_mb: own.value === '' ? null : Number(own.value) }), T.saved);
     name.addEventListener('keydown', enter(save));
     own.addEventListener('keydown', enter(save));
     const el = h('details', { class: 'item' },
       h('summary', null, h('div', { class: 'row' },
-        h('div', { class: 'grow' }, h('div', null, nameOf(p)), h('div', { class: 'muted small' }, [p.label && p.devices.map(x => x.name).join(', '), p.via && `${T.via} ${p.via}`, `${T.seen} ${moment(p.seen)}`].filter(Boolean).join(' · '))),
+        h('div', { class: 'grow' }, h('div', null, nameOf(p)), h('div', { class: 'muted small' }, [p.label && p.name && p.label !== p.name && T.callsSelf(p.name), (p.label || p.name) && p.devices.map(x => x.name).join(', '), p.via && `${T.via} ${p.via}`, `${T.seen} ${moment(p.seen)}`].filter(Boolean).join(' · '))),
         h('div', { style: 'width:150px' }, track(used, limit, `${bytes(used)} ${T.of} ${bytes(limit)}`), h('div', { class: 'small muted num', style: 'margin-top:3px' }, `${bytes(used)} ${T.of} ${bytes(limit)}`)))),
       h('div', { class: 'inside' },
         h('p', { class: 'small muted', style: 'margin-bottom:10px' }, `${T.entries}: ${bytes(p.entries)} · ${T.files}: ${bytes(p.files)} (${nf(p.file_count)}) · ${T.added}: ${date(p.created)}`),
         h('div', { class: 'fields' }, field(T.name, name, T.nameHint), field(T.ownLimit, own), h('div', null, h('button', { disabled: state.busy, onclick: save }, T.save))),
+        !p.name && h('p', { class: 'small muted', style: 'margin-top:10px' }, T.noMe),
         h('h2', null, T.devices),
         p.devices.length ? p.devices.map(x => h('div', { class: 'row', style: 'padding:4px 0' },
           h('div', { class: 'grow' }, x.name, h('div', { class: 'muted small' }, x.waiting ? T.waiting : `${T.seen} ${moment(x.seen)}`)),
@@ -370,20 +372,20 @@ function shown() {
     if (!ok) await navigator.clipboard?.writeText(c.text).catch(() => {});
     copy.textContent = T.copied;
   } }, T.copy);
-  return h('div', { class: 'code' }, h('img', { src: c.image, alt: 'QR' }), h('div', null, h('b', null, c.title), h('p', { class: 'small' }, c.once ? T.singleHint : T.onlyOnce), h('code', null, c.text),
+  return h('div', { class: 'code' }, h('img', { src: c.image, alt: 'QR' }), h('div', null, h('b', null, c.title), h('p', { class: 'small' }, c.id ? T.whoHas : T.singleHint), h('code', null, c.text),
     h('div', { class: 'row' }, copy, h('button', { onclick: () => { state.code = null; render(); } }, T.done))));
 }
-function show(r, title, once) {
+function show(r, title) {
   const img = r.content.find(c => c.type === 'image');
-  state.code = { text: r.structuredContent.code, image: `data:${img.mimeType};base64,${img.data}`, title, once };
+  state.code = { text: r.structuredContent.code, image: `data:${img.mimeType};base64,${img.data}`, title, id: r.structuredContent.id };
 }
 function codes() {
   const d = state.data, days = d.settings.team_days ?? d.presets.team_days;
   const label = h('input', { placeholder: 'Team', maxlength: 80 }), count = h('input', { type: 'number', min: 1, max: 1000, value: d.settings.team_people ?? d.presets.team_people }), valid = select(validities(days), String(days));
-  const create = () => run(async () => show(await call('create_team_code', { label: label.value, people: count.value, days: valid.value }), label.value || 'Team', false));
+  const create = () => run(async () => show(await call('create_team_code', { label: label.value, people: count.value, days: valid.value }), label.value || 'Team'));
   label.addEventListener('keydown', enter(create));
   return [
-    state.code ? shown() : [
+    state.code && !d.team_codes.some(c => c.id === state.code.id) ? shown() : [
       h('h2', { style: 'margin-top:0' }, T.newCode), h('p', { class: 'muted small', style: 'margin-bottom:10px' }, T.codeHint),
       h('div', { class: 'fields' }, field(T.nameOfCode, label), field(T.forPeople, count), field(T.valid, valid), h('div', null, h('button', { class: 'main', disabled: state.busy, onclick: create }, T.create)))],
     h('h2', null, T.codes),
@@ -391,15 +393,17 @@ function codes() {
       const over = c.expires !== null && c.expires < d.now, full = c.used >= c.people, id = `c${c.id}`;
       const p = h('input', { type: 'number', min: 1, max: 1000, value: c.people }), v = select([['', T.keep], ...validities()], ''), n = h('input', { value: c.label, maxlength: 80 });
       return h('div', { class: 'item' }, h('div', { class: 'row' },
-        h('div', { class: 'grow' }, h('div', null, c.label, (over || full) && h('span', { class: 'small', style: 'color:var(--warn)' }, ` ! ${over ? T.expired : T.full}`)),
-          h('div', { class: 'muted small' }, `${T.usedOf(c.used, c.people)} · ${c.expires === null ? T.noEnd : T.until(date(c.expires))}`)),
+        h('div', { class: 'grow' }, h('div', null, c.label, (over || full) && h('span', { class: 'small', style: 'color:var(--warn)' }, ` ${over ? T.expired : T.full}`)),
+          h('div', { class: 'muted small' }, `${T.usedOf(c.used, c.people)} · ${c.expires === null ? T.noEnd : T.until(date(c.expires))}`), !c.kept && h('div', { class: 'muted small' }, T.notKept)),
+        c.kept && state.code?.id !== c.id && h('button', { disabled: state.busy, onclick: () => run(async () => show(await call('show_team_code', { code: c.id }), c.label)) }, T.showCode),
         h('button', { onclick: () => { state.open = state.open === id ? null : id; render(); } }, T.change),
         confirmable(id, T.revoke, T.askRevoke(c.label), null, () => call('revoke_team_code', { code: c.id }))),
+        state.code?.id === c.id && shown(),
         state.open === id && h('div', { class: 'inside fields' }, field(T.nameOfCode, n), field(T.forPeople, p), field(T.validNew, v),
           h('div', null, h('button', { disabled: state.busy, onclick: () => { state.open = null; run(() => call('update_team_code', { code: c.id, label: n.value, people: p.value, ...(v.value !== '' && { days: v.value }) }), T.saved); } }, T.save))));
     }),
     h('h2', null, T.single),
-    h('div', { class: 'row' }, h('p', { class: 'grow muted small' }, `${T.singleHint} ${T.newDevice}`), h('button', { disabled: state.busy, onclick: () => run(async () => show(await call('create_invitation'), T.single, true)) }, T.invite)),
+    h('div', { class: 'row' }, h('p', { class: 'grow muted small' }, `${T.singleHint} ${T.newDevice}`), h('button', { disabled: state.busy, onclick: () => run(async () => show(await call('create_invitation'), T.single)) }, T.invite)),
   ];
 }
 
@@ -420,7 +424,7 @@ function render() {
   const app = document.getElementById('app');
   app.replaceChildren(
     h('nav', { role: 'tablist' }, Object.keys(TABS).map(t => h('button', { role: 'tab', 'aria-selected': String(t === state.tab), onclick: () => go(t) }, T[t])),
-      h('button', { class: 'right', disabled: state.busy, title: T.reload, 'aria-label': T.reload, onclick: () => run(async () => {}) }, '↻')),
+      h('button', { class: 'right', disabled: state.busy, onclick: () => run(async () => {}) }, T.reload)),
     ...[state.error && h('p', { class: 'error', role: 'alert' }, state.error), state.note && h('p', { class: 'muted', role: 'status', style: 'margin-bottom:12px' }, state.note)].filter(Boolean),
     h('div', { role: 'tabpanel', 'aria-busy': String(state.busy) }, state.data ? TABS[state.tab]() : !state.error && h('p', { class: 'muted' }, T.loading)));
   // the button that asked is gone: the keyboard goes on in the question, where Enter must not delete at once

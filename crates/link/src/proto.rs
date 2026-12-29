@@ -74,12 +74,14 @@ pub enum Request {
     Transcribe { #[serde(with = "serde_bytes")] audio: Vec<u8>, language: Option<String> },
     /// The kinds of files uploaded earlier: id and [`crate::kind::of`]. Since gateway 0.4.
     DescribeFiles { files: Vec<(String, String)> },
+    /// Whose palace this is, for the operator: the name of the person marked as "Ich", or empty. Since gateway 0.5.
+    Introduce { name: String },
 }
 
 impl Request {
     /// Older gateways cannot read these and end the stream without an answer.
     pub fn is_new(&self) -> bool {
-        matches!(self, Self::Storage | Self::PutPart { .. } | Self::GetPart { .. } | Self::DropFiles { .. } | Self::DescribeFiles { .. } | Self::DictationInfo | Self::Transcribe { .. })
+        matches!(self, Self::Storage | Self::PutPart { .. } | Self::GetPart { .. } | Self::DropFiles { .. } | Self::DescribeFiles { .. } | Self::Introduce { .. } | Self::DictationInfo | Self::Transcribe { .. })
     }
 }
 

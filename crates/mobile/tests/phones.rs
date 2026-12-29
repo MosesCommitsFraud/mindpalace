@@ -284,6 +284,15 @@ async fn two_phones_and_a_gateway() {
     assert_eq!(a.core.pair(code.clone(), "Telefon A".into(), None).await.unwrap(), Paired::First);
     b.core.pair(code, "Telefon B".into(), None).await.unwrap_err();
     until("A in step", || a.core.sync_view().status == SyncStatus::Current).await;
+    // the operator learns who it is, also when that changes, and only that
+    let owner = || store.people().unwrap()[0].called().to_string();
+    assert_eq!(owner(), "Telefon A");
+    a.core.save_person(None, "AB".into(), String::new(), String::new(), true).unwrap();
+    until("the initials at the gateway", || owner() == "AB").await;
+    a.core.save_person(Some("AB".into()), "AB".into(), "Anna Berg".into(), String::new(), true).unwrap();
+    until("the name at the gateway", || owner() == "Anna Berg").await;
+    a.core.save_person(Some("AB".into()), "AB".into(), "Anna Berg".into(), String::new(), false).unwrap();
+    until("nobody at the gateway", || owner() == "Telefon A").await;
 
     // B has to be confirmed on A, both keep their entries
     let code = a.core.new_device_code().await.unwrap();

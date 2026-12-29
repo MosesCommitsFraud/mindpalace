@@ -59,6 +59,8 @@ pub struct TeamCode {
     pub used: i64,
     pub created: i64,
     pub expires: i64,
+    /// Whether the code can be shown again; not one from before gateway 0.5.
+    pub kept: bool,
 }
 
 pub(crate) fn entries_size(c: &Connection, palace: &str) -> rusqlite::Result<i64> {
@@ -98,6 +100,8 @@ impl Store {
              CREATE TABLE IF NOT EXISTS file_info(palace TEXT NOT NULL REFERENCES palaces(id) ON DELETE CASCADE ON UPDATE CASCADE, id TEXT NOT NULL,
                 kind TEXT NOT NULL DEFAULT '', removed INTEGER NOT NULL DEFAULT 0, parts INTEGER NOT NULL DEFAULT 0, size INTEGER NOT NULL DEFAULT 0,
                 added INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(palace, id)) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS palace_names(palace TEXT PRIMARY KEY REFERENCES palaces(id) ON DELETE CASCADE ON UPDATE CASCADE, name TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS team_code_texts(id TEXT PRIMARY KEY REFERENCES team_codes(id) ON DELETE CASCADE, code TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
         )?;
         Ok(Self(Mutex::new(c)))
@@ -131,7 +135,8 @@ impl Store {
         self.code(None, INVITATION_SECS)
     }
 
-    /// A code several people can use, each for a palace of their own. Only its hash is kept. 0 days = no end.
+    /// A code several people can use, each for a palace of their own. It is kept, so that the operator can give it to those who
+    /// come later: all it opens are new, empty palaces. 0 days = no end.
     pub fn team_code(&self, label: &str, people: i64, days: i64) -> Result<(String, TeamCode)> {
         if !(1..=1000).contains(&people) || !(0..=3650).contains(&days) {
             anyhow::bail!("a team code is for 1 to 1000 people and valid for up to 3650 days, or without end (0)");
@@ -140,18 +145,41 @@ impl Store {
         getrandom::fill(&mut b).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
         let (code, id) = (to_text(&b[..10]), to_text(&b[10..]).to_lowercase());
         let label = if label.trim().is_empty() { "Team".into() } else { clean(label) };
-        let t = TeamCode { id, label, people, used: 0, created: now(), expires: admin::ends(days) };
-        let db = self.db();
+        let t = TeamCode { id, label, people, used: 0, created: now(), expires: admin::ends(days), kept: true };
+        let mut db = self.db();
+        let tx = db.transaction()?;
         // what ran out long ago only clutters the list
-        db.execute("DELETE FROM team_codes WHERE expires<?1", [now() - 30 * DAY])?;
-        db.execute("INSERT INTO team_codes(id,hash,label,people,created,expires) VALUES(?1,?2,?3,?4,?5,?6)", params![t.id, hash(&code), t.label, people, t.created, t.expires])?;
+        tx.execute("DELETE FROM team_codes WHERE expires<?1", [now() - 30 * DAY])?;
+        tx.execute("INSERT INTO team_codes(id,hash,label,people,created,expires) VALUES(?1,?2,?3,?4,?5,?6)", params![t.id, hash(&code), t.label, people, t.created, t.expires])?;
+        tx.execute("INSERT INTO team_code_texts VALUES(?1,?2)", [&t.id, &code])?;
+        tx.commit()?;
         Ok((code, t))
+    }
+
+    /// The code itself, to pass it on once more.
+    pub fn team_code_text(&self, id: &str) -> Result<(String, TeamCode)> {
+        let id = id.trim().to_lowercase();
+        let Some(t) = self.team_codes()?.into_iter().find(|t| t.id == id) else { anyhow::bail!("there is no team code {id}; list_team_codes shows the ids") };
+        let code = self.db().query_row("SELECT code FROM team_code_texts WHERE id=?1", [&id], |r| r.get(0)).optional()?;
+        Ok((code.context("this code was created before gateway 0.5, which only kept a check value; create a new one")?, t))
+    }
+
+    /// Whose palace it is, in the words of its owner; empty = not said.
+    pub fn introduce(&self, by: &str, name: &str) -> Result<(), Refused> {
+        let palace = self.palace_of(by)?;
+        let db = self.db();
+        if name.trim().is_empty() {
+            db.execute("DELETE FROM palace_names WHERE palace=?1", [&palace])?;
+        } else {
+            db.execute("INSERT INTO palace_names VALUES(?1,?2) ON CONFLICT(palace) DO UPDATE SET name=?2", [palace, clean(name)])?;
+        }
+        Ok(())
     }
 
     pub fn team_codes(&self) -> Result<Vec<TeamCode>> {
         let db = self.db();
-        let mut q = db.prepare("SELECT id,label,people,used,created,expires FROM team_codes ORDER BY created, id")?;
-        let l = q.query_map([], |r| Ok(TeamCode { id: r.get(0)?, label: r.get(1)?, people: r.get(2)?, used: r.get(3)?, created: r.get(4)?, expires: r.get(5)? }))?;
+        let mut q = db.prepare("SELECT id,label,people,used,created,expires,EXISTS(SELECT 1 FROM team_code_texts x WHERE x.id=team_codes.id) FROM team_codes ORDER BY created, id")?;
+        let l = q.query_map([], |r| Ok(TeamCode { id: r.get(0)?, label: r.get(1)?, people: r.get(2)?, used: r.get(3)?, created: r.get(4)?, expires: r.get(5)?, kept: r.get(6)? }))?;
         Ok(l.collect::<rusqlite::Result<_>>()?)
     }
 

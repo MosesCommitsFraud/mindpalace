@@ -210,6 +210,10 @@ impl Server {
                 s.describe_files(device, &files)?;
                 Reply::Done
             }
+            Request::Introduce { name } => {
+                s.introduce(device, &name)?;
+                Reply::Done
+            }
             Request::Watch => return Err(Refused(ErrorCode::Internal, "watch".into())),
         })
     }
@@ -352,6 +356,7 @@ fn request_name(r: &Request) -> &'static str {
         Request::DictationInfo => "dictation-info",
         Request::Transcribe { .. } => "transcribe",
         Request::DescribeFiles { .. } => "describe-files",
+        Request::Introduce { .. } => "introduce",
     }
 }
 
@@ -389,6 +394,13 @@ pub fn invite(store: &Store) -> Result<(Ticket, i64)> {
 pub fn team_code(store: &Store, label: &str, people: i64, days: i64) -> Result<(Ticket, TeamCode)> {
     let gateway = address(store)?;
     let (code, t) = store.team_code(label, people, days)?;
+    Ok((Ticket { gateway, code, key: None }, t))
+}
+
+/// A team code once more, for those who come later.
+pub fn team_code_again(store: &Store, id: &str) -> Result<(Ticket, TeamCode)> {
+    let gateway = address(store)?;
+    let (code, t) = store.team_code_text(id)?;
     Ok((Ticket { gateway, code, key: None }, t))
 }
 

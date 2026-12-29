@@ -16,7 +16,7 @@ Es muss kein Port geöffnet werden: Gateway und Geräte verbinden sich ausgehend
 Veröffentlichte Versionen liegen unter `ghcr.io/mosescommitsfraud/mindpalace-gateway:<version>`. Gibt es die Version noch nicht oder willst du einen anderen Stand testen, baust du das Image selbst, im Hauptordner des Repos:
 
 ```bash
-docker build -f crates/gateway/Dockerfile -t ghcr.io/mosescommitsfraud/mindpalace-gateway:0.4.0 .
+docker build -f crates/gateway/Dockerfile -t ghcr.io/mosescommitsfraud/mindpalace-gateway:0.5.0 .
 ```
 
 Mit genau diesem Namen finden es auch Plugin und Beispiele, solange sie auf demselben Rechner laufen.
@@ -83,7 +83,7 @@ docker compose -f compose.example.yml exec gateway /usr/local/bin/gateway team-c
 ```
 
 - Ohne Angaben gilt der Code für 20 Personen und ein Jahr. 0 Tage heißt ohne Ablauf. Beides lässt sich auf der Verwaltungsseite nachträglich ändern, der Code bleibt derselbe.
-- Er wird nur einmal angezeigt, das Gateway kennt danach nur noch seinen Prüfwert. Wer ihn hat, kommt hinein: also nicht öffentlich ablegen.
+- Du kannst ihn später wieder anzeigen, damit noch jemand dazukommt: auf der Verwaltungsseite, mit `show-team-code <id>` oder `show_team_code`. Dafür liegt er lesbar in der Datenbank des Gateways. Codes von vor 0.5 kennt es nur als Prüfwert. Wer den Code hat, kommt hinein: also nicht öffentlich ablegen.
 - `team-codes` oder `list_team_codes` zeigt, wie oft er benutzt wurde. `revoke-team-code <id>` oder `revoke_team_code` zieht ihn zurück; schon gekoppelte Geräte bleiben.
 - Das zweite Gerät derselben Person kommt **nicht** mit dem Teamcode dazu, sondern wie unter 6. beschrieben. Sonst entsteht ein zweiter, leerer Palace. Die App fragt deshalb nach.
 
@@ -114,7 +114,7 @@ Eine neue Einladung ist für eine andere Person mit eigenen Einträgen gedacht.
 `try` löst eine Einladung ein, legt etwas ab, liest es zurück, fragt die KI und räumt wieder auf. Auf einem anderen Rechner, am besten in einem anderen Netz:
 
 ```bash
-docker run --rm ghcr.io/mosescommitsfraud/mindpalace-gateway:0.4.0 try MP1-…
+docker run --rm ghcr.io/mosescommitsfraud/mindpalace-gateway:0.5.0 try MP1-…
 ```
 
 ## Verwaltungsseite
@@ -123,11 +123,11 @@ Das Plugin bringt eine Seite für den Betreiber mit, nach dem Standard [MCP Apps
 
 - **Übersicht:** belegter Speicher insgesamt, nach Art der Dateien und pro Person, Größe der Datenbank, Zustand von Gateway und KI
 - **Dateien:** Größe, Art, Person und Datum, mit Filter und Löschen
-- **Personen:** Geräte ansehen und entfernen, einen Namen vermerken, eine eigene Speichergrenze setzen, alles löschen
-- **Team-Codes:** erstellen, verlängern, zurückziehen
+- **Personen:** mit dem Namen, den jede in Mindpalace als „Das bin ich“ eingetragen hat. Geräte ansehen und entfernen, eine eigene Bezeichnung vermerken, eine eigene Speichergrenze setzen, alles löschen
+- **Team-Codes:** erstellen, wieder anzeigen und kopieren, verlängern, zurückziehen
 - **Einstellungen:** Speicher und Geräte pro Person, KI-Anfragen pro Stunde, Vorgaben für neue Codes. Sie gelten sofort und gehen den Umgebungsvariablen vor.
 
-**Was das Gateway sieht:** Größe, Datum und Art der Dateien (zum Beispiel `pdf`), Namen der Geräte und Zeitpunkte. Namen und Inhalte von Dateien und Einträgen sind verschlüsselt. Die Art kennt es erst, wenn die App sie mitschickt; bis dahin steht dort „Unbekannt“.
+**Was das Gateway sieht:** den Namen der Person unter „Das bin ich“, Größe, Datum und Art der Dateien (zum Beispiel `pdf`), Namen der Geräte und Zeitpunkte. Der Name ist eine Angabe der Person selbst und nicht geprüft. Wer „Das bin ich“ schon früher gesetzt hat, dessen Name erscheint nach dem Update der App ohne weitere Rückfrage. Namen und Inhalte von Dateien und Einträgen sind verschlüsselt. Die Art kennt es erst, wenn die App sie mitschickt; bis dahin steht dort „Unbekannt“.
 
 **Dateien löschen:** Geräte laden eine gelöschte Datei nicht wieder hoch, bis du sie wieder zulässt. Hat ein iPhone seine eigene Kopie mit „Platz schaffen“ entfernt, war die Kopie am Gateway die letzte, und die Datei ist verloren. Die Seite fragt deshalb nach.
 
@@ -140,7 +140,7 @@ Das Plugin bringt eine Seite für den Betreiber mit, nach dem Standard [MCP Apps
 | Geräte ansehen | `gateway devices` oder `list_devices` |
 | Gerät entfernen | In der App unter **Geräte**, sonst `gateway revoke <id>` oder `revoke_device` |
 | iPhone verloren | Gerät entfernen, danach in der App **Schlüssel erneuern** und die übrigen Geräte neu koppeln |
-| Teamcodes verwalten | `gateway team-codes` und `gateway revoke-team-code <id>`, oder `list_team_codes` und `revoke_team_code` |
+| Teamcodes verwalten | `gateway team-codes` und `gateway revoke-team-code <id>`, oder `list_team_codes`, `show_team_code` und `revoke_team_code` |
 | Speicher | Jede Person sieht ihren Verbrauch in der App unter **Mehr › Speicher**. Die Grenze setzt `STORAGE_LIMIT_MB` oder die Verwaltungsseite; eine Datei darf höchstens 100 MB groß sein |
 | Sicherung | Das Volume `/data` sichern, während das Gateway steht. Geht es verloren, müssen alle Geräte neu gekoppelt werden; die Einträge auf den Geräten bleiben |
 | Aktualisieren | Neues Image starten, `/data` behalten |
