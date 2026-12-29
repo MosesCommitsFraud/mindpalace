@@ -78,11 +78,11 @@ private struct BlockView: View {
         switch block {
         case .heading(let runs):
             Text(line(runs))
-                .font(.ui(.headline, weight: .semibold))
-                .padding(.top, 6)
+                .font(.ui(.title3, weight: .semibold))
+                .padding(.top, 8)
                 .accessibilityAddTraits(.isHeader)
         case .text(let runs):
-            Text(line(runs)).lineSpacing(3)
+            Text(line(runs)).lineSpacing(4.5)
         case .item(let depth, let marker, let checked, let runs):
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if let checked {
@@ -94,7 +94,7 @@ private struct BlockView: View {
                         .monospacedDigit()
                         .foregroundStyle(.inkFaint)
                 }
-                Text(line(runs)).lineSpacing(3)
+                Text(line(runs)).lineSpacing(4.5)
             }
             .padding(.leading, CGFloat(min(depth, 3)) * 20)
         case .quote(let runs):

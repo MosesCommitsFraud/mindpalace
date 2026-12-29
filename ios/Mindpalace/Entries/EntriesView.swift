@@ -81,7 +81,7 @@ private struct EntryGroups: View {
             Section {
                 ForEach(group.entries) { EntryRow(entry: $0) }
             } header: {
-                GroupHeader(title: group.label, color: group.id == .overdue ? .danger : .inkMuted, count: group.entries.count)
+                GroupHeader(title: group.label, color: group.id == .overdue ? .danger : .ink, count: group.entries.count)
                     .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 6, trailing: 4))
             }
         }

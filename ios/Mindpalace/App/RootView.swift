@@ -8,6 +8,7 @@ struct RootView: View {
     @Environment(PalaceStore.self) private var store
     @State private var tab = AppTab(rawValue: UserDefaults.standard.string(forKey: "tab") ?? "") ?? .entries
     @State private var capturing = false
+    @State private var askDraft = AskDraft()
 
     /// The round tab beside the others is a button: it opens the capture sheet and leaves the current tab where it is.
     private var selection: Binding<AppTab> {
@@ -38,6 +39,8 @@ struct RootView: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .tabViewBottomAccessory(isEnabled: tab == .ask && askDraft.isOnPage && !askDraft.isOpen) { AskField(draft: askDraft) }
+        .environment(askDraft)
         .sheet(isPresented: $capturing) {
             CaptureView(topicID: nil)
         }

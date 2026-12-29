@@ -54,7 +54,7 @@ struct TopicView: View {
                     // a filter also shows entries of subtopics, so the row says where they lie
                     ForEach(group.entries) { EntryRow(entry: $0, showsTopic: filter != nil && $0.topicID != id) }
                 } header: {
-                    GroupHeader(title: group.label, color: group.id == .overdue ? .danger : .inkMuted, count: group.entries.count)
+                    GroupHeader(title: group.label, color: group.id == .overdue ? .danger : .ink, count: group.entries.count)
                     .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 6, trailing: 4))
                 }
             }

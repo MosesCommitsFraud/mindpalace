@@ -56,9 +56,7 @@ struct ChatHistory: View {
                             }
                         }
                     } header: {
-                        Text(verbatim: dayLabel(day.id))
-                            .font(.ui(.footnote, weight: .medium))
-                            .foregroundStyle(.inkMuted)
+                        GroupHeader(verbatim: dayLabel(day.id))
                     }
                     .plateRow()
                 }

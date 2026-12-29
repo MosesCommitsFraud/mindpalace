@@ -3,26 +3,37 @@ import SwiftUI
 /// After a note was sent: first the AI writes it up, then everything it decided can be changed. Closing the sheet loses
 /// nothing, the entry waits in the list.
 struct CaptureReview: View {
+    private enum Stage { case writing, finished, result }
+
     @Environment(PalaceStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let id: Entry.ID
+    @State private var stage = Stage.writing
     /// Several entries can come out of one note.
     @State private var written: [Entry.ID] = []
 
     var body: some View {
         let entry = store.entry(id)
         ZStack {
-            switch entry?.draft {
-            case .working, .waiting(reason: ""):
-                ReviewWaiting(text: entry?.original ?? "", problem: nil, id: id)
-            case .waiting(let reason):
-                ReviewWaiting(text: entry?.original ?? "", problem: reason, id: id)
-            case .proposed, .some(.none), nil:
+            if stage == .result {
                 ReviewResult(id: id, written: written.filter { store.entry($0) != nil })
+                    .transition(.identity)
+            } else {
+                ReviewWaiting(text: entry?.original ?? "", problem: entry?.problem, id: id, isFinished: stage == .finished)
+                    // lies above the result and uncovers it
+                    .zIndex(1)
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
         }
-        .animation(.snappy, value: entry?.isBeingWritten)
-        .sensoryFeedback(.success, trigger: entry?.isBeingWritten) { old, new in old == true && new == false }
+        .sensoryFeedback(.success, trigger: stage) { _, new in new == .finished }
+        .task(id: entry?.isBeingWritten) {
+            guard entry?.isBeingWritten != true else { return stage = .writing }
+            // long enough to see that it is done
+            withAnimation(.smooth(duration: 0.4)) { stage = .finished }
+            guard (try? await Task.sleep(for: .milliseconds(700))) != nil else { return }
+            withAnimation(reduceMotion ? .easeInOut(duration: 0.25) : .smooth(duration: 0.55)) { stage = .result }
+        }
         .onChange(of: entry?.draft, initial: true) { _, draft in
             switch draft {
             case .proposed(let added): written = [id] + added
@@ -36,52 +47,34 @@ struct CaptureReview: View {
     }
 }
 
-/// The note while the AI works on it, or why it cannot.
+private extension Entry {
+    /// Why the AI cannot write it up right now.
+    var problem: String? {
+        if case .waiting(let reason) = draft, !reason.isEmpty { reason } else { nil }
+    }
+}
+
+/// The AI at work, or why it cannot.
 private struct ReviewWaiting: View {
-    @Environment(PalaceStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     let text: String
     let problem: String?
     let id: Entry.ID
+    let isFinished: Bool
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text(verbatim: text)
-                        .foregroundStyle(problem == nil ? .inkMuted : .ink)
-                        .lineLimit(4)
-                    if let problem {
-                        Label { Text(verbatim: problem) } icon: { Image(systemName: "exclamationmark.triangle") }
-                            .font(.ui(.subheadline))
-                            .foregroundStyle(.danger)
-                        HStack(spacing: 8) {
-                            Button("Nochmal versuchen") { store.core.workOnNotes() }
-                                .buttonStyle(PlateButton(filled: true))
-                            Button("Ohne KI bearbeiten") { store.skipAI(id) }
-                                .buttonStyle(PlateButton(filled: false))
-                        }
-                        Text("Schließt du das Fenster, versucht Mindpalace es später von selbst.")
-                            .font(.ui(.footnote))
-                            .foregroundStyle(.inkMuted)
-                    } else {
-                        HStack(spacing: 14) {
-                            Orb(mood: .thinking, size: 64)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Wird ausformuliert")
-                                    .font(.ui(.body, weight: .semibold))
-                                Text("Du kannst das Fenster schließen. Das Ergebnis wartet dann in deinen Einträgen.")
-                                    .font(.ui(.footnote))
-                                    .foregroundStyle(.inkMuted)
-                            }
-                        }
+            ZStack {
+                if let problem {
+                    ReviewProblem(text: text, problem: problem, id: id)
+                } else {
+                    ViewThatFits(in: .vertical) {
+                        writing(showsNote: true)
+                        writing(showsNote: false)
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 8)
             }
-            .scrollBounceBehavior(.basedOnSize)
             .background { Backdrop() }
             .navigationTitle("Erfassen")
             .navigationBarTitleDisplayMode(.inline)
@@ -92,14 +85,74 @@ private struct ReviewWaiting: View {
             }
         }
     }
+
+    private func writing(showsNote: Bool) -> some View {
+        VStack(spacing: 10) {
+            Spacer(minLength: 16)
+            Orb(mood: isFinished ? .done : .thinking, size: 176)
+                .scaleEffect(isFinished ? 1.08 : 1)
+                .padding(.bottom, 26)
+            Text(isFinished ? "Fertig" : "Wird ausformuliert")
+                .font(.ui(.title2, weight: .semibold))
+                .contentTransition(.opacity)
+            if showsNote {
+                Text(verbatim: text)
+                    .foregroundStyle(.inkMuted)
+                    .lineLimit(3)
+            }
+            Spacer(minLength: 16)
+            Text("Du kannst das Fenster schließen. Das Ergebnis wartet dann in deinen Einträgen.")
+                .font(.ui(.footnote))
+                .foregroundStyle(.inkMuted)
+                .opacity(isFinished ? 0 : 1)
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 36)
+        .padding(.bottom, 12)
+    }
+}
+
+private struct ReviewProblem: View {
+    @Environment(PalaceStore.self) private var store
+    let text: String
+    let problem: String
+    let id: Entry.ID
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(verbatim: text)
+                    .lineLimit(4)
+                Label { Text(verbatim: problem) } icon: { Image(systemName: "exclamationmark.triangle") }
+                    .font(.ui(.subheadline))
+                    .foregroundStyle(.danger)
+                HStack(spacing: 8) {
+                    Button("Nochmal versuchen") { store.core.workOnNotes() }
+                        .buttonStyle(PlateButton(filled: true))
+                    Button("Ohne KI bearbeiten") { store.skipAI(id) }
+                        .buttonStyle(PlateButton(filled: false))
+                }
+                Text("Schließt du das Fenster, versucht Mindpalace es später von selbst.")
+                    .font(.ui(.footnote))
+                    .foregroundStyle(.inkMuted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
 }
 
 /// What came out, ready to be changed. The check mark keeps it.
 private struct ReviewResult: View {
     @Environment(PalaceStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let id: Entry.ID
     let written: [Entry.ID]
+    /// The page rises into its place while the orb makes room; the bar above stays where it is.
+    @State private var arrived = false
 
     private var isProposal: Bool {
         if case .proposed = store.entry(id)?.draft { true } else { false }
@@ -127,7 +180,9 @@ private struct ReviewResult: View {
                     OriginalNote(text: original)
                 }
             }
+            .offset(y: arrived || reduceMotion ? 0 : 44)
             .palaceList()
+            .onAppear { withAnimation(.smooth(duration: 0.6)) { arrived = true } }
             .contentMargins(.top, 8, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(isProposal ? "Vorschlag prüfen" : "Bearbeiten")

@@ -235,7 +235,7 @@ private struct DueChoices: View {
     }
 }
 
-private struct PriorityChoices: View {
+struct PriorityChoices: View {
     @Binding var priority: Priority
 
     var body: some View {

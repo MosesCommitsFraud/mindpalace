@@ -12,6 +12,32 @@ struct AskView: View {
     }
 }
 
+/// The question being written. It outlives the page, because at rest the field lies in the tab bar.
+@Observable
+final class AskDraft {
+    var text = ""
+    let dictation = Dictation()
+    /// The chat is on screen.
+    var isOnPage = false
+    /// The field has the keyboard or is about to get it.
+    var isWriting = false
+    /// The tab bar has made itself small.
+    var barIsSmall = false
+
+    var isEmpty: Bool { text.allSatisfy(\.isWhitespace) }
+    var isOpen: Bool { isWriting || dictation.isActive }
+
+    func send(with store: PalaceStore) {
+        ask(text, with: store)
+        text = ""
+    }
+
+    func ask(_ question: String, with store: PalaceStore) {
+        Keyboard.close()
+        Task { await store.ask(question, archive: UserDefaults.standard.bool(forKey: "chatSearchesArchive")) }
+    }
+}
+
 /// Without an AI this place explains the ways to get one and offers the ordinary search.
 private struct AskWithoutAI: View {
     @Environment(PalaceStore.self) private var store
@@ -38,23 +64,21 @@ private struct AskWithoutAI: View {
 
 private struct ChatPage: View {
     @Environment(PalaceStore.self) private var store
+    @Environment(AskDraft.self) private var draft
     @AppStorage("chatSearchesArchive") private var searchesArchive = false
-    @State private var question = ""
     @State private var position = ScrollPosition(idType: ChatMessage.ID.self)
     @State private var showsHistory = UserDefaults.standard.bool(forKey: "history")
-    @State private var typing = false
-    @State private var dictation = Dictation()
-    /// The end of the chat is out of sight.
-    @State private var isAway = false
 
     var body: some View {
         ScrollView {
             if store.chat.isEmpty {
-                ChatStart(dictation: dictation, ask: ask)
+                ChatStart(dictation: draft.dictation) { draft.ask($0, with: store) }
                     .padding(20)
             } else {
+                // in line with the edges of the field below
                 Conversation(messages: store.chat, answering: store.answering, again: again)
-                    .padding(20)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 20)
             }
         }
         // an earlier chat opens at its end
@@ -62,32 +86,40 @@ private struct ChatPage: View {
         .scrollPosition($position)
         .defaultScrollAnchor(store.chat.isEmpty ? .top : .bottom, for: .initialOffset)
         .scrollDismissesKeyboard(.interactively)
-        .onScrollGeometryChange(for: Bool.self) { g in
-            g.contentSize.height - g.visibleRect.maxY + g.contentInsets.bottom > 160
-        } action: { _, away in
-            isAway = away
-        }
+        .scrollEdgeEffectStyle(.soft, for: .top)
         // the keyboard itself is asked: a focus state is not reported out of the bar below
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in draft.isWriting = false }
+        .onAppear { draft.isOnPage = true }
+        .onDisappear {
+            draft.isOnPage = false
+            draft.isWriting = false
+            draft.dictation.cancel()
+        }
         .background { Backdrop() }
         .contentShape(.rect)
         .onTapGesture { Keyboard.close() }
-        .safeAreaBar(edge: .bottom) {
-            VStack(spacing: 8) {
-                if isAway && !typing && !store.chat.isEmpty {
-                    Button { withAnimation { position.scrollTo(edge: .bottom) } } label: { RoundIcon(icon: "arrow.down", style: .glass) }
+        .overlay(alignment: .bottomTrailing) {
+            // floats over the text and never moves it
+            ZStack {
+                if !store.chat.isEmpty && (draft.isOpen || !draft.barIsSmall) {
+                    Button { withAnimation(.smooth(duration: 0.5)) { position.scrollTo(edge: .bottom) } } label: { RoundIcon(icon: "arrow.down", style: .glass) }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Zum Ende")
                         .transition(.opacity.combined(with: .scale(scale: 0.8)))
                 }
-                Composer(question: $question, searchesArchive: $searchesArchive, dictation: dictation, typing: typing, answering: store.answering, stop: store.stopAnswer) {
-                    ask(question)
-                    question = ""
-                }
             }
-            .animation(.snappy(duration: 0.2), value: isAway)
+            .animation(.snappy(duration: 0.25), value: draft.barIsSmall)
+            // right above the send button, which is right above the plus
+            .padding(.trailing, draft.isWriting ? 12 : draft.isOpen ? 20 : 30)
+            .padding(.bottom, 8)
         }
+        .safeAreaBar(edge: .bottom) {
+            if draft.isOpen {
+                Composer(draft: draft, searchesArchive: $searchesArchive)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.snappy(duration: 0.25), value: draft.isOpen)
         // the question goes to the top, so that its answer is read from the beginning
         .onChange(of: store.chat.count) { _, _ in showQuestion() }
         .onChange(of: store.answering) { _, _ in showQuestion() }
@@ -98,6 +130,9 @@ private struct ChatPage: View {
                     showsHistory = true
                 }
                 .disabled(store.chats.isEmpty)
+            }
+            if let chat = store.chats.first(where: { $0.id == store.chatID }) {
+                ToolbarItem(placement: .principal) { ChatTitle(chat: chat) }
             }
             ToolbarItem {
                 Button("Neuer Chat", systemImage: "square.and.pencil") { store.openChat(nil) }
@@ -112,13 +147,34 @@ private struct ChatPage: View {
         withAnimation { position.scrollTo(id: last.id, anchor: .top) }
     }
 
-    private func ask(_ question: String) {
-        Keyboard.close()
-        Task { await store.ask(question, archive: searchesArchive) }
-    }
-
     private func again() {
         Task { await store.askAgain(archive: searchesArchive) }
+    }
+}
+
+/// Which chat this is, in a capsule between the buttons.
+private struct ChatTitle: View {
+    @Environment(PalaceStore.self) private var store
+    let chat: ChatInfo
+
+    var body: some View {
+        Menu {
+            Button("Neuer Chat", systemImage: "square.and.pencil") { store.openChat(nil) }
+            Button("Löschen", systemImage: "trash", role: .destructive) { store.deleteChat(chat.id) }
+        } label: {
+            Text(verbatim: chat.title)
+                .font(.ui(.subheadline, weight: .semibold))
+                .lineLimit(1)
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: 220, minHeight: 44)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentShape(.capsule)
+                .glass()
+        }
+        .buttonStyle(.plain)
+        .disabled(store.answering)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -160,8 +216,8 @@ private struct ChatStart: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             VStack(spacing: 8) {
-                ListeningOrb(dictation: dictation)
-                    .padding(.bottom, 14)
+                ListeningOrb(dictation: dictation, size: 88)
+                    .padding(.bottom, 10)
                 Text("Was willst du wissen?")
                     .font(.ui(.title2, weight: .semibold))
                 Text("Antworten kommen nur aus deinen Einträgen, mit Verweis auf die Stellen.")
@@ -208,7 +264,7 @@ private struct ChatStart: View {
 /// Listens while something is dictated. A view of its own, because it changes with every sound.
 struct ListeningOrb: View {
     let dictation: Dictation
-    var size: CGFloat = 136
+    let size: CGFloat
 
     private var mood: Orb.Mood {
         switch dictation.phase {
@@ -327,14 +383,14 @@ private struct Question: View {
             .textSelection(.enabled)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(Color.bubble, in: .rect(cornerRadius: 20))
+            .background(Color.bubble, in: .rect(cornerRadius: 18))
             .overlay {
                 let light = Light.color(Light.warm, 1)
-                RoundedRectangle(cornerRadius: 20)
+                RoundedRectangle(cornerRadius: 18)
                     .strokeBorder(light, lineWidth: 1.5)
                     .shadow(color: light, radius: 7)
                     .shadow(color: light, radius: 3)
-                    .clipShape(.rect(cornerRadius: 20))
+                    .clipShape(.rect(cornerRadius: 18))
                     .opacity(glows ? 1 : 0)
                     .allowsHitTesting(false)
             }
@@ -345,18 +401,20 @@ private struct Question: View {
                 withAnimation(.spring(duration: 0.55, bounce: 0.22)) { landed = true }
                 withAnimation(.easeOut(duration: 1.1).delay(0.45)) { glows = false }
             }
-            .padding(.leading, 48)
+            .padding(.leading, 72)
             .frame(maxWidth: .infinity, alignment: .trailing)
             .accessibilityLabel("Deine Frage: \(text)")
     }
 }
 
+/// A line of the answer to come, no bigger than its text.
 private struct Searching: View {
     @State private var since = Date.now
+    @ScaledMetric(relativeTo: .body) private var size = 20
 
     var body: some View {
-        HStack(spacing: 12) {
-            Orb(mood: .thinking, size: 46)
+        HStack(spacing: 9) {
+            Orb(mood: .thinking, size: size)
             Text("Liest deine Einträge")
             TimelineView(.periodic(from: since, by: 1)) { t in
                 let seconds = Int(t.date.timeIntervalSince(since))
@@ -366,44 +424,78 @@ private struct Searching: View {
                 }
             }
         }
-        .font(.ui(.subheadline))
         .foregroundStyle(.inkMuted)
     }
 }
 
-/// Where the question is typed: one piece of glass with everything in it. At rest a single line, while writing the
-/// controls get a row of their own, which a dictation takes over.
+/// The field at rest. It lies in the tab bar: above it, and between the round buttons once the bar is small.
+struct AskField: View {
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    let draft: AskDraft
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button { draft.isWriting = true } label: {
+                (draft.isEmpty ? Text("Frage stellen") : Text(verbatim: draft.text))
+                    .foregroundStyle(draft.isEmpty ? .inkMuted : .ink)
+                    .lineLimit(1)
+                    .padding(.leading, 18)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Öffnet die Tastatur")
+            AskControls(draft: draft)
+        }
+        .padding(.trailing, 9)
+        .paper()
+        // the bar has one height, whatever the text size
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .onChange(of: placement, initial: true) { _, now in draft.barIsSmall = now == .inline }
+    }
+}
+
+private struct AskControls: View {
+    @Environment(PalaceStore.self) private var store
+    let draft: AskDraft
+
+    var body: some View {
+        MicButton(dictation: draft.dictation)
+        if store.answering {
+            Button(action: store.stopAnswer) { RoundIcon(icon: "stop.fill", style: .filled) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Antwort abbrechen")
+        } else {
+            Button { draft.send(with: store) } label: { RoundIcon(icon: "arrow.up", style: .filled) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Senden")
+                .modifier(NothingToSend(draft.isEmpty))
+        }
+    }
+}
+
+/// Where the question is typed: one piece of glass with everything in it. The controls have a row of their own, which a
+/// dictation takes over.
 private struct Composer: View {
     @Environment(PalaceStore.self) private var store
-    @Binding var question: String
+    @Bindable var draft: AskDraft
     @Binding var searchesArchive: Bool
-    let dictation: Dictation
-    let typing: Bool
-    let answering: Bool
-    let stop: () -> Void
-    let send: () -> Void
-
-    private var empty: Bool { question.allSatisfy(\.isWhitespace) }
-    private var expanded: Bool { typing || !empty }
+    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                TextField("Frage stellen", text: $question, axis: .vertical)
-                    .lineLimit(1...6)
-                    .padding(.leading, 14)
-                    .padding(.vertical, 11)
-                if !expanded && !dictation.isActive { controls }
-            }
-            if dictation.isActive {
-                DictationBar(dictation: dictation, finish: dictated)
+            TextField("Frage stellen", text: $draft.text, axis: .vertical)
+                .focused($focused)
+                .lineLimit(1...6)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+            if draft.dictation.isActive {
+                DictationBar(dictation: draft.dictation, finish: dictated)
                     .transition(.opacity)
-            } else if expanded {
+            } else {
                 HStack(spacing: 0) {
-                    if typing {
-                        Button { Keyboard.close() } label: { RoundIcon(icon: "keyboard.chevron.compact.down", style: .plain) }
-                            .accessibilityLabel("Tastatur schließen")
-                    }
+                    Button { Keyboard.close() } label: { RoundIcon(icon: "keyboard.chevron.compact.down", style: .plain) }
+                        .accessibilityLabel("Tastatur schließen")
                     Button { searchesArchive.toggle() } label: {
                         Label("Archiv", systemImage: searchesArchive ? "archivebox.fill" : "archivebox")
                             .labelStyle(TightLabel())
@@ -415,11 +507,10 @@ private struct Composer: View {
                             .frame(minHeight: 44)
                             .contentShape(.rect)
                     }
-                    .padding(.leading, typing ? 0 : 6)
                     .accessibilityLabel("Auch im Archiv suchen")
                     .accessibilityAddTraits(searchesArchive ? .isSelected : [])
                     Spacer(minLength: 8)
-                    controls
+                    AskControls(draft: draft)
                 }
                 .buttonStyle(.plain)
                 .transition(.opacity)
@@ -427,33 +518,20 @@ private struct Composer: View {
         }
         .padding(4)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
-        .animation(.snappy(duration: 0.25), value: expanded)
-        .animation(.snappy(duration: 0.25), value: dictation.isActive)
-        .padding(.horizontal, typing ? 8 : 16)
+        .animation(.snappy(duration: 0.25), value: draft.dictation.isActive)
+        .padding(.horizontal, draft.isWriting ? 8 : 16)
         .padding(.bottom, 8)
-        .onDisappear { dictation.cancel() }
-    }
-
-    @ViewBuilder private var controls: some View {
-        MicButton(dictation: dictation)
-        if answering {
-            Button(action: stop) { RoundIcon(icon: "stop.fill", style: .filled) }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Antwort abbrechen")
-        } else {
-            Button(action: send) { RoundIcon(icon: "arrow.up", style: .filled) }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Senden")
-                .modifier(NothingToSend(empty))
-        }
+        .onAppear { focused = draft.isWriting }
+        .onChange(of: draft.isWriting) { _, now in if now { focused = true } }
+        .onChange(of: focused) { _, now in if now { draft.isWriting = true } }
     }
 
     private func dictated(_ sends: Bool) {
         Task {
-            guard let words = await dictation.finish(send: sends, with: store) else { return }
-            question.dictate(words)
+            guard let words = await draft.dictation.finish(send: sends, with: store) else { return }
+            draft.text.dictate(words)
             // while an answer is on its way, the question waits in the field
-            if sends && !answering { send() }
+            if sends && !store.answering { draft.send(with: store) }
         }
     }
 }

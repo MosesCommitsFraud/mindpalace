@@ -351,10 +351,10 @@ private struct EntryProperties: View {
             }
             if entry.isTask {
                 DateRow(icon: "calendar", label: "Fällig", date: $entry.due, components: .date)
-                Picker(selection: $entry.priority) {
-                    ForEach(Priority.allCases) { Text($0.label).tag($0) }
+                Menu {
+                    PriorityChoices(priority: $entry.priority)
                 } label: {
-                    PropertyLabel(icon: "flag", label: "Priorität")
+                    PropertyRow(icon: "flag", label: "Priorität", value: String(localized: entry.priority.label))
                 }
                 Menu {
                     RepeatPicker(recurrence: $entry.recurrence)
@@ -371,11 +371,13 @@ private struct EntryProperties: View {
                     .menuActionDismissBehavior(.disabled)
                 }
             }
-            Picker(selection: $entry.kind) {
-                Text("Aufgabe").tag(Entry.Kind.task)
-                Text("Gedanke").tag(Entry.Kind.thought)
+            Menu {
+                Picker("Art", selection: $entry.kind) {
+                    Text("Aufgabe").tag(Entry.Kind.task)
+                    Text("Gedanke").tag(Entry.Kind.thought)
+                }
             } label: {
-                PropertyLabel(icon: entry.isTask ? "checkmark.circle" : "lightbulb", label: "Art")
+                PropertyRow(icon: entry.isTask ? "checkmark.square" : "lightbulb", label: "Art", value: entry.isTask ? String(localized: "Aufgabe") : String(localized: "Gedanke"))
             }
         } header: {
             GroupHeader(title: "Details")
@@ -409,6 +411,29 @@ private struct PropertyLabelStyle: LabelStyle {
     }
 }
 
+/// What can be changed looks like a button, in the shape the system gives its dates.
+private struct ValueChip: View {
+    let value: String
+    var icon = "chevron.up.chevron.down"
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Text(verbatim: value)
+                .lineLimit(1)
+                .truncationMode(.head)
+            Image(systemName: icon)
+                .font(.system(.caption2, weight: .semibold))
+                .foregroundStyle(.inkMuted)
+                .accessibilityHidden(true)
+        }
+        .foregroundStyle(.ink)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.fill, in: .capsule)
+    }
+}
+
+/// The label of a menu: the whole row opens it.
 struct PropertyRow: View {
     var icon: String?
     let label: LocalizedStringResource
@@ -417,10 +442,8 @@ struct PropertyRow: View {
     var body: some View {
         HStack {
             if let icon { PropertyLabel(icon: icon, label: label) } else { Text(label).foregroundStyle(.inkMuted) }
-            Spacer()
-            Text(verbatim: value)
-                .foregroundStyle(.ink)
-                .multilineTextAlignment(.trailing)
+            Spacer(minLength: 12)
+            ValueChip(value: value)
         }
         .contentShape(.rect)
     }
@@ -445,8 +468,10 @@ private struct DateRow: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(.inkFaint)
             } else {
-                Button("Festlegen") { date = components == .date ? .now : .now.addingTimeInterval(3600) }
-                    .buttonStyle(.plain)
+                Button { date = components == .date ? .now : .now.addingTimeInterval(3600) } label: {
+                    ValueChip(value: String(localized: "Festlegen"), icon: "plus")
+                }
+                .buttonStyle(.plain)
             }
         }
     }

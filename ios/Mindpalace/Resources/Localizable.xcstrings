@@ -4571,6 +4571,16 @@
           }
         }
       }
+    },
+    "Öffnet die Tastatur" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the keyboard"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
