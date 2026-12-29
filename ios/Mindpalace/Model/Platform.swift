@@ -40,11 +40,20 @@ nonisolated final class AppleModel: OnDeviceModel {
         }
     }
 
+    /// The same question gets the same answer. Xcode 27 has renamed the parameter.
+    private static var options: GenerationOptions {
+        #if compiler(>=6.4)
+        GenerationOptions(samplingMode: .greedy)
+        #else
+        GenerationOptions(sampling: .greedy)
+        #endif
+    }
+
     func ask(prompt: String, schema: String) async throws -> String {
         do {
             let json = try JSONSerialization.jsonObject(with: Data(schema.utf8)) as? [String: Any] ?? [:]
             let root = try GenerationSchema(root: Self.schema(json, name: "Answer"), dependencies: [])
-            let answer = try await LanguageModelSession().respond(to: prompt, schema: root, options: GenerationOptions(samplingMode: .greedy))
+            let answer = try await LanguageModelSession().respond(to: prompt, schema: root, options: Self.options)
             return answer.content.jsonString
         } catch let error as LanguageModelSession.GenerationError {
             let text = switch error {
