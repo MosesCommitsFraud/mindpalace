@@ -200,7 +200,7 @@ async fn two_devices_that_never_meet() {
     let file: Vec<u8> = (0..PIECE + 10).map(|i| (i % 251) as u8).collect();
     for (i, p) in file.chunks(PIECE).enumerate() {
         assert!(lb.get_part("bild", 0).await.unwrap().is_none());
-        la.put_part("bild", i as u32, 2, key.seal_part("bild", i as u32, 2, p)).await.unwrap();
+        la.put_part("bild", i as u32, 2, key.seal_part("bild", i as u32, 2, p), Some("jpg")).await.unwrap();
     }
     let mut back = vec![];
     for i in 0..2 {
@@ -214,7 +214,7 @@ async fn two_devices_that_never_meet() {
     let big = key.seal_part("gross", 0, 9, &file[..PIECE]);
     let mut refused = None;
     for i in 0..9 {
-        refused = la.put_part("gross", i, 9, big.clone()).await.err();
+        refused = la.put_part("gross", i, 9, big.clone(), None).await.err();
         if refused.is_some() { break }
     }
     assert_eq!(refused.unwrap().code(), Some(ErrorCode::Limit));

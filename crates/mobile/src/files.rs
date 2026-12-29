@@ -498,7 +498,7 @@ async fn upload(link: &Link, key: &PalaceKey, from: &Path, id: &str, have: u32, 
         if (&mut f).take(PIECE as u64).read_to_end(&mut piece).is_err() {
             return Ok(false);
         }
-        link.put_part(id, part, n, key.seal_part(id, part, n, &piece)).await?;
+        link.put_part(id, part, n, key.seal_part(id, part, n, &piece), None).await?;
     }
     Ok(true)
 }

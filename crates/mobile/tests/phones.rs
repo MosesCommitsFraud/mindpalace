@@ -542,6 +542,55 @@ async fn files_travel_and_can_be_fetched_again() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// The operator deletes a file while a phone still has it: it must neither come back nor take the phone's copy along.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_deleted_by_the_operator_stays_deleted() {
+    let dir = std::env::temp_dir().join(format!("mindpalace-phone-deleted-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    let store = Arc::new(Store::open(&dir.join("gw")).unwrap());
+    let config = Config { data: dir.join("gw"), reach: Reach::Direct, storage_limit: 4 * 1024 * 1024, ..Default::default() };
+    let (router, _s) = server::start(config, store.clone()).await.unwrap();
+    let file = |name: &str, size: usize| {
+        std::fs::write(dir.join(name), vec![7u8; size]).unwrap();
+        dir.join(name).to_str().unwrap().to_string()
+    };
+    let mut a = Phone::new();
+    let id = a.write("Mit Datei");
+    a.core.add_file(id.clone(), "a.pdf".into(), file("a.pdf", 2_000_000)).unwrap();
+    a.core.pair(server::team_code(&store, "", 1, 0).unwrap().0.to_text(), "A".into(), None).await.unwrap();
+    until("the upload", || a.core.storage_view().list.iter().all(|f| f.on_server)).await;
+
+    let person = store.people().unwrap()[0].id.clone();
+    let stored = store.files_of(Some(&person)).unwrap();
+    assert!(store.delete_files(&person, &[stored[0].id.clone()]).unwrap() > 2_000_000);
+    a.restart();
+    a.core.start_sync();
+    // a second file shows that the exchange has run; both together would not fit if the first were counted
+    a.core.add_file(id.clone(), "b.pdf".into(), file("b.pdf", 3_000_000)).unwrap();
+    until("the second file", || a.core.storage_view().list.iter().any(|f| f.name == "b.pdf" && f.on_server)).await;
+    let l = store.files_of(Some(&person)).unwrap();
+    assert_eq!(l.iter().map(|f| f.state).collect::<Vec<_>>(), ["complete", "removed"]);
+    let gone = |a: &Phone| a.core.storage_view().list.into_iter().find(|f| f.name == "a.pdf").unwrap();
+    assert!(gone(&a).here && !gone(&a).on_server);
+    assert_eq!(a.core.free_space().await.unwrap(), 3_000_000, "the only copy stays on the phone");
+    assert!(gone(&a).here);
+
+    // nor does a new key bring it back
+    a.core.renew_key().await.unwrap();
+    until("the second file again", || a.core.storage_view().list.iter().any(|f| f.name == "b.pdf" && f.on_server)).await;
+    let person = store.people().unwrap()[0].id.clone();
+    assert_eq!(store.files_of(Some(&person)).unwrap().iter().filter(|f| f.state == "removed").count(), 1);
+
+    // allowed again, it comes back by itself; for both files the person needs more room
+    store.set_person(&person, None, Some(Some(10))).unwrap();
+    store.allow_files(&person, &[stored[0].id.clone()]).unwrap();
+    a.restart();
+    a.core.start_sync();
+    until("the upload after it is allowed", || gone(&a).on_server).await;
+    router.shutdown().await.ok();
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// Leaving old chats out when saving would look like deleting them, and that travels to every device.
 #[tokio::test(flavor = "multi_thread")]
 async fn many_chats_survive_a_restart() {

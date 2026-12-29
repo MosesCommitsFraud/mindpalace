@@ -56,19 +56,30 @@ pub enum Request {
     /// How much room the palace takes, and its files. This and the following exist since gateway 0.2.
     Storage,
     /// One encrypted piece of a file, in order from 0.
-    PutPart { file: String, part: u32, parts: u32, #[serde(with = "serde_bytes")] data: Vec<u8> },
+    PutPart {
+        file: String,
+        part: u32,
+        parts: u32,
+        #[serde(with = "serde_bytes")]
+        data: Vec<u8>,
+        /// What the file is, from [`crate::kind::of`], for the operator's overview. Never the name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
+    },
     GetPart { file: String, part: u32 },
     DropFiles { files: Vec<String> },
     /// Whether a speech model is set up. This and the following exist since gateway 0.3.
     DictationInfo,
     /// Turns a recording (WAV) into text. `language`: "de", "en"; without it the model decides.
     Transcribe { #[serde(with = "serde_bytes")] audio: Vec<u8>, language: Option<String> },
+    /// The kinds of files uploaded earlier: id and [`crate::kind::of`]. Since gateway 0.4.
+    DescribeFiles { files: Vec<(String, String)> },
 }
 
 impl Request {
     /// Older gateways cannot read these and end the stream without an answer.
     pub fn is_new(&self) -> bool {
-        matches!(self, Self::Storage | Self::PutPart { .. } | Self::GetPart { .. } | Self::DropFiles { .. } | Self::DictationInfo | Self::Transcribe { .. })
+        matches!(self, Self::Storage | Self::PutPart { .. } | Self::GetPart { .. } | Self::DropFiles { .. } | Self::DescribeFiles { .. } | Self::DictationInfo | Self::Transcribe { .. })
     }
 }
 
@@ -108,6 +119,13 @@ pub struct StoredFile {
     /// Pieces that have arrived, and how many there are.
     pub have: u32,
     pub parts: u32,
+    /// From [`crate::kind::of`]; empty when no device has said it.
+    #[serde(default)]
+    pub kind: String,
+    /// Deleted by the operator: not to be uploaded again. `size` is what it was; it takes no room any more. `have` is then larger than `parts`, so that devices that do
+    /// not know this field neither upload the file nor take it for stored.
+    #[serde(default)]
+    pub removed: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

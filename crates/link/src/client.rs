@@ -240,8 +240,13 @@ impl Link {
         }
     }
 
-    pub async fn put_part(&self, file: &str, part: u32, parts: u32, data: Vec<u8>) -> Result<(), LinkError> {
-        self.done(Request::PutPart { file: file.into(), part, parts, data }).await
+    pub async fn put_part(&self, file: &str, part: u32, parts: u32, data: Vec<u8>, kind: Option<&str>) -> Result<(), LinkError> {
+        self.done(Request::PutPart { file: file.into(), part, parts, data, kind: kind.map(Into::into) }).await
+    }
+
+    /// Tells the kinds of files that are stored already. Refused with `Version` by a gateway before 0.4.
+    pub async fn describe_files(&self, files: Vec<(String, String)>) -> Result<(), LinkError> {
+        self.done(Request::DescribeFiles { files }).await
     }
 
     /// The encrypted piece and how many the file has; None when the gateway does not have it.

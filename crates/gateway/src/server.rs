@@ -19,7 +19,6 @@ use tokio::sync::{Semaphore, broadcast};
 const TASKS: [&str; 7] = ["formulate", "chat", "summary", "steps", "structure", "merge", "check"];
 const AI_AT_ONCE: usize = 8;
 const AI_AT_ONCE_PER_DEVICE: usize = 2;
-const AI_PER_HOUR: usize = 300;
 const AI_TIMEOUT: Duration = Duration::from_secs(300);
 const DICTATION_TIMEOUT: Duration = Duration::from_secs(120);
 /// A device that is removed from another process loses its open connection after this time at the latest.
@@ -187,8 +186,8 @@ impl Server {
                 self.ask(device, &task, &prompt, &schema, model.as_deref()).await?
             }
             Request::Storage => Reply::Storage(s.storage(device, self.config.storage_limit)?),
-            Request::PutPart { file, part, parts, data } => {
-                s.put_part(device, &file, part, parts, &data, self.config.storage_limit)?;
+            Request::PutPart { file, part, parts, data, kind } => {
+                s.put_part(device, &file, part, parts, &data, kind.as_deref(), self.config.storage_limit)?;
                 Reply::Done
             }
             Request::GetPart { file, part } => {
@@ -206,6 +205,10 @@ impl Server {
             Request::Transcribe { audio, language } => {
                 s.palace_of(device)?;
                 self.transcribe(device, &audio, language.as_deref()).await?
+            }
+            Request::DescribeFiles { files } => {
+                s.describe_files(device, &files)?;
+                Reply::Done
             }
             Request::Watch => return Err(Refused(ErrorCode::Internal, "watch".into())),
         })
@@ -250,11 +253,12 @@ impl Server {
 
     /// Counts a request to a model and returns the device's own slots; AI and dictation share them.
     fn slots_of(&self, device: &str) -> Result<Arc<Semaphore>, Refused> {
+        let most = self.store.settings().map_err(|e| Refused(ErrorCode::Internal, e.to_string()))?.ai_per_hour.unwrap_or(crate::admin::AI_PER_HOUR);
         let mut usage = self.usage.lock().unwrap_or_else(|e| e.into_inner());
         let u = usage.entry(device.into()).or_insert_with(|| Usage { slots: Arc::new(Semaphore::new(AI_AT_ONCE_PER_DEVICE)), recent: vec![] });
         u.recent.retain(|t| t.elapsed() < Duration::from_secs(3600));
-        if u.recent.len() >= AI_PER_HOUR {
-            return Err(Refused(ErrorCode::Limit, format!("{AI_PER_HOUR}/h")));
+        if u.recent.len() >= most {
+            return Err(Refused(ErrorCode::Limit, format!("{most}/h")));
         }
         u.recent.push(Instant::now());
         Ok(u.slots.clone())
@@ -347,6 +351,7 @@ fn request_name(r: &Request) -> &'static str {
         Request::DropFiles { .. } => "drop-files",
         Request::DictationInfo => "dictation-info",
         Request::Transcribe { .. } => "transcribe",
+        Request::DescribeFiles { .. } => "describe-files",
     }
 }
 
