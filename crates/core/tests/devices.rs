@@ -371,8 +371,12 @@ async fn everybody_has_an_area_of_their_own() {
     let (a, b) = (Pc::new(), Pc::new());
     a.write("Nur für A");
     b.write("Nur für B");
-    a.pair(g.invite(), "A", None).await.unwrap();
-    b.pair(g.invite(), "B", None).await.unwrap();
+    // one code for two colleagues, and a third who comes too late
+    let code = server::team_code(&g.store, "Team", 2, 30).unwrap().0.to_text();
+    a.pair(code.clone(), "A", None).await.unwrap();
+    b.pair(code.clone(), "B", None).await.unwrap();
+    let c = Pc::new();
+    assert!(c.pair(code, "C", None).await.is_err() && !c.devices.is_paired());
     until("both in step", || [&a, &b].iter().all(|p| p.view().status == Status::Current && p.view().pending == 0)).await;
     assert_eq!((a.titles(), b.titles()), (vec!["Nur für A".to_string()], vec!["Nur für B".to_string()]));
     assert_ne!(a.devices.recovery_key(), b.devices.recovery_key());

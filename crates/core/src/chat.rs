@@ -55,4 +55,14 @@ mod tests {
         assert_eq!(back.chats[0].messages[0].role, "user");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn no_chat_gets_lost_on_the_way_to_the_disk() {
+        let dir = std::env::temp_dir().join(format!("mindpalace-chats-{}", crate::model::uid()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let chats = ChatsFile { chats: (0..60).map(|i| crate::model::ChatThread { id: format!("c{i}"), ..Default::default() }).collect(), ..Default::default() };
+        save_chats(&dir, &chats).unwrap();
+        assert_eq!(crate::storage::load_chats(&dir).chats.len(), 60);
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

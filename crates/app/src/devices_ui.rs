@@ -312,10 +312,12 @@ impl Workspace {
             let before = Some(self.settings.str_value("/providers/gateway/before").to_string()).filter(|b| !b.is_empty()).unwrap_or_else(|| "claude".into());
             self.set_setting("/activeProvider", json!(before), cx);
         }
-        if self.settings.fallback_provider().as_deref() == Some("gateway") && !on {
-            self.set_setting("/fallbackProvider", serde_json::Value::Null, cx);
+        // a provider is no replacement for itself, and the team's AI is none without a pairing
+        let fallback = self.settings.fallback_provider();
+        if fallback.is_some_and(|f| f == self.settings.active_provider() || (f == "gateway" && !on)) {
+            self.set_setting("/fallbackProvider", Value::Null, cx);
+            self.set_setting("/fallbackModel", json!(""), cx);
         }
-        self.set_setting("/fallbackModel", json!(""), cx);
         if self.chat_ui.provider.as_deref() == Some("gateway") && !on {
             (self.chat_ui.provider, self.chat_ui.model) = (None, None);
         }
@@ -357,7 +359,11 @@ impl Workspace {
         if self.devices_ui.busy {
             return;
         }
-        let Some(now) = self.snapshot().filter(|_| self.load_error.is_none()) else { return };
+        let Some(now) = self.snapshot().filter(|_| self.load_error.is_none()) else {
+            self.devices_ui.error = Some(tr!("Deine Daten auf diesem PC lassen sich gerade nicht lesen. Koppeln geht erst danach wieder.", "Your data on this PC can't be read right now. Pairing works again once that is fixed.").into());
+            cx.notify();
+            return;
+        };
         let u = &mut self.devices_ui;
         let (code, name) = (u.code.read(cx).value().to_string(), u.name.read(cx).value().to_string());
         let recovery = recover.then(|| u.recovery.read(cx).value().trim().to_string());
