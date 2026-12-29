@@ -1,0 +1,22 @@
+[package]
+name = "mindpalace-link"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# The way between a device and its gateway: iroh connection, messages, pairing codes, sync steps. Also the client for
+# OpenAI-compatible servers, which the gateway and the iPhone share.
+[dependencies]
+mindpalace-palace = { path = "../palace" }
+mindpalace-sync = { path = "../sync" }
+serde.workspace = true
+serde_json.workspace = true
+serde_bytes = "0.11"
+ciborium = "0.2"
+iroh = { version = "1.7", default-features = false, features = ["tls-ring-ml-kem", "portmapper"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
+sha2 = "0.10"
+getrandom = "0.4"
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }

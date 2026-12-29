@@ -131,7 +131,7 @@ pub fn build_import_prompt(m: &ImportedMessage, data: &MindpalaceData, topic_id:
     let subject_line = if !m.subject.is_empty() && !m.body.contains(&m.subject) { format!("Betreff: {}", m.subject) } else { String::new() };
     let body = [subject_line, m.body.clone()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
     let note = if body.is_empty() { m.subject.clone() } else { body };
-    crate::ai::build_formulate_prompt_with(&note, data, topic_id, Some(&intro), Some("Nachricht"))
+    crate::ai::build_formulate_prompt_with(&note, data, topic_id, crate::time::Captured::now(), Some(&intro), Some("Nachricht"))
 }
 
 /// importParse.ts parseImportFile: a dropped / picked file → message; on failure the error and a fallback
@@ -208,20 +208,7 @@ pub fn parse_backup(bytes: &[u8]) -> Result<Backup, String> {
     Ok(Backup { source, data })
 }
 
-/// ImportDialog apply: incoming topics / entries replace those with the same id, people are added.
-pub fn merge_backup(cur: &mut MindpalaceData, inc: &MindpalaceData) {
-    let t_ids: std::collections::HashSet<&str> = inc.topics.iter().map(|t| t.id.as_str()).collect();
-    let e_ids: std::collections::HashSet<&str> = inc.entries.iter().map(|e| e.id.as_str()).collect();
-    cur.topics.retain(|t| !t_ids.contains(t.id.as_str()));
-    cur.topics.extend(inc.topics.iter().cloned());
-    cur.entries.retain(|e| !e_ids.contains(e.id.as_str()));
-    cur.entries.extend(inc.entries.iter().cloned());
-    for a in &inc.assignees {
-        if !cur.assignees.contains(a) {
-            cur.assignees.push(a.clone());
-        }
-    }
-}
+pub use mindpalace_palace::backup::merge_backup;
 
 /// The undo label / toast of a backup import.
 pub fn backup_label(b: &Backup) -> String {

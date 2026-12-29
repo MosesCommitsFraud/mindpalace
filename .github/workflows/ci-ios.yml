@@ -1,0 +1,70 @@
+# Checks the iPhone app and the Rust parts it is built from.
+name: CI iPhone
+
+on:
+  push:
+    branches: [master, ios-app]
+    paths: &paths
+      - "ios/**"
+      - "crates/palace/**"
+      - "crates/sync/**"
+      - "crates/link/**"
+      - "crates/mobile/**"
+      - "crates/app/assets/fonts/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/ci-ios.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  palace-linux:
+    name: palace (linux/arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p mindpalace-palace
+
+  rust:
+    name: Sync, connection and app core
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p mindpalace-sync -p mindpalace-link -p mindpalace-mobile
+
+  app:
+    name: iPhone app
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true # the core takes most of the time here
+      - run: command -v xcodegen || brew install xcodegen
+      - run: ios/build-core.sh
+      - run: xcodegen
+        working-directory: ios
+      - name: Build for simulator and iPhone
+        working-directory: ios
+        run: |
+          xcodebuild build -quiet -project Mindpalace.xcodeproj -scheme Mindpalace \
+            -destination "generic/platform=iOS Simulator" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
+          xcodebuild build -quiet -project Mindpalace.xcodeproj -scheme Mindpalace -configuration Release \
+            -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO

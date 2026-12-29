@@ -1,0 +1,9 @@
+{
+  "name": "mindpalace",
+  "plugins": [
+    {
+      "name": "mindpalace-gateway",
+      "source": { "source": "local", "path": "./plugins/mindpalace-gateway" }
+    }
+  ]
+}

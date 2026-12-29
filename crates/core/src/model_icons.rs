@@ -1,5 +1,5 @@
-//! Brand icon key for a local model, found without a mapping table (port of src/shared/modelIcons.ts, itself a
-//! port of Talos' model_icons.py). Order: model name (and "org/" prefix) → vLLM's served `root` path → the
+//! Brand icon key for a local model, found without a mapping table (port of src/shared/modelIcons.ts).
+//! Order: model name (and "org/" prefix) → vLLM's served `root` path → the
 //! Hugging Face organisation → the endpoint's host for hosted APIs. A key counts when the icon set has it.
 
 use std::collections::BTreeSet;
@@ -114,7 +114,7 @@ mod tests {
         assert_eq!(org_keys("deepseek-ai"), vec!["deepseek-ai", "deepseekai", "deepseek"]);
         assert_eq!(org_keys("meta-llama"), vec!["meta-llama", "metallama", "meta"]);
         assert_eq!(host_keys("https://api.anthropic.com/v1"), vec!["anthropic"]);
-        assert!(host_keys("http://192.168.10.91:8000/v1").is_empty());
+        assert!(host_keys("http://10.0.0.5:8000/v1").is_empty());
         let available: BTreeSet<String> = ["qwen", "deepseek"].map(String::from).into();
         assert_eq!(local_icon_key(&available, "qwen4-35b-a3b", None).as_deref(), Some("qwen"));
         assert_eq!(pick_icon_key(&available, "x", None, Some("deepseek-ai"), None).as_deref(), Some("deepseek"));

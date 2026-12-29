@@ -71,7 +71,7 @@ impl DictationUi {
             e.update(cx, |st, cx| st.set_value(value, window, cx));
             e
         };
-        let server_url = field(s.dictation_server_url(), "http://talos:8000/v1", window, cx);
+        let server_url = field(s.dictation_server_url(), "http://server:8000/v1", window, cx);
         let server_model = field(s.str_value("/dictation/serverModel"), "cohere-transcribe", window, cx);
         let server_key = field(s.dictation_server_api_key(), "optional", window, cx);
         let mut subs = vec![];

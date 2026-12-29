@@ -421,7 +421,7 @@ impl Workspace {
         this
     }
 
-    /// MINDPALACE_DEBUG_VIEW="LITEF|Produkte|Spesen erstellen": open a topic, expand a folder section and an
+    /// MINDPALACE_DEBUG_VIEW="Nordwind|Produkte|Spesen erstellen": open a topic, expand a folder section and an
     /// entry by name. Used to compare screenshots with the Electron app.
     fn apply_debug_view(&mut self) {
         let Ok(spec) = std::env::var("MINDPALACE_DEBUG_VIEW") else { return };
@@ -631,7 +631,7 @@ impl Workspace {
         self.composer.update(cx, |s, cx| s.set_value(note.clone(), window, cx));
         let context_topic = self.topic_choice.clone().or_else(|| self.selected_topic().map(str::to_owned));
         let (forced_kind, forced_topic) = (self.kind_choice, self.topic_choice.clone());
-        let prompt = ai::build_formulate_prompt(&note, &self.data, context_topic.as_deref());
+        let prompt = ai::build_formulate_prompt(&note, &self.data, context_topic.as_deref(), mindpalace_core::time::Captured::now());
         let settings = self.settings.clone();
         self.formulating = Formulating::Running;
         cx.notify();

@@ -11,9 +11,7 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use mindpalace_core::capture::{self, Draft};
-use mindpalace_core::model::EntryKind;
-use mindpalace_core::{ai, providers::Task, time};
+use mindpalace_core::{ai, capture, providers::Task};
 use std::time::Duration;
 
 const WIDTH: f32 = 680.;
@@ -317,24 +315,7 @@ impl Workspace {
     /// lib/quickCapture.ts handleQuickCapture.
     pub fn quick_capture(&mut self, note: String, topic: Option<String>, cx: &mut Context<Self>) {
         let topic = topic.filter(|id| self.data.topics.iter().any(|t| &t.id == id));
-        // raw entry like "Direkt speichern": an @-tag makes it a task, otherwise a thought
-        let (clean, assignees) = capture::strip_tags(&self.data, &note);
-        let mut lines = clean.lines();
-        let first = lines.next().unwrap_or("").trim().to_string();
-        let long = first.chars().count() > 90;
-        let kind = if !assignees.is_empty() { EntryKind::Aufgabe } else { EntryKind::Gedanke };
-        let draft = Draft {
-            kind,
-            title: if long { format!("{} …", first.chars().take(87).collect::<String>()) } else { first },
-            body: if lines.next().is_some() || long { clean.clone() } else { String::new() },
-            topic_path: topic.as_deref().map(|id| self.data.topic_path(id)).unwrap_or_default(),
-            urgent: kind == EntryKind::Aufgabe && capture::looks_urgent(&note),
-            assignees,
-            ..Default::default()
-        };
-        if draft.title.trim().is_empty() {
-            return;
-        }
+        let Some(draft) = capture::raw_draft(&self.data, &note, topic.as_deref()) else { return };
         let reminder_time = self.settings.default_reminder_time().to_string();
         let mut id = String::new();
         let raw_note = note.clone();
@@ -343,7 +324,7 @@ impl Workspace {
             return;
         }
         let saved_at = self.data.entries.iter().find(|e| e.id == id).map(|e| e.updated_at).unwrap_or(0);
-        let prompt = ai::build_formulate_prompt(&note, &self.data, topic.as_deref());
+        let prompt = ai::build_formulate_prompt(&note, &self.data, topic.as_deref(), mindpalace_core::time::Captured::now());
         let settings = self.settings.clone();
         cx.spawn(async move |this, cx| {
             let res = cx.background_spawn(async move { mindpalace_core::run_ai::run_ai(&settings, Task::Formulate, &prompt, &ai::formulate_schema()) }).await;
@@ -361,10 +342,7 @@ impl Workspace {
                 return;
             }
         };
-        let resolved = capture::resolve_formulated(formulated.entries, &self.data);
-        let mut drafts = capture::to_drafts(resolved, note, &self.data, None, topic.as_deref(), topic.as_deref());
-        drafts.retain(|d| !d.title.trim().is_empty());
-        drafts.truncate(8);
+        let drafts = capture::formulated_drafts(&self.data, formulated, note, None, topic.as_deref());
         if drafts.is_empty() {
             return;
         }
@@ -373,50 +351,12 @@ impl Workspace {
             Some(e) if e.updated_at == saved_at && !e.archived => {}
             _ => return,
         }
-        let first = drafts.remove(0);
+        let title = drafts[0].title.trim().to_string();
         let (id, note, time_s) = (id.to_string(), note.to_string(), self.settings.default_reminder_time().to_string());
         self.commit_toast(
-            trf!("„{}“ ausformuliert", "Wrote up “{}”", first.title.trim()),
+            trf!("„{title}“ ausformuliert", "Wrote up “{title}”"),
             move |d| {
-                let topic_id = if !first.topic_path.trim().is_empty() {
-                    capture::find_topic_by_path(d, &first.topic_path).map(|t| t.id.clone()).or_else(|| capture::ensure_topic_path(d, &first.topic_path))
-                } else {
-                    d.entries.iter().find(|e| e.id == id).and_then(|e| e.topic_id.clone())
-                };
-                let task = first.kind == EntryKind::Aufgabe;
-                let who: Vec<String> = if !task {
-                    vec![]
-                } else if !first.assignees.is_empty() {
-                    first.assignees.clone()
-                } else {
-                    capture::inherited_assignee(d, topic_id.as_deref()).into_iter().collect()
-                };
-                for a in &who {
-                    if !d.assignees.contains(a) {
-                        d.assignees.push(a.clone());
-                    }
-                }
-                let now = time::now_ms();
-                let Some(e) = d.entries.iter_mut().find(|e| e.id == id) else { return };
-                e.kind = first.kind;
-                e.title = first.title.trim().to_string();
-                e.body = first.body.trim().to_string();
-                e.bullets = if task { vec![] } else { first.bullets.iter().filter(|b| !b.trim().is_empty()).cloned().collect() };
-                e.topic_id = topic_id;
-                e.due = (task && !first.due.is_empty()).then(|| first.due.clone());
-                let urgent = task && first.urgent;
-                e.priority = if urgent { 4 } else { 0 };
-                e.urgent = urgent;
-                e.subtasks = if task { first.subtasks.iter().filter(|s| !s.trim().is_empty()).map(|s| mindpalace_core::model::Subtask { id: mindpalace_core::model::uid(), text: s.trim().to_string(), done: false }).collect() } else { vec![] };
-                e.set_who(who);
-                e.recurrence = if task { first.recurrence.clone() } else { None };
-                if task && e.remind_at.is_none() {
-                    e.remind_at = mindpalace_core::reminders::default_remind_at(e.due.as_deref(), &time_s, now);
-                }
-                e.updated_at = now;
-                if !drafts.is_empty() {
-                    capture::add_drafts(d, &drafts, &note, &time_s);
-                }
+                capture::apply_drafts(d, &id, drafts, &note, &time_s);
             },
             cx,
         );

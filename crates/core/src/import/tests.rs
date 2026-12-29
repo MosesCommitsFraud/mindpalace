@@ -328,7 +328,7 @@ fn gb() -> serde_json::Value {
         ],
         "entries": [
             { "id": "e_1", "kind": "entry", "type": "gedanke", "title": "Idee", "text": "Kern der Sache\n- Stichwort: eins\n• zwei", "topic": "t_b", "created": 3 },
-            { "id": "e_2", "kind": "entry", "type": "todo", "title": "Anrufen", "text": "", "topic": "t_gone", "assignee": "MF", "prio": true, "subs": [{ "id": "s1", "t": "Nummer suchen", "d": true }], "created": 4 }
+            { "id": "e_2", "kind": "entry", "type": "todo", "title": "Anrufen", "text": "", "topic": "t_gone", "assignee": "KP", "prio": true, "subs": [{ "id": "s1", "t": "Nummer suchen", "d": true }], "created": 4 }
         ],
         "archive": [{ "id": "e_3", "kind": "entry", "type": "todo", "title": "Alt", "done": true, "topic": "t_a", "created": 5 }]
     })
@@ -365,7 +365,7 @@ fn converts_a_gedankenbuch_export() {
     assert_eq!(call.topic_id, None, "unknown topic -> Unsortiert");
     assert_eq!(call.subtasks.iter().map(|s| (s.text.as_str(), s.done)).collect::<Vec<_>>(), vec![("Nummer suchen", true)]);
     assert!(d.entries.iter().find(|e| e.id == "e_3").unwrap().archived);
-    assert_eq!(d.assignees, vec!["MF"]);
+    assert_eq!(d.assignees, vec!["KP"]);
 }
 
 #[test]
@@ -375,7 +375,7 @@ fn converts_the_artifacts_local_storage_state() {
         "entries": { "e_1": { "kind": "entry", "type": "todo", "title": "X", "topic": "t_a" } },
         "trash": { "e_9": { "kind": "entry", "title": "weg", "deleted": true } },
         "arch": { "e_2": { "kind": "entry", "type": "gedanke", "title": "Y", "archived": true } },
-        "cfg": { "cfg_people": { "kind": "config", "people": ["MF", "RS"] } }
+        "cfg": { "cfg_people": { "kind": "config", "people": ["KP", "PN"] } }
     });
     assert!(gedankenbuch::is_gedankenbuch_backup(&state));
     let d = gedankenbuch::from_gedankenbuch(&state, &[]);
@@ -383,7 +383,7 @@ fn converts_the_artifacts_local_storage_state() {
     assert_eq!(d.entries.iter().map(|e| (e.id.as_str(), e.archived)).collect::<Vec<_>>(), vec![("e_1", false), ("e_2", true)]);
     let mut a = d.assignees.clone();
     a.sort();
-    assert_eq!(a, vec!["MF", "RS"]);
+    assert_eq!(a, vec!["KP", "PN"]);
 }
 
 #[test]
@@ -400,13 +400,13 @@ fn backup_import_merges_by_id() {
     let z = make_zip(&[("gedankenbuch.json", &gb().to_string())], 8);
     let b = parse_backup(&z).unwrap();
     assert_eq!(b.source, BackupSource::Gedankenbuch);
-    let mut cur = MindpalaceData { assignees: vec!["MS".into()], ..Default::default() };
+    let mut cur = MindpalaceData { assignees: vec!["TB".into()], ..Default::default() };
     cur.topics.push(crate::model::Topic { id: "t_a".into(), name: "Alt".into(), ..Default::default() });
     merge_backup(&mut cur, &b.data);
     assert_eq!(cur.topics.len(), 2);
     assert_eq!(cur.topics.iter().find(|t| t.id == "t_a").unwrap().name, "Projekt");
     assert_eq!(cur.entries.len(), 3);
-    assert_eq!(cur.assignees, vec!["MS", "MF"]);
+    assert_eq!(cur.assignees, vec!["TB", "KP"]);
     assert_eq!(backup_label(&b), "3 Einträge und 2 Themen aus dem Gedankenbuch übernommen");
     assert!(parse_backup(b"{\"topics\":[],\"entries\":[]}").unwrap_err().contains("keine Themen"));
     assert!(parse_backup(b"kein json").is_err());

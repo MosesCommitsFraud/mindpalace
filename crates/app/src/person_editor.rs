@@ -24,7 +24,7 @@ pub struct PersonEdit {
 impl Workspace {
     pub fn open_person_editor(&mut self, code: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         let info = code.and_then(|c| self.data.assignee_info.get(c)).cloned().unwrap_or_default();
-        let code_input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Kürzel, z. B. MS", "Initials, e.g. MS")));
+        let code_input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Kürzel, z. B. TB", "Initials, e.g. TB")));
         let name_input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Voller Name", "Full name")));
         let alias_input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Wird auch genannt (mit Komma getrennt)", "Also known as (separated by commas)")));
         code_input.update(cx, |s, cx| {

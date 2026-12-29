@@ -1,0 +1,3 @@
+// Copy to Local.xcconfig and fill in to run the app on a real iPhone.
+DEVELOPMENT_TEAM = ABCDE12345
+MINDPALACE_BUNDLE_ID = com.example.mindpalace

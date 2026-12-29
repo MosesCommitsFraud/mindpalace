@@ -1,0 +1,103 @@
+# Source of the Xcode project: run `xcodegen` in this folder after adding or removing files.
+name: Mindpalace
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: de
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Shared.xcconfig
+  Release: Config/Shared.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_EMIT_LOC_STRINGS: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+packages:
+  # the Rust core. The scheme below builds it; run ios/build-core.sh once before opening the project for the first time
+  PalaceCore:
+    path: PalaceCore
+targets:
+  Mindpalace:
+    type: application
+    platform: iOS
+    sources:
+      - path: Mindpalace
+      # the same font files as the PC app, not a copy
+      - path: ../crates/app/assets/fonts
+        buildPhase: resources
+        includes: ["FunnelSans.ttf", "GeistMono-*.ttf", "OFL-FunnelSans.txt", "OFL-GeistMono.txt"]
+    dependencies:
+      - package: PalaceCore
+    preBuildScripts:
+      - name: Rust core is up to date
+        basedOnDependencyAnalysis: false
+        script: |
+          [ ! -f "$PROJECT_DIR/build/core-failed" ] && exit 0
+          echo "error: The Rust core did not build, see ios/build/core.log"
+          grep -E "^error" "$PROJECT_DIR/build/core.log" | head -5
+          exit 1
+    postBuildScripts:
+      # App Store Connect takes every build number only once, so an archive gets the time in UTC
+      - name: Build number
+        basedOnDependencyAnalysis: false
+        inputFiles: [$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)]
+        script: |
+          [ "$ACTION" = install ] || exit 0
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(date -u +%Y%m%d%H%M)" "$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(MINDPALACE_BUNDLE_ID)
+        PRODUCT_NAME: Mindpalace
+        # the scripts above read the log and change the finished Info.plist
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: Ink
+        # the colours follow the chosen scheme, see Design/Theme.swift; the catalog only serves the launch screen
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
+    info:
+      path: Mindpalace/Info.plist
+      properties:
+        CFBundleDisplayName: Mindpalace
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen:
+          UIColorName: Canvas
+        UIAppFonts: [FunnelSans.ttf, GeistMono-Regular.ttf, GeistMono-Medium.ttf]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSCameraUsageDescription: Zum Scannen des Codes, mit dem du ein Gerät koppelst, und für Fotos, die du an Einträge anhängst.
+        NSLocalNetworkUsageDescription: Um dein Gateway oder deinen KI-Server im eigenen Netz direkt zu erreichen.
+        # a KI server in one's own network rarely has a certificate; the core refuses public addresses without https
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [$(PRODUCT_BUNDLE_IDENTIFIER).sync]
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleURLSchemes: [mindpalace]
+schemes:
+  Mindpalace:
+    build:
+      targets:
+        Mindpalace: all
+      preActions:
+        # Builds what has changed in crates/. Older Xcodes go on after an error here; the target's first script stops them.
+        - name: Rust core
+          settingsTarget: Mindpalace
+          script: |
+            [ -n "$CI" ] && exit 0
+            cd "$PROJECT_DIR" && mkdir -p build && touch build/core-failed
+            env -i HOME="$HOME" DEVELOPER_DIR="$DEVELOPER_DIR" PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+              ./build-core.sh > build/core.log 2>&1 && rm -f build/core-failed && exit 0
+            echo "error: The Rust core did not build, see ios/build/core.log"
+            grep -A 3 "^error" build/core.log | head -20
+            exit 1
+    run:
+      config: Debug
+    archive:
+      config: Release

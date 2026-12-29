@@ -1,0 +1,32 @@
+[package]
+name = "mindpalace-mobile"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# What the iPhone app calls: `ios/build-core.sh` makes an XCFramework and the Swift side of it.
+[lib]
+crate-type = ["lib", "staticlib"]
+
+[[bin]]
+name = "uniffi-bindgen-swift"
+path = "src/bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+mindpalace-palace = { path = "../palace" }
+mindpalace-sync = { path = "../sync" }
+mindpalace-link = { path = "../link" }
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+thiserror = "2"
+async-trait = "0.1"
+uniffi = { version = "0.33", default-features = false, features = ["macro-scaffolding", "tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+
+[dev-dependencies]
+mindpalace-gateway = { path = "../gateway" }

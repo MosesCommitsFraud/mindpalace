@@ -1,4 +1,4 @@
-// Regenerates electron/usageRatesSnapshot.json: the Anthropic + OpenAI price entries of LiteLLM's
+// Regenerates crates/core/src/usage_rates.json: the Anthropic + OpenAI price entries of LiteLLM's
 // model_prices_and_context_window.json (the table DevBench prices usage with), pricing fields only.
 //   node scripts/make-usage-rates.mjs                 -> fetch from GitHub
 //   node scripts/make-usage-rates.mjs <file.json>     -> LiteLLM document or DevBench usage-model-rates.json
@@ -35,6 +35,6 @@ for (const [key, value] of Object.entries(document)) {
   }
   if (Object.keys(entry).length > 0) out[key] = entry;
 }
-const target = path.join(root, "electron/usageRatesSnapshot.json");
+const target = path.join(root, "crates/core/src/usage_rates.json");
 writeFileSync(target, JSON.stringify({ source: URL, fetchedAt: new Date(fetchedAtMs).toISOString(), document: out }) + "\n");
 console.log(`[make-usage-rates] ${Object.keys(out).length} models -> ${path.relative(root, target)}`);

@@ -1,0 +1,117 @@
+# Checks the gateway on Linux and builds its image. A tag gateway-v<version> publishes the image to the GitHub registry.
+name: CI Gateway
+
+on:
+  push:
+    branches: [master, ios-app]
+    tags: ["gateway-v*"]
+    paths: &paths
+      - "crates/palace/**"
+      - "crates/sync/**"
+      - "crates/link/**"
+      - "crates/gateway/**"
+      - "plugins/**"
+      - ".agents/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".dockerignore"
+      - ".github/workflows/ci-gateway.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-gateway-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (linux/amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p mindpalace-palace -p mindpalace-sync -p mindpalace-link -p mindpalace-gateway
+
+  plugin:
+    name: Plugin files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Files match the Agent Plugins schemas
+        run: |
+          pipx run check-jsonschema --schemafile https://agent-plugins.org/schemas/1.1.0/plugin.schema.json plugins/mindpalace-gateway/plugin.json
+          pipx run check-jsonschema --schemafile https://agent-plugins.org/schemas/1.1.0/mcp.schema.json plugins/mindpalace-gateway/mcp.json
+      - name: Same version everywhere
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/gateway/Cargo.toml | head -1)
+          [ "$(jq -r .version plugins/mindpalace-gateway/plugin.json)" = "$v" ]
+          jq -r '.mcpServers.gateway.args[]' plugins/mindpalace-gateway/mcp.json | grep -qx "ghcr.io/mosescommitsfraud/mindpalace-gateway:$v"
+          [ -z "$TAG" ] || [ "$TAG" = "gateway-v$v" ]
+      - name: No private addresses or keys
+        run: |
+          ! grep -rnEI "\b(10|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9]+\.[0-9]+|-----BEGIN [A-Z ]*PRIVATE|\bsk-[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{20,}|MP1-[0-9A-Z]{40,}" \
+            plugins .agents ios crates/gateway crates/sync docs README.md
+
+  image:
+    name: Image (${{ matrix.arch }})
+    needs: [test, plugin]
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f crates/gateway/Dockerfile -t gateway .
+      - name: The image starts, answers over MCP and keeps its data
+        run: |
+          docker run --rm gateway --version
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"gateway_status"}}' \
+            | docker run -i --rm -v gw:/data -e AI_BASE_URL -e RELAY_URL=off gateway mcp | tee out.txt
+          grep -q '"serverInfo"' out.txt && grep -q AI_BASE_URL out.txt
+          docker run -d --name gw --read-only --cap-drop ALL -v gw:/data -e RELAY_URL=off gateway
+          sleep 5
+          docker exec gw /usr/local/bin/gateway invite | grep -q MP1-
+          code=$(docker exec gw /usr/local/bin/gateway invite | grep '^MP1-')
+          docker run --rm gateway try "$code"
+          docker logs gw
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          image="ghcr.io/mosescommitsfraud/mindpalace-gateway:${GITHUB_REF_NAME#gateway-v}-${{ matrix.arch }}"
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker tag gateway "$image"
+          docker push "$image"
+
+  publish:
+    name: Publish both architectures as one
+    if: github.ref_type == 'tag'
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    env:
+      TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ACTOR: ${{ github.actor }}
+    steps:
+      - run: |
+          image="ghcr.io/mosescommitsfraud/mindpalace-gateway:${GITHUB_REF_NAME#gateway-v}"
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker buildx imagetools create -t "$image" "$image-amd64" "$image-arm64"

@@ -1,0 +1,26 @@
+[package]
+name = "mindpalace-gateway"
+# Released on its own with the tag gateway-v<version>; the same number stands in plugins/mindpalace-gateway.
+version = "0.2.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mindpalace-palace = { path = "../palace" }
+mindpalace-link = { path = "../link" }
+mindpalace-sync = { path = "../sync" }
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+iroh = { version = "1.7", default-features = false, features = ["tls-ring-ml-kem", "portmapper"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "io-std", "io-util", "signal"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+sha2 = "0.10"
+getrandom = "0.4"
+toml = "0.9"
+qrcode = { version = "0.14", default-features = false }
+png = "0.18"
+base64 = "0.22"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["net"] }

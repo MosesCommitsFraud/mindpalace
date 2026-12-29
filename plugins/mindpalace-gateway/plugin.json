@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "mindpalace-gateway",
+  "displayName": "Mindpalace Gateway",
+  "version": "0.2.0",
+  "description": "Encrypted sync and access to your own AI for Mindpalace devices",
+  "homepage": "https://github.com/MosesCommitsFraud/mindpalace",
+  "repository": "https://github.com/MosesCommitsFraud/mindpalace",
+  "license": "MIT",
+  "keywords": ["notes", "sync", "self-hosted"]
+}

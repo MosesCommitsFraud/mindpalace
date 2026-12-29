@@ -93,7 +93,7 @@ impl Workspace {
         let Some(e) = self.data.entries.iter().find(|e| e.id == id).cloned() else { return };
         let title = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Titel (Pflicht)", "Title (required)")));
         let body = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 10).placeholder(if e.is_task() { tr!("Beschreibung", "Description") } else { tr!("Kernsatz", "Key point") }));
-        let bullets = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 10).placeholder(tr!("Stichpunkte, einer pro Zeile (z. B. „Offen: Rücksprache mit MS“)", "Bullet points, one per line (e.g. “Open: check with MS”)")));
+        let bullets = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 10).placeholder(tr!("Stichpunkte, einer pro Zeile (z. B. „Offen: Rücksprache mit TB“)", "Bullet points, one per line (e.g. “Open: check with TB”)")));
         title.update(cx, |s, cx| {
             s.set_value(e.title.clone(), window, cx);
             s.focus(window, cx);

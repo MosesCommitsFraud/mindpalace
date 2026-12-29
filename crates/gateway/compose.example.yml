@@ -1,0 +1,19 @@
+# docker compose -f compose.example.yml up -d
+# The first invitation: docker compose -f compose.example.yml exec gateway /usr/local/bin/gateway invite
+services:
+  gateway:
+    image: ghcr.io/mosescommitsfraud/mindpalace-gateway:0.2.0
+    restart: unless-stopped
+    environment:
+      AI_BASE_URL: http://ki-server.example:8000/v1
+      AI_MODEL: ""
+      AI_API_KEY: ${AI_API_KEY:-}
+      # what one person may store, entries and files together
+      STORAGE_LIMIT_MB: "2048"
+    volumes:
+      - data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  data:

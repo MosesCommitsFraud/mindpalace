@@ -207,7 +207,7 @@ impl Workspace {
     /// importer.ts importFromClipboard (Ctrl+Shift+V).
     pub fn import_from_clipboard(&mut self, cx: &mut Context<Self>) {
         let text = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
-        if let Some(link) = crate::share::clipboard_link(&text) {
+        if let Some(link) = mindpalace_core::share::clipboard_link(&text) {
             self.receive_link(link, cx);
             return;
         }

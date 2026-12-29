@@ -1,0 +1,32 @@
+import SwiftUI
+
+/// Floats above the tab bar after a step that can be taken back, so it is glass like the bar.
+struct UndoToast: View {
+    @Environment(PalaceStore.self) private var store
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+
+    var body: some View {
+        ZStack {
+            if let toast = store.toast {
+                HStack(spacing: 16) {
+                    Text(toast.message)
+                    if toast.canUndo {
+                        Button("Rückgängig", action: store.undoLast)
+                            .fontWeight(.semibold)
+                    }
+                }
+                .font(.ui(.subheadline))
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .glassEffect(.regular.interactive())
+                .padding(.bottom, 8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .task(id: toast.id) {
+                    guard !voiceOver, (try? await Task.sleep(for: .seconds(5))) != nil else { return }
+                    store.dismissToast(toast.id)
+                }
+            }
+        }
+        .animation(.snappy, value: store.toast)
+    }
+}

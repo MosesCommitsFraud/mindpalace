@@ -1,0 +1,8 @@
+# Only what crates/gateway/Dockerfile copies
+*
+!Cargo.toml
+!Cargo.lock
+!crates/palace
+!crates/sync
+!crates/link
+!crates/gateway

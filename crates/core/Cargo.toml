@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+mindpalace-palace = { path = "../palace" }
 serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 anyhow.workspace = true

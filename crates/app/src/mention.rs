@@ -481,12 +481,12 @@ mod tests {
     #[::core::prelude::v1::test]
     fn mention_tokens_only_for_known_people() {
         let mut d = mindpalace_core::model::MindpalaceData::default();
-        d.assignees = vec!["MH".into()];
+        d.assignees = vec!["NV".into()];
         let t = crate::theme::Tokens::dark();
-        let text = "Frag @mh und @xy, mail@mh";
+        let text = "Frag @nv und @xy, mail@nv";
         let r = super::mention_ranges(text, &d, &t);
         assert_eq!(r.len(), 1);
-        assert_eq!(&text[r[0].0.clone()], "@mh");
+        assert_eq!(&text[r[0].0.clone()], "@nv");
     }
 
     #[::core::prelude::v1::test]

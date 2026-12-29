@@ -1,0 +1,27 @@
+# Settings of the gateway. Copy to gateway.toml and start with --config gateway.toml,
+# or set the environment variables named in brackets. They win over this file.
+
+# Where key and database are kept. Losing this folder means pairing all devices again. [GATEWAY_DATA]
+data = "data"
+
+# An OpenAI-compatible server (/v1/models, /v1/chat/completions). Without one the gateway only syncs. [AI_BASE_URL]
+ai_base_url = "http://ki-server.example:8000/v1"
+
+# Empty = the first model the server names. [AI_MODEL]
+ai_model = ""
+
+# Better set as an environment variable than written down here. [AI_API_KEY]
+ai_api_key = ""
+
+# true for servers that ignore response_format; `gateway check` tells. [AI_SCHEMA_IN_PROMPT]
+ai_schema_in_prompt = false
+
+# Empty = the public iroh relays, an https:// address = one's own relay,
+# "off" = no relay, for devices in the same network only. [RELAY_URL]
+relay_url = ""
+
+# What entries and files of one person may take together, in megabytes. [STORAGE_LIMIT_MB]
+storage_limit_mb = 2048
+
+# false hides invitations, team codes and removals from the MCP tools. [GATEWAY_ADMIN_TOOLS]
+admin_tools = true
