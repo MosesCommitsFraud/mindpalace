@@ -21,7 +21,14 @@ Startet das Mindpalace-Gateway in einem eigenen Container: verschlüsselter Abgl
 | `create_invitation` | Einmal-Code für das erste Gerät eines Nutzers. Nur für Betreiber |
 | `create_team_code` | Ein Code für mehrere Personen, jede bekommt einen eigenen Palace. Nur für Betreiber |
 | `list_team_codes`, `revoke_team_code` | Teamcodes ansehen und zurückziehen. Nur für Betreiber |
+| `update_team_code` | Teamcode verlängern oder für mehr Personen öffnen. Nur für Betreiber |
+| `storage_overview`, `list_files` | Belegter Speicher pro Person, Dateien mit Größe und Art, nie Namen oder Inhalte. Nur für Betreiber |
+| `delete_files`, `allow_files` | Dateien löschen und wieder zulassen. Nur für Betreiber |
+| `set_person`, `delete_person` | Name und eigene Grenze einer Person, alles einer Person löschen. Nur für Betreiber |
+| `update_settings`, `compact_storage` | Grenzen und Vorgaben, freien Platz zurückgeben. Nur für Betreiber |
 | `list_devices` | Gekoppelte Geräte |
 | `revoke_device` | Gerät entfernen. Nur für Betreiber |
+
+Plattformen mit MCP Apps zeigen statt der einzelnen Werkzeuge eine Verwaltungsseite (`ui://mindpalace-gateway/admin`).
 
 Der Container muss dauerhaft laufen, nicht nur während eines Chats. Notizen und KI-Anfragen laufen nie über MCP.
