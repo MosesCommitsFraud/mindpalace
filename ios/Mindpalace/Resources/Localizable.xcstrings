@@ -1113,16 +1113,6 @@
         }
       }
     },
-    "Datei anhängen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Attach a file"
-          }
-        }
-      }
-    },
     "Datei hinzufügen" : {
       "localizations" : {
         "en" : {

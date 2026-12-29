@@ -206,8 +206,9 @@ private struct ChatStart: View {
 }
 
 /// Listens while something is dictated. A view of its own, because it changes with every sound.
-private struct ListeningOrb: View {
+struct ListeningOrb: View {
     let dictation: Dictation
+    var size: CGFloat = 136
 
     private var mood: Orb.Mood {
         switch dictation.phase {
@@ -218,7 +219,7 @@ private struct ListeningOrb: View {
     }
 
     var body: some View {
-        Orb(mood: mood, size: 136, levels: dictation.levels)
+        Orb(mood: mood, size: size, levels: dictation.levels)
     }
 }
 
@@ -443,8 +444,7 @@ private struct Composer: View {
             Button(action: send) { RoundIcon(icon: "arrow.up", style: .filled) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Senden")
-                .opacity(empty ? 0.3 : 1)
-                .disabled(empty)
+                .modifier(NothingToSend(empty))
         }
     }
 

@@ -35,7 +35,8 @@ struct PaperEditor: UIViewRepresentable {
         }
         view.style()
         view.wantsFocus = isFocused
-        view.followFocus()
+        // not during the update: UIKit asks SwiftUI about the focus in return, and the app would hang in a circle
+        if view.wantsFocus != view.isFirstResponder { Task { view.followFocus() } }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: PaperTextView, context: Context) -> CGSize? {
@@ -79,9 +80,9 @@ final class PaperTextView: UITextView {
     private static func attributes(title: Bool) -> [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = title ? 0 : 3
-        paragraph.paragraphSpacing = title ? 8 : 0
+        paragraph.paragraphSpacing = title ? 6 : 0
         return [
-            .font: title ? Typeface.uiFont(22, .title2, .semibold) : Typeface.uiFont(17, .body, .regular),
+            .font: title ? Typeface.uiFont(20, .title3, .semibold) : Typeface.uiFont(17, .body, .regular),
             .foregroundColor: UIColor(Color.ink), .paragraphStyle: paragraph,
         ]
     }
@@ -116,7 +117,7 @@ final class PaperTextView: UITextView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        followFocus()
+        Task { followFocus() }
     }
 
     func showCaret() {

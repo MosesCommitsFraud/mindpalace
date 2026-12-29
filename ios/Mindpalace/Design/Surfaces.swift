@@ -118,6 +118,24 @@ struct RoundIcon: View {
     }
 }
 
+/// The send button of an empty field: faded as one piece, so that the arrow stays visible on its disc.
+struct NothingToSend: ViewModifier {
+    let isEmpty: Bool
+
+    init(_ isEmpty: Bool) {
+        self.isEmpty = isEmpty
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .allowsHitTesting(!isEmpty)
+            .accessibilityHidden(isEmpty)
+            .compositingGroup()
+            .opacity(isEmpty ? 0.3 : 1)
+            .animation(.easeOut(duration: 0.15), value: isEmpty)
+    }
+}
+
 /// Small capitals in mono, the label over every group on the PC too.
 struct GroupHeader: View {
     let title: LocalizedStringResource

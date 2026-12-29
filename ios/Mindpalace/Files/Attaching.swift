@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 /// The ways to a file: camera, photos and the Files app. What is chosen is copied and handed over.
 struct AttachMenu<MenuLabel: View>: View {
     @Environment(PalaceStore.self) private var store
+    /// Offers a step as well, where there is a place for one.
+    var addStep: (() -> Void)?
     let add: ([PickedFile]) -> Void
     @ViewBuilder let label: MenuLabel
     @State private var shooting = false
@@ -16,6 +18,10 @@ struct AttachMenu<MenuLabel: View>: View {
 
     var body: some View {
         Menu {
+            if let addStep {
+                Button("Schritt hinzufügen", systemImage: "checklist", action: addStep)
+                Divider()
+            }
             Button("Dateien", systemImage: "folder") { choosingFiles = true }
             Button("Fotos und Videos", systemImage: "photo.on.rectangle") { choosingPhotos = true }
             if UIImagePickerController.isSourceTypeAvailable(.camera) {

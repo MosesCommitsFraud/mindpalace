@@ -464,7 +464,7 @@ Einträge   Themen   ( + )   Fragen   Mehr
 
 Seit 0.3.0 gilt: Bedienung wie bei Apple, Ruhe wie bei [opencode-mobile](https://github.com/anomalyco/opencode-mobile) (nur Ideen, eigener Code), und auf den ersten Blick dieselbe App wie am PC.
 
-- **Alles, was man antippt, ist Liquid Glass:** untere Leiste mit dem Plus in der Ecke, Knöpfe, Filter, Themenkarten, Vorschläge und Eingabefeld unter „Fragen“, die Leiste an der Tastatur beim Erfassen. Glas liegt nie auf Glas.
+- **Alles, was man antippt, ist Liquid Glass:** untere Leiste mit dem Plus in der Ecke, Knöpfe, Filter, Themenkarten, Vorschläge und die Eingabefelder unter „Fragen“ und beim Erfassen. Glas liegt nie auf Glas.
 - **Der Kopf schwebt** über Einträgen und Themen (`pageHead`): Die Suche ist ein Glaskreis, der sich zum Feld aufzieht, der Inhalt läuft weich darunter durch. Kein `safeAreaBar` am oberen Rand, dort kamen Tipps auf die Filter nicht an.
 - **Eintrag:** Statt der Tab-Leiste stehen unten „Erledigen“, Anpinnen, Verschieben und Verknüpfen auf Glas. **Thema:** Der Titel ist eine Glaspille, ein Tipp bearbeitet das Thema.
 - **Glas in Listen** braucht `glassSection()` und `glassPadding()`, sonst schneidet die Zeile den Schatten ab.
@@ -472,7 +472,7 @@ Seit 0.3.0 gilt: Bedienung wie bei Apple, Ruhe wie bei [opencode-mobile](https:/
 - **Erkennungszeichen der Desktop-App:** Logo mit Schriftzug über der Liste, eckige Haken in Textfarbe, Prioritätsbalken und rotes Quadrat für „Dringend“, farbige Personenkürzel (gleiche Farbe wie am PC, `Palette.person`), Gruppennamen in kleinen Mono-Versalien, Termine und Zahlen in Geist Mono, Fortschritt als schmale Linie mit „3/8“.
 - **Die KI ist eine Kugel aus Punkten** (`Orb`), frei auf der Seite, ohne Scheibe oder Rahmen: Sie glimmt in Ruhe, folgt beim Diktat der Stimme und kreist, während sie arbeitet. Punkte gibt es nur dort, nicht für Aufgaben oder Zahlen.
 - **Diktat** zeigt dieselbe Pille mit neun Balken wie die Desktop-App (`VoicePill`, dort `level_plate`).
-- **Erfassen** ist eine ganze Seite. Alle Knöpfe liegen in einer Leiste, die hinter der Tastatur weitergeht (`KeyboardDock`), damit beide ein Stück sind.
+- **Erfassen** ist ein einziges Glasfeld über der Tastatur, wie das Eingabefeld von opencode: Text, Plus-Menü (Dateien, Fotos, Schritt), Mikrofon und Senden in einem Stück. Es wächst mit dem Text bis unter den Titel. Mit KI steht das Thema im Feld und die Punkte-Kugel auf der freien Seite, ohne KI liegen die Angaben als schmale Glaspillen darüber. Das Glas liegt hinter den Knöpfen (`background`): Menüs aus reagierendem Glas heraus nehmen keine Tipps an.
 - **Keine Sparkles für KI.** In den Einstellungen steht `brain`, wie am PC. Einen Schalter „Mit KI“ gibt es nicht: Ist eine KI eingerichtet, formuliert sie aus; „Ohne KI sichern“ liegt hinter langem Drücken auf „Senden“.
 - **Bewegung:** Fragen fliegen aus dem Eingabefeld in den Chat, Antworten laufen Buchstabe für Buchstabe ein (`Arrival.swift`), Abgehaktes wird erst durchgestrichen und geht dann. Mit „Bewegung reduzieren“ entfällt das.
 - **Bausteine statt Einzellösungen:** `glass()`, `PlateButton`, `GroupHeader`, `EmptyPlace` in `ios/Mindpalace/Design/Surfaces.swift`, Haken, Priorität, Personenkürzel und Schriftzug in `Marks.swift`.

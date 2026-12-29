@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Quick capture: a whole page to write on, and everything else in a bar that belongs to the keyboard. With an AI the
-/// words are enough: it finds title, date, priority, steps and topic, and what it made can be changed right away.
+/// Quick capture: one piece of glass over the keyboard that holds the words and grows with them. With an AI the words are
+/// enough: it finds title, date, priority, steps and topic, and what it made can be changed right away. Without one, the
+/// choices stand above it as small pills.
 struct CaptureView: View {
     private enum Stage: Equatable {
         case writing
@@ -67,29 +68,26 @@ private struct NotePage: View {
     @State private var writing = false
     @FocusState private var step: Subtask.ID?
 
+    private var typing: Bool { writing || step != nil }
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                CapturePaper(note: $note, usesAI: usesAI, writing: $writing, step: $step, addStep: addStep)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 8)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .background { Backdrop().contentShape(.rect).onTapGesture { writing = true } }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                KeyboardDock {
-                    if !usesAI { CaptureDetails(note: $note) }
-                    ZStack {
-                        if dictation.isActive {
-                            DictationBar(dictation: dictation, finish: dictated)
-                        } else {
-                            actions
-                        }
-                    }
-                    .animation(.snappy(duration: 0.25), value: dictation.isActive)
-                    .padding(.horizontal, 12)
+            VStack(spacing: 0) {
+                CaptureGreeting(orb: usesAI || dictation.isActive, dictation: dictation)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(.rect)
+                    .onTapGesture { if typing { Keyboard.close() } else { writing = true } }
+                // the words take the room they need, the greeting gets what is left
+                VStack(spacing: 2) {
+                    if !usesAI { CaptureDetails(note: $note, edge: typing ? 8 : 16) }
+                    composer
+                        .padding(.horizontal, typing ? 8 : 16)
                 }
+                .padding(.bottom, 8)
+                .layoutPriority(1)
             }
+            .animation(.snappy(duration: 0.25), value: typing)
+            .background { Backdrop() }
             .navigationTitle("Erfassen")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -101,16 +99,36 @@ private struct NotePage: View {
         .onAppear { writing = true }
     }
 
+    private var composer: some View {
+        VStack(spacing: 4) {
+            GrowingScroll {
+                CapturePaper(note: $note, usesAI: usesAI, writing: $writing, step: $step, addStep: addStep)
+                    .padding(EdgeInsets(top: 14, leading: 16, bottom: 6, trailing: 16))
+            }
+            ZStack {
+                if dictation.isActive {
+                    DictationBar(dictation: dictation, finish: dictated)
+                } else {
+                    actions
+                }
+            }
+            .animation(.snappy(duration: 0.25), value: dictation.isActive)
+            .padding(.horizontal, 5)
+            .padding(.bottom, 5)
+        }
+        .clipShape(.rect(cornerRadius: 28))
+        // behind the controls, not around them: menus opened from inside interactive glass take no taps
+        .background { Color.clear.glassEffect(.regular, in: .rect(cornerRadius: 28)) }
+    }
+
     private var actions: some View {
-        HStack(spacing: 8) {
-            AttachMenu { note.files += $0 } label: { RoundIcon(icon: "paperclip") }
-                .accessibilityLabel("Datei anhängen")
+        HStack(spacing: 0) {
+            AttachMenu(addStep: usesAI ? nil : { addStep() }, add: { note.files += $0 }) {
+                RoundIcon(icon: "plus", style: .plain)
+            }
+            .accessibilityLabel("Hinzufügen")
             if usesAI {
-                TopicField(topicID: $note.topicID, none: "Thema: automatisch", noneIcon: "folder.badge.gearshape")
-            } else {
-                Button(action: addStep) { RoundIcon(icon: "checklist") }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Schritt hinzufügen")
+                TopicField(topicID: $note.topicID, none: "Thema: automatisch", noneIcon: "folder.badge.gearshape", isBare: true)
             }
             Spacer(minLength: 0)
             MicButton(dictation: dictation)
@@ -118,13 +136,12 @@ private struct NotePage: View {
                 .buttonStyle(.plain)
                 .keyboardShortcut(.return, modifiers: .command)
                 .accessibilityLabel(usesAI ? "Senden" : "Sichern")
-                .disabled(note.isEmpty)
-                .opacity(note.isEmpty ? 0.35 : 1)
                 .contextMenu {
-                    if usesAI && !note.isEmpty {
+                    if usesAI {
                         Button("Ohne KI sichern", systemImage: "tray.and.arrow.down") { send(false) }
                     }
                 }
+                .modifier(NothingToSend(note.isEmpty))
         }
     }
 
@@ -145,19 +162,46 @@ private struct NotePage: View {
     }
 }
 
-/// Glass that holds the controls and goes on behind the keyboard, so that both are one piece.
-private struct KeyboardDock<Content: View>: View {
+/// As high as its content, until there is no more room; then it scrolls.
+private struct GrowingScroll<Content: View>: View {
     @ViewBuilder let content: Content
+    @State private var height: CGFloat = 40
 
     var body: some View {
-        VStack(spacing: 10) { content }
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity)
-            .background {
-                Color.clear
-                    .glassEffect(.regular, in: UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous))
-                    .ignoresSafeArea()
+        ScrollView {
+            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: height)
+        .animation(.snappy(duration: 0.25), value: height)
+    }
+}
+
+/// Stands on the free page and makes room as the words need it.
+private struct CaptureGreeting: View {
+    let orb: Bool
+    let dictation: Dictation
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            if orb {
+                VStack(spacing: 22) {
+                    ListeningOrb(dictation: dictation, size: 112)
+                    title
+                }
+                .padding(.vertical, 16)
             }
+            title.padding(.vertical, 24)
+            Color.clear.frame(height: 0)
+        }
+    }
+
+    private var title: some View {
+        Text("Was geht dir durch den Kopf?")
+            .font(.ui(.title2, weight: .semibold))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 24)
     }
 }
 
@@ -191,9 +235,9 @@ private struct CapturePaper: View {
             PaperEditor(text: $note.text, isFocused: $writing, titled: !usesAI)
                 .overlay(alignment: .topLeading) {
                     if note.text.isEmpty {
-                        Text(usesAI ? "Gedanke oder Aufgabe …" : "Was geht dir durch den Kopf?")
-                            .font(usesAI ? .ui(.body) : .ui(.title2, weight: .semibold))
-                            .foregroundStyle(usesAI ? .inkMuted : .inkFaint)
+                        Text("Gedanke oder Aufgabe …")
+                            .font(usesAI ? .ui(.body) : .ui(.title3, weight: .semibold))
+                            .foregroundStyle(.inkFaint)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
@@ -268,6 +312,7 @@ private struct CaptureFile: View {
 private struct CaptureDetails: View {
     @Environment(PalaceStore.self) private var store
     @Binding var note: Note
+    let edge: CGFloat
 
     /// Choosing something only tasks have makes it a task.
     private func task<T>(_ path: WritableKeyPath<Note, T>) -> Binding<T> {
@@ -301,9 +346,11 @@ private struct CaptureDetails: View {
                     MoreTile(icon: "repeat", title: "Wiederholen", value: note.recurrence.map { String(localized: $0.label) })
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, edge)
         }
         .scrollIndicators(.hidden)
+        // the glass throws a shadow and swells when it is touched
+        .scrollClipDisabled()
     }
 }
 
@@ -373,6 +420,8 @@ private struct TopicField: View {
     @Binding var topicID: Topic.ID?
     let none: LocalizedStringResource
     let noneIcon: String
+    /// Inside the glass of the field: only the words.
+    var isBare = false
 
     var body: some View {
         let topic = store.topic(topicID)
@@ -393,22 +442,27 @@ private struct TopicField: View {
             .foregroundStyle(topic == nil ? .inkMuted : .ink)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
-            .modifier(Pill())
+            .modifier(Pill(isBare: isBare))
         }
     }
 }
 
-/// One choice in the bar, filled with ink once it was made.
+/// One choice above the field: slim glass that is easy to hit, filled with ink once it was made.
 private struct Pill: ViewModifier {
     var filled = false
+    var isBare = false
 
     func body(content: Content) -> some View {
-        content
+        let face = content
             .foregroundStyle(filled ? .onInk : .ink)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 44)
-            .background(filled ? Color.ink : .fill, in: .capsule)
+            .padding(.horizontal, isBare ? 4 : 13)
+            .frame(minHeight: 36)
             .contentShape(.capsule)
+        ZStack {
+            if isBare { face } else { face.glass(filled: filled) }
+        }
+        .padding(.vertical, 4)
+        .contentShape(.rect)
     }
 }
 
