@@ -132,7 +132,7 @@ private struct ChatPage: View {
                 .disabled(store.chats.isEmpty)
             }
             if let chat = store.chats.first(where: { $0.id == store.chatID }) {
-                ToolbarItem(placement: .principal) { ChatTitle(chat: chat) }
+                ToolbarItem(placement: .principal) { ChatTitle(chat: chat, again: again) }
             }
             ToolbarItem {
                 Button("Neuer Chat", systemImage: "square.and.pencil") { store.openChat(nil) }
@@ -156,10 +156,15 @@ private struct ChatPage: View {
 private struct ChatTitle: View {
     @Environment(PalaceStore.self) private var store
     let chat: ChatInfo
+    let again: () -> Void
 
     var body: some View {
         Menu {
             Button("Neuer Chat", systemImage: "square.and.pencil") { store.openChat(nil) }
+            Button("Nochmal fragen", systemImage: "arrow.clockwise", action: again)
+            if let answer = store.chat.last(where: { !$0.fromUser && !$0.failed }) {
+                Button("Letzte Antwort als Gedanke sichern", systemImage: "tray.and.arrow.down") { store.keepAnswer(answer.id) }
+            }
             Button("Löschen", systemImage: "trash", role: .destructive) { store.deleteChat(chat.id) }
         } label: {
             Text(verbatim: chat.title)
@@ -324,6 +329,7 @@ private struct Conversation: View {
 
     var body: some View {
         let last = messages.last
+        let lastQuestion = messages.last(where: \.fromUser)?.id
         LazyVStack(alignment: .leading, spacing: 22) {
             ForEach(messages) { message in
                 VStack(alignment: .leading, spacing: 14) {
@@ -334,7 +340,7 @@ private struct Conversation: View {
                                 .foregroundStyle(.inkFaint)
                                 .frame(maxWidth: .infinity)
                         }
-                        Question(message: message)
+                        Question(message: message, again: message.id == lastQuestion && !answering ? again : nil)
                     } else {
                         AnswerView(message: message, again: message.id == last?.id && !answering ? again : nil)
                     }
@@ -368,11 +374,14 @@ private struct Conversation: View {
 private struct Question: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let text: String
+    /// Only the last question can be asked again.
+    let again: (() -> Void)?
     @State private var landed: Bool
     @State private var glows: Bool
 
-    init(message: ChatMessage) {
+    init(message: ChatMessage, again: (() -> Void)?) {
         text = message.text
+        self.again = again
         let isNew = message.isNew
         _landed = State(initialValue: !isNew)
         _glows = State(initialValue: isNew)
@@ -380,10 +389,14 @@ private struct Question: View {
 
     var body: some View {
         Text(verbatim: text)
-            .textSelection(.enabled)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .background(Color.bubble, in: .rect(cornerRadius: 18))
+            .contentShape(.contextMenuPreview, .rect(cornerRadius: 18))
+            .contextMenu {
+                Button("Kopieren", systemImage: "square.on.square") { UIPasteboard.general.string = text }
+                if let again { Button("Nochmal fragen", systemImage: "arrow.clockwise", action: again) }
+            }
             .overlay {
                 let light = Light.color(Light.warm, 1)
                 RoundedRectangle(cornerRadius: 18)

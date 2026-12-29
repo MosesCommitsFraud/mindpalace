@@ -1994,16 +1994,6 @@
         }
       }
     },
-    "Gesichert" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saved"
-          }
-        }
-      }
-    },
     "Gestern" : {
       "localizations" : {
         "en" : {
@@ -2496,6 +2486,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Runs on the iPhone, nothing leaves the device. Handles only short texts."
+          }
+        }
+      }
+    },
+    "Letzte Antwort als Gedanke sichern" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save last answer as a thought"
           }
         }
       }

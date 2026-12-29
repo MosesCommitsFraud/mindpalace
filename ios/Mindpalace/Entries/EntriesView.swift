@@ -23,7 +23,7 @@ struct EntriesView: View {
         .animation(.default, value: store.entries)
         .navigationTitle("Einträge")
         .pageHead(search: $query, isSearching: $searching, prompt: "Einträge durchsuchen") {
-            Wordmark()
+            PageTitle("Einträge")
         } actions: {
             if !store.people.isEmpty { PersonFilter(people: store.people, selection: $person) }
         } below: {

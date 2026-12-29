@@ -469,9 +469,11 @@ Seit 0.3.0 gilt: Bedienung wie bei Apple, Ruhe wie bei [opencode-mobile](https:/
 - **Eintrag:** Statt der Tab-Leiste stehen unten „Erledigen“, Anpinnen, Verschieben und Verknüpfen auf Glas. **Thema:** Der Titel ist eine Glaspille, ein Tipp bearbeitet das Thema.
 - **Glas in Listen** braucht `glassSection()` und `glassPadding()`, sonst schneidet die Zeile den Schatten ab.
 - **Listen** stehen direkt auf dem ruhigen, einfarbigen Hintergrund, mit Haarlinien dazwischen.
-- **Erkennungszeichen der Desktop-App:** Logo mit Schriftzug über der Liste, eckige Haken in Textfarbe, Prioritätsbalken und rotes Quadrat für „Dringend“, farbige Personenkürzel (gleiche Farbe wie am PC, `Palette.person`), Termine und Zahlen in Geist Mono, Fortschritt als schmale Linie mit „3/8“.
+- **Erkennungszeichen der Desktop-App:** eckige Haken in Textfarbe, Prioritätsbalken und rotes Quadrat für „Dringend“, farbige Personenkürzel (gleiche Farbe wie am PC, `Palette.person`), Termine und Zahlen in Geist Mono, Fortschritt als schmale Linie mit „3/8“.
 - **Die KI ist eine Kugel aus Punkten** (`Orb`), frei auf der Seite, ohne Scheibe oder Rahmen: Sie glimmt in Ruhe, folgt beim Diktat der Stimme und kreist, während sie arbeitet. Punkte gibt es nur dort, nicht für Aufgaben oder Zahlen.
 - **Überschriften** über Gruppen stehen in einer Glasblase (`GroupHeader`), mit der Anzahl dahinter.
+- **Unter einer Antwort** steht wie bei opencode nur ein Symbol, Kopieren, bündig mit dem Text (`CopyAnswer`). „Nochmal fragen“ und „Als Gedanke sichern“ liegen im Menü des Chat-Titels und hinter langem Drücken auf Frage und Kopieren.
+- **Kein Logo und kein Schriftzug** im Kopf: Über den Einträgen steht „Einträge“, wie „Themen“ über den Themen (`PageTitle`).
 - **Größe der Kugel:** im Chat klein, in der Zeile neben „Liest deine Einträge“, so hoch wie der Text. Beim Erfassen groß in der Mitte; ist die KI fertig, läuft eine grüne Welle durch, dann blendet die Kugel weg, während der Vorschlag von unten kommt (`CaptureReview`).
 - **Was man ändern kann, sieht aus wie ein Knopf:** Werte in Eintrag und Nachbearbeitung stehen in einer Kapsel mit Auf-/Ab-Pfeil oder Plus (`ValueChip`).
 - **Chat:** Titel als Glaspille in der Mitte, Frage in einer Blase rechts, Antwort ohne Blase. In Ruhe liegt das Feld in der Tab-Leiste (`tabViewBottomAccessory`, `AskField`) und rückt beim Blättern in eine Reihe mit Chat und Plus. Zum Tippen und Diktieren übernimmt das große Feld (`Composer`); den Entwurf hält `AskDraft`. Der Pfeil nach unten ist immer da, nur nicht bei eingeklappter Leiste. Pfeil, Senden und Plus stehen genau übereinander.
@@ -479,7 +481,7 @@ Seit 0.3.0 gilt: Bedienung wie bei Apple, Ruhe wie bei [opencode-mobile](https:/
 - **Erfassen** ist ein einziges Glasfeld über der Tastatur, wie das Eingabefeld von opencode: Text, Plus-Menü, Mikrofon und Senden in einem Stück. Es wächst mit dem Text bis unter den Titel. Mit KI steht das Thema im Feld und die Punkte-Kugel auf der freien Seite, ohne KI gilt: Glühbirne oder Kästchen vor dem Titel sagt Gedanke oder Aufgabe (`KindMark`), Datum, Priorität und Thema sind Symbole neben dem Plus, Schritt, Erinnerung, Wiederholung und Person stehen im Plus-Menü. Gewähltes verlässt die Knöpfe und steht als Text unter dem Titel (`CaptureFacts`). Über dem Feld liegt nichts. Das Glas liegt hinter den Knöpfen (`background`): Menüs aus reagierendem Glas heraus nehmen keine Tipps an.
 - **Keine Sparkles für KI.** In den Einstellungen steht `brain`, wie am PC. Einen Schalter „Mit KI“ gibt es nicht: Ist eine KI eingerichtet, formuliert sie aus; „Ohne KI sichern“ liegt hinter langem Drücken auf „Senden“.
 - **Bewegung:** Fragen fliegen aus dem Eingabefeld in den Chat, Antworten laufen Buchstabe für Buchstabe ein (`Arrival.swift`), Abgehaktes wird erst durchgestrichen und geht dann. Mit „Bewegung reduzieren“ entfällt das.
-- **Bausteine statt Einzellösungen:** `glass()`, `PlateButton`, `GroupHeader`, `EmptyPlace` in `ios/Mindpalace/Design/Surfaces.swift`, Haken, Priorität, Personenkürzel und Schriftzug in `Marks.swift`.
+- **Bausteine statt Einzellösungen:** `glass()`, `PlateButton`, `GroupHeader`, `EmptyPlace` in `ios/Mindpalace/Design/Surfaces.swift`, Haken, Priorität, Personenkürzel in `Marks.swift`.
 - „Transparenz reduzieren“ und „Kontrast erhöhen“ in allen Farbschemata testen.
 
 | Token (`crates/app/src/theme.rs`) | Hell | Dunkel |

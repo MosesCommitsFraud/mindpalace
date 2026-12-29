@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// An answer over the full width: formatted text, the entries it rests on, and what can be done with it.
+/// An answer over the full width: formatted text, the entries it rests on, and a button to copy it.
 struct AnswerView: View {
     @Environment(PalaceStore.self) private var store
     @Environment(Navigator.self) private var navigator
     let message: ChatMessage
-    /// Only the last answer can be asked for again.
+    /// Only the last answer can be asked for again. Here that is offered when it failed.
     let again: (() -> Void)?
     /// Only an answer that has just come runs in; an earlier one is simply there.
     @State private var arrival: (parts: [ArrivalTime], end: Double)?
@@ -29,7 +29,7 @@ struct AnswerView: View {
                 AnswerText(blocks: message.blocks, citations: message.citations, arrival: arrival?.parts)
                 let cited = message.citations.enumerated().compactMap { i, id in store.entry(id).map { Source(number: i + 1, entry: $0) } }
                 if !cited.isEmpty { SourceList(sources: cited).risesIn(after: arrival?.end) }
-                AnswerActions(message: message, again: again)
+                CopyAnswer(message: message)
                     .risesIn(after: arrival.map { $0.end + 0.15 })
             }
         }
@@ -233,46 +233,43 @@ private struct SourceRow: View {
     }
 }
 
-private struct AnswerActions: View {
+/// The one button under an answer, in line with its text. What is needed less often lies behind a long press.
+private struct CopyAnswer: View {
     @Environment(PalaceStore.self) private var store
     let message: ChatMessage
-    let again: (() -> Void)?
     @State private var copied = false
-    @State private var kept = false
 
     var body: some View {
-        HStack(spacing: 4) {
-            Button(copied ? "Kopiert" : "Kopieren", systemImage: copied ? "checkmark" : "doc.on.doc") {
-                UIPasteboard.general.string = message.text
-                copied = true
-            }
-            .task(id: copied) {
-                guard copied, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
-                copied = false
-            }
-            Button(kept ? "Gesichert" : "Als Gedanke sichern", systemImage: kept ? "checkmark" : "tray.and.arrow.down") {
-                store.keepAnswer(message.id)
-                kept = true
-            }
-            .disabled(kept)
-            if let again {
-                Button("Nochmal fragen", systemImage: "arrow.clockwise", action: again)
-            }
+        Button(action: copy) {
+            // the taller of the two symbols keeps the row from moving
+            Image(systemName: "square.on.square")
+                .hidden()
+                .overlay {
+                    Image(systemName: copied ? "checkmark" : "square.on.square")
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .font(.system(.subheadline, weight: .medium))
+                .foregroundStyle(.inkMuted)
+                .frame(width: 44, height: 44, alignment: .leading)
+                .contentShape(.rect)
         }
-        .buttonStyle(QuietIconButton())
-        .padding(.leading, -10)
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Kopieren", systemImage: "square.on.square", action: copy)
+            Button("Als Gedanke sichern", systemImage: "tray.and.arrow.down") { store.keepAnswer(message.id) }
+        }
+        .padding(.vertical, -8)
+        .animation(.snappy(duration: 0.2), value: copied)
+        .sensoryFeedback(.selection, trigger: copied) { _, now in now }
+        .accessibilityLabel(copied ? "Kopiert" : "Kopieren")
+        .task(id: copied) {
+            guard copied, (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
+            copied = false
+        }
     }
-}
 
-/// An icon with a large area to hit.
-private struct QuietIconButton: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .labelStyle(.iconOnly)
-            .font(.ui(.subheadline))
-            .foregroundStyle(.inkMuted)
-            .frame(width: 42, height: 36)
-            .contentShape(.rect)
-            .opacity(configuration.isPressed ? 0.5 : 1)
+    private func copy() {
+        UIPasteboard.general.string = message.text
+        copied = true
     }
 }
