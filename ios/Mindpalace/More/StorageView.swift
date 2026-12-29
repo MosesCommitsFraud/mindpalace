@@ -24,7 +24,7 @@ struct StorageView: View {
                 } header: {
                     GroupHeader(title: "Auf dem Server")
                 } footer: {
-                    if info.server != nil { GroupFooter(text: "Alles liegt dort verschlüsselt. Die Grenze legt fest, wer das Gateway betreibt.") }
+                    if info.server != nil { GroupFooter(text: "Einträge, Dateien und ihre Namen liegen dort verschlüsselt. Wer das Gateway betreibt, legt die Grenze fest, sieht Größe und Art der Dateien und kann sie dort löschen.") }
                 }
                 .plateRow()
             }
@@ -54,6 +54,10 @@ struct StorageView: View {
                     ForEach(info.list) { FileRow(file: $0, paired: store.sync.isPaired) }
                 } header: {
                     GroupHeader(title: "Dateien nach Größe", count: info.list.count)
+                } footer: {
+                    if info.list.contains(where: \.isDeletedOnServer) {
+                        GroupFooter(text: "Auf dem Server löscht Dateien, wer das Gateway betreibt. Danach gibt es sie nur noch auf Geräten, die sie schon haben. Sie werden nicht wieder hochgeladen.")
+                    }
                 }
                 .plateRow()
             }
@@ -132,7 +136,10 @@ private struct FileRow: View {
     let paired: Bool
 
     private var place: LocalizedStringResource? {
-        switch (file.isHere, file.isOnServer) {
+        if file.isDeletedOnServer {
+            return file.isHere ? "Auf dem Server gelöscht, noch hier" : "Auf dem Server gelöscht, nicht hier"
+        }
+        return switch (file.isHere, file.isOnServer) {
         case (true, true): "Hier und auf dem Server"
         case (false, true): "Nur auf dem Server"
         case (true, false): paired ? "Noch nicht auf dem Server" : nil

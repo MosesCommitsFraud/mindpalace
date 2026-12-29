@@ -4,7 +4,7 @@
 use crate::palace::{Palace, PalaceError, runtime};
 use crate::sync::{not_paired, on_net};
 use mindpalace_link::proto::{ErrorCode, MAX_PARTS, PIECE};
-use mindpalace_link::{Link, LinkError};
+use mindpalace_link::{Link, LinkError, kind};
 use mindpalace_palace::model::{MindpalaceData, uid};
 use mindpalace_palace::resources::{Content, Resource};
 use mindpalace_palace::time::now_ms;
@@ -39,6 +39,8 @@ pub struct FileView {
     pub here: bool,
     /// Lies completely at the gateway.
     pub on_server: bool,
+    /// Whoever runs the gateway has deleted it there. It is not sent again.
+    pub removed: bool,
 }
 
 /// A file to be copied into the palace.
@@ -74,9 +76,20 @@ pub struct StorageView {
 pub(crate) struct Remote {
     pub storage: Option<ServerStorage>,
     pub complete: HashSet<String>,
+    /// Deleted there by whoever runs it.
+    pub removed: HashSet<String>,
     pub problem: Option<String>,
     /// The files that were in step at the last exchange over this connection.
     pub settled: Option<BTreeSet<String>>,
+    /// The gateway does not take the kinds of files that lie there already; not asked again over this connection.
+    pub no_kinds: bool,
+}
+
+/// What the gateway gets to know about a file: how large it is, and its kind from a fixed list.
+#[derive(Clone, Copy)]
+struct Wanted {
+    size: u64,
+    kind: &'static str,
 }
 
 /// Names come from other devices and become file names.
@@ -97,15 +110,15 @@ pub(crate) fn path(dir: &Path, file: &str) -> PathBuf {
     dir.join(FILES_DIR).join(file)
 }
 
-/// Every file the palace refers to, the trash included, with its size.
-fn referenced(d: &MindpalaceData) -> BTreeMap<String, u64> {
+/// Every file the palace refers to, the trash included.
+fn referenced(d: &MindpalaceData) -> BTreeMap<String, Wanted> {
     let mut out = BTreeMap::new();
     let mut add = |list: &[Resource]| {
         for r in list {
             if let Content::Stored { file, size } = &r.content
                 && is_id(file)
             {
-                out.insert(file.clone(), *size);
+                out.insert(file.clone(), Wanted { size: *size, kind: kind::of(&r.name) });
             }
         }
     };
@@ -270,7 +283,7 @@ impl Palace {
             .flat_map(|(id, l)| l.iter().map(move |r| (id, r)))
             .filter_map(|(owner, r)| {
                 let Content::Stored { file, size } = &r.content else { return None };
-                Some(FileView { resource: r.id.clone(), owner: owner.clone(), name: r.name.clone(), size: *size, here: i.files_here.contains(file), on_server: i.remote.complete.contains(file) })
+                Some(FileView { resource: r.id.clone(), owner: owner.clone(), name: r.name.clone(), size: *size, here: i.files_here.contains(file), on_server: i.remote.complete.contains(file), removed: i.remote.removed.contains(file) })
             })
             .collect();
         list.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
@@ -331,7 +344,12 @@ impl Palace {
         if to.exists() {
             return Ok(());
         }
-        let missing = || PalaceError::new(tr!("Die Datei ist noch nicht angekommen. Öffne Mindpalace auf dem Gerät, auf dem du sie hinzugefügt hast.", "The file has not arrived yet. Open Mindpalace on the device you added it on."));
+        let removed = self.lock().remote.removed.contains(file);
+        let missing = || PalaceError::new(if removed {
+            tr!("Die Datei wurde auf dem Server gelöscht. Es gibt sie höchstens noch auf einem anderen Gerät.", "The file was deleted on the server. At most, another device still has it.")
+        } else {
+            tr!("Die Datei ist noch nicht angekommen. Öffne Mindpalace auf dem Gerät, auf dem du sie hinzugefügt hast.", "The file has not arrived yet. Open Mindpalace on the device you added it on.")
+        });
         let key = self.palace_key().ok_or_else(missing)?;
         let link = self.link().await?;
         std::fs::create_dir_all(self.dir.join(FILES_DIR)).ok();
@@ -355,7 +373,7 @@ impl Palace {
     pub(crate) async fn fetch_all(&self) -> Result<(), PalaceError> {
         let need = |p: &Palace| -> Vec<(String, u64)> {
             let i = p.lock();
-            referenced(&i.data).into_iter().filter(|(f, _)| !i.files_here.contains(f)).collect()
+            referenced(&i.data).into_iter().filter(|(f, _)| !i.files_here.contains(f)).map(|(f, w)| (f, w.size)).collect()
         };
         if need(self).is_empty() {
             return Ok(());
@@ -424,13 +442,14 @@ impl Palace {
         {
             let mut i = self.lock();
             i.remote.storage = Some(ServerStorage { entries: s.entries, files: s.files, limit: s.limit });
-            i.remote.complete = s.list.iter().filter(|f| f.have == f.parts).map(|f| f.id.clone()).collect();
+            i.remote.complete = s.list.iter().filter(|f| f.have == f.parts && !f.removed).map(|f| f.id.clone()).collect();
+            i.remote.removed = s.list.iter().filter(|f| f.removed).map(|f| f.id.clone()).collect();
         }
         self.observer.sync_changed();
         Ok(s)
     }
 
-    async fn send_files(&self, want: &BTreeMap<String, u64>) -> Result<(), LinkError> {
+    async fn send_files(&self, want: &BTreeMap<String, Wanted>) -> Result<(), LinkError> {
         let key = self.palace_key().ok_or_else(|| LinkError::Offline(not_paired().to_string()))?;
         let link = self.link().await.map_err(|e| LinkError::Offline(e.to_string()))?;
         let s = self.look_at_gateway().await?;
@@ -441,10 +460,10 @@ impl Palace {
         };
         let there: HashMap<&str, _> = s.list.iter().map(|f| (f.id.as_str(), f)).collect();
         // each piece grows by nonce and seal
-        let missing = |id: &String, size: &u64| (*size + 40 * parts(*size) as u64).saturating_sub(there.get(id.as_str()).map_or(0, |f| f.size));
+        let missing = |id: &String, size: u64| (size + 40 * parts(size) as u64).saturating_sub(there.get(id.as_str()).map_or(0, |f| f.size));
         let new: u64 = {
             let i = self.lock();
-            want.iter().filter(|(id, _)| i.files_here.contains(*id)).map(|(id, size)| missing(id, size)).sum()
+            want.iter().filter(|(id, _)| i.files_here.contains(*id)).map(|(id, w)| missing(id, w.size)).sum()
         };
         let mut free = s.limit.saturating_sub(s.entries + s.files);
         let old = now_ms() / 1000 - if new > free { 0 } else { GRACE.as_secs() as i64 };
@@ -454,12 +473,13 @@ impl Palace {
             free += gone.iter().map(|f| f.size).sum::<u64>();
             link.drop_files(gone.iter().map(|f| f.id.clone()).collect()).await?;
         }
+        self.tell_kinds(&link, &s, want).await?;
         let mut full = None;
-        for (id, size) in want {
-            let n = parts(*size);
+        for (id, &Wanted { size, kind }) in want {
+            let n = parts(size);
             // continues where a broken connection has stopped it
             let have = there.get(id.as_str()).map_or(0, |f| f.have);
-            if have >= n || !self.lock().files_here.contains(id) {
+            if have >= n || there.get(id.as_str()).is_some_and(|f| f.removed) || !self.lock().files_here.contains(id) {
                 continue;
             }
             // asked beforehand, or half a file would lie there and take the room
@@ -469,7 +489,7 @@ impl Palace {
                 continue;
             }
             free -= needs;
-            if upload(&link, &key, &path(&self.dir, id), id, have, n).await? {
+            if upload(&link, &key, &path(&self.dir, id), id, kind, have, n).await? {
                 self.lock().remote.complete.insert(id.clone());
                 changed = true;
             }
@@ -485,10 +505,27 @@ impl Palace {
             }),
         }
     }
+
+    /// Says what the files are that were sent before gateways asked for it. Nothing depends on it, so a refusal is no
+    /// problem to show.
+    async fn tell_kinds(&self, link: &Link, s: &mindpalace_link::proto::Storage, want: &BTreeMap<String, Wanted>) -> Result<(), LinkError> {
+        let kinds: Vec<_> = s.list.iter().filter(|f| f.kind.is_empty() && !f.removed).filter_map(|f| Some((f.id.clone(), want.get(&f.id)?.kind.to_string()))).collect();
+        if kinds.is_empty() || self.lock().remote.no_kinds {
+            return Ok(());
+        }
+        match link.describe_files(kinds).await {
+            Err(e @ LinkError::Offline(_)) => Err(e),
+            Err(_) => {
+                self.lock().remote.no_kinds = true;
+                Ok(())
+            }
+            Ok(()) => Ok(()),
+        }
+    }
 }
 
 /// False when the file cannot be read here.
-async fn upload(link: &Link, key: &PalaceKey, from: &Path, id: &str, have: u32, n: u32) -> Result<bool, LinkError> {
+async fn upload(link: &Link, key: &PalaceKey, from: &Path, id: &str, kind: &str, have: u32, n: u32) -> Result<bool, LinkError> {
     let Ok(mut f) = File::open(from) else { return Ok(false) };
     if f.seek(SeekFrom::Start(have as u64 * PIECE as u64)).is_err() {
         return Ok(false);
@@ -498,7 +535,7 @@ async fn upload(link: &Link, key: &PalaceKey, from: &Path, id: &str, have: u32, 
         if (&mut f).take(PIECE as u64).read_to_end(&mut piece).is_err() {
             return Ok(false);
         }
-        link.put_part(id, part, n, key.seal_part(id, part, n, &piece), None).await?;
+        link.put_part(id, part, n, key.seal_part(id, part, n, &piece), Some(kind)).await?;
     }
     Ok(true)
 }

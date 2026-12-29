@@ -523,16 +523,6 @@
         }
       }
     },
-    "Alles liegt dort verschlüsselt. Die Grenze legt fest, wer das Gateway betreibt." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Everything there is encrypted. The limit is set by whoever runs the gateway."
-          }
-        }
-      }
-    },
     "Als Gedanke gesichert" : {
       "localizations" : {
         "en" : {
@@ -749,6 +739,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "On the server"
+          }
+        }
+      }
+    },
+    "Auf dem Server gelöscht, noch hier" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted on the server, still here"
+          }
+        }
+      }
+    },
+    "Auf dem Server löscht Dateien, wer das Gateway betreibt. Danach gibt es sie nur noch auf Geräten, die sie schon haben. Sie werden nicht wieder hochgeladen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files are deleted on the server by whoever runs the gateway. After that, only devices that already have them keep them. They are not uploaded again."
+          }
+        }
+      }
+    },
+    "Auf dem Server gelöscht, nicht hier" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted on the server, not here"
           }
         }
       }
@@ -1579,6 +1599,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Search entries"
+          }
+        }
+      }
+    },
+    "Einträge, Dateien und ihre Namen liegen dort verschlüsselt. Wer das Gateway betreibt, legt die Grenze fest, sieht Größe und Art der Dateien und kann sie dort löschen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entries, files and their names are encrypted there. Whoever runs the gateway sets the limit, sees the size and kind of files, and can delete them there."
           }
         }
       }

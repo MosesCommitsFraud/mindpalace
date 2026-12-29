@@ -562,6 +562,14 @@ async fn a_file_deleted_by_the_operator_stays_deleted() {
 
     let person = store.people().unwrap()[0].id.clone();
     let stored = store.files_of(Some(&person)).unwrap();
+    assert_eq!(stored[0].kind, "pdf", "the operator sees what it is");
+    // as if it had been sent by an app that did not say it
+    store.describe_files(&store.all_devices().unwrap()[0].id, &[(stored[0].id.clone(), String::new())]).unwrap();
+    assert_eq!(store.files_of(Some(&person)).unwrap()[0].kind, "");
+    a.restart();
+    a.core.start_sync();
+    until("the kind of the old file", || store.files_of(Some(&person)).unwrap()[0].kind == "pdf").await;
+    assert!(!a.core.storage_view().list[0].removed);
     assert!(store.delete_files(&person, &[stored[0].id.clone()]).unwrap() > 2_000_000);
     a.restart();
     a.core.start_sync();
@@ -571,7 +579,17 @@ async fn a_file_deleted_by_the_operator_stays_deleted() {
     let l = store.files_of(Some(&person)).unwrap();
     assert_eq!(l.iter().map(|f| f.state).collect::<Vec<_>>(), ["complete", "removed"]);
     let gone = |a: &Phone| a.core.storage_view().list.into_iter().find(|f| f.name == "a.pdf").unwrap();
-    assert!(gone(&a).here && !gone(&a).on_server);
+    assert!(gone(&a).here && !gone(&a).on_server && gone(&a).removed);
+    // on a phone without the file it says why it does not open
+    let b = Phone::new();
+    b.core.pair(a.core.new_device_code().await.unwrap().text, "B".into(), None).await.unwrap();
+    until("the request", || a.core.sync_view().devices.iter().any(|d| d.waiting)).await;
+    let device = a.core.sync_view().devices.into_iter().find(|d| d.waiting).unwrap().id;
+    a.core.decide_device(device, true).await.unwrap();
+    until("B knows it", || b.core.storage_view().list.iter().any(|f| f.name == "a.pdf" && f.removed && !f.here)).await;
+    let e = b.core.open_file(gone(&b).resource).await.unwrap_err().to_string();
+    assert!(e.contains("auf dem Server gelöscht"), "{e}");
+    drop(b);
     assert_eq!(a.core.free_space().await.unwrap(), 3_000_000, "the only copy stays on the phone");
     assert!(gone(&a).here);
 
@@ -586,7 +604,7 @@ async fn a_file_deleted_by_the_operator_stays_deleted() {
     store.allow_files(&person, &[stored[0].id.clone()]).unwrap();
     a.restart();
     a.core.start_sync();
-    until("the upload after it is allowed", || gone(&a).on_server).await;
+    until("the upload after it is allowed", || gone(&a).on_server && !gone(&a).removed).await;
     router.shutdown().await.ok();
     std::fs::remove_dir_all(&dir).ok();
 }
