@@ -1,6 +1,6 @@
 # Plan: Mindpalace fürs iPhone
 
-Stand: 29.12.2026 · Status: iPhone-App, Abgleich und Gateway gebaut und gekoppelt getestet, dazu Dateien, Speicheranzeige, Teamcode, Farbschemata und Englisch. Offen: Abgleich in der PC-App (Phase 8), Phase 9
+Stand: 29.12.2026 · Status: iPhone-App, Abgleich und Gateway gebaut und gekoppelt getestet, dazu Dateien, Speicheranzeige, Teamcode, Farbschemata und Englisch. **In Arbeit:** Diktat über das Gateway und die neue Oberfläche der iPhone-App (Version 0.3.0, [Phase 9](#phase-9-iphone-extras)). Offen: Abgleich in der PC-App (Phase 8), Phase 9
 
 Dieses Dokument reicht aus, um an einem anderen Rechner weiterzumachen. Einstieg: [Womit es losgeht](#12-womit-es-losgeht).
 
@@ -243,6 +243,15 @@ Voraussetzung ist ein Server mit OpenAI-kompatibler Schnittstelle (`/v1/models`,
 
 **Strukturierte Antworten:** Am besten unterstützt der Server `response_format` mit JSON-Schema. Lehnt er es ab, nutzt Mindpalace heute schon einfachere Stufen mit dem Schema im Prompt. Manche Zwischenserver verwerfen die Angabe aber ohne Fehler. `gateway check` und der Verbindungstest in der App müssen das erkennen und dauerhaft auf „Schema im Prompt“ umstellen können.
 
+### Diktat über das Gateway
+
+Entschieden am 29.12.2026: Diktiert wird über denselben Weg wie die eigene KI. Das Sprachmodell läuft auf dem eigenen Rechner (z. B. neben dem KI-Server), eingetragen wird es im Gateway, nicht in der App.
+
+- **Gateway ab 0.3.0:** eigene Einstellungen `DICTATION_BASE_URL`, `DICTATION_MODEL` und `DICTATION_API_KEY`, weil Sprachmodell und KI meist auf verschiedenen Ports laufen. Der Server braucht `POST /v1/audio/transcriptions` (OpenAI-kompatibel, z. B. vLLM), dieselbe Schnittstelle wie beim Diktat am PC (`crates/dictation/src/server.rs`). `gateway check` und `gateway_status` prüfen ihn mit.
+- **Protokoll:** zwei neue Anfragen, `DictationInfo` (gibt es ein Sprachmodell?) und `Transcribe` (Aufnahme hinein, Text zurück). Die Protokollversion bleibt; ältere Gateways antworten mit „bitte aktualisieren“, die App blendet den Knopf dann aus.
+- **App:** Mikrofon-Knopf im Erfassen-Feld und bei „Fragen“, nur sichtbar, wenn das Gateway ein Sprachmodell anbietet. Aufgenommen wird WAV, 16 kHz, mono, höchstens 5 Minuten. Der Text landet im Feld und wird erst auf Tippen abgeschickt. Schlägt es fehl, bleibt die Aufnahme zum Wiederholen da.
+- **Datenschutz:** Die Aufnahme geht verschlüsselt ans Gateway und von dort im Klartext an das Sprachmodell. Das Gateway speichert sie nicht und schreibt keine Inhalte ins Protokoll.
+
 ### Gateway als Plugin mit MCP-Server
 
 Das Paket folgt der [Agent-Plugins-Spezifikation 1.1](https://agent-plugins.org/specification), einem offenen Format für Skills, MCP-Server und Hooks. Eine Plattform, die es unterstützt, braucht nur die Adresse dieses Repos.
@@ -354,6 +363,7 @@ Stand Dezember 2026, vor der Umsetzung erneut prüfen:
 | Kopplung | Einladung oder Teamcode einlösen, Geräte auflisten, Gerät sperren |
 | Speicher | Änderungen ablegen und abholen, bei Neuem benachrichtigen, Gesamtstand; Dateien in Stücken, belegter Platz und Grenze |
 | KI | Modelle auflisten, Anfrage mit JSON-Schema, abbrechen |
+| Diktat | Aufnahme in Text umwandeln, abbrechen |
 
 - Das iPhone baut den Prompt selbst, weil nur dort die Themen im Klartext liegen.
 - Das Gateway akzeptiert nur diese Anfragen. **Es leitet keine frei wählbaren Adressen weiter** und ist damit kein Zugang zum Intranet.
@@ -430,7 +440,7 @@ Einträge   Themen   ( + )   Fragen   Mehr
 | Ressourcen | ja | ja: Links, Dateien, Fotos und Videos, mit Abgleich; die KI liest sie nicht | 3 |
 | Speicher auf Server und Gerät ansehen, Platz freigeben | – | ja | 3 |
 | Farbschemata, Deutsch und Englisch | ja | ja | 3 |
-| Diktat | ja | nein; die Tastatur von iOS bringt eins mit | – |
+| Diktat | ja | ja, mit einem Sprachmodell am Gateway; sonst über die Tastatur von iOS | 9 |
 | Teilen-Menü, Widget, Siri, Aktionstaste | – | ja | 9 |
 | Cloud-Dienste durchsuchen | ja | nein | – |
 | Alles exportieren und importieren, gleiches Format wie am PC | ja | ja, über die Dateien-App | 2 |
@@ -452,18 +462,11 @@ Einträge   Themen   ( + )   Fragen   Mehr
 
 ### 8.4 Gestaltung
 
-Alles, was über dem Inhalt schwebt, ist Liquid Glass. Der Inhalt selbst sieht nach Mindpalace aus: fast schwarz oder warmes Hellgrau, feine Linien, wenig Farbe, Punktmatrix als Akzent.
+Seit 0.3.0 wirkt die App wie eine App von Apple: Alles, was man antippt, ist Liquid Glass, und alle Symbole sind SF Symbols. Von Mindpalace bleiben Schrift, Farbschemata und App-Icon.
 
-| Liquid Glass vom System | Mindpalace |
-|---|---|
-| Tab-Leiste, Navigationsleiste, Werkzeugleisten | Hintergrund und Farbschemata |
-| Erfassen-Knopf, schwebende Aktionen | Listen, Eintragskarten, Editor |
-| Sheets, Menüs, Suchfeld | Schriften, Prioritäten, Fälligkeiten |
-| Schalter und Systemdialoge | Themen-Icons, Punktmatrix, leere Zustände |
-
-- Standard-Elemente von SwiftUI verwenden, statt Glas nachzubauen. So passen neue iOS-Versionen automatisch.
-- Karten und Listen bleiben matt. Glas auf Glas wird unruhig und schlecht lesbar.
-- Die Akzentfarbe des gewählten Farbschemas färbt nur wichtige Aktionen, etwa den Erfassen-Knopf.
+- **Glas:** Leisten, Knöpfe, Filter, Themenkarten und Auswahlen. Dahinter liegt ein weicher Farbverlauf des Farbschemas (`Backdrop`), damit das Glas etwas zu brechen hat. Gewähltes ist mit der Textfarbe gefüllt.
+- **Listen:** leicht durchscheinende Flächen auf dem Verlauf, kein Glas in jeder Zeile. Glas auf Glas wird unruhig und schlecht lesbar.
+- **Bausteine statt Einzellösungen:** `glass()`, `PlateButton`, `GroupHeader`, `EmptyPlace` in `ios/Mindpalace/Design/Surfaces.swift`, Kreis zum Abhaken und Priorität in `Marks.swift`.
 - „Transparenz reduzieren“ und „Kontrast erhöhen“ in allen Farbschemata testen.
 
 | Token (`crates/app/src/theme.rs`) | Hell | Dunkel |
@@ -474,10 +477,9 @@ Alles, was über dem Inhalt schwebt, ist Liquid Glass. Der Inhalt selbst sieht n
 | Text, gedämpft | `#63666c` | `#9b9da3` |
 | Text, blass | `#8d9096` | `#6f737a` |
 
-- **Schriften** aus `crates/app/assets/fonts`: Funnel Sans für die Oberfläche, Geist Mono für Zahlen und Daten. Lizenzen (OFL) mitliefern und Dynamic Type unterstützen.
+- **Schriften** aus `crates/app/assets/fonts`: Funnel Sans für die Oberfläche, Geist Mono nur für Code, Schlüssel und Kürzel. Lizenzen (OFL) mitliefern und Dynamic Type unterstützen.
 - **Farbschemata** aus `crates/app/assets/themes.json`, per Rust in feste Farben umgerechnet.
-- **Icons:** dieselben Themen-Icons wie am PC, damit ein Thema überall gleich aussieht. SF Symbols nur für Systemaktionen.
-- **Punktmatrix:** `crates/dotscope` hat keine UI-Abhängigkeiten und rechnet auf der CPU. Sparsam einsetzen, etwa beim Laden der KI-Antwort, und Akkuverbrauch messen. „Bewegung reduzieren“ beachten.
+- **Icons:** SF Symbols. Themen speichern weiter den Lucide-Namen vom PC; das iPhone zeigt Apples Symbol für dasselbe (`IconLibrary.symbols`) und nur ohne Entsprechung die Lucide-Form.
 - **App-Icon:** Motiv aus `assets/icon.svg` (drei gestapelte Karten). iOS rundet selbst ab, deshalb ohne eigene Rundung und Rand, Hintergrund randlos. Karten als einzelne Ebenen für Icon Composer, dazu dunkle und getönte Variante.
 
 ## 9. Phasen
@@ -555,6 +557,8 @@ Phase 1 bis 4 ergeben die eigenständige App. Sie hängen weder von der PC-App n
 **Fertig, wenn** zwei PC-Instanzen mit getrenntem `MINDPALACE_USER_DATA` und eigenem Datenordner sauber synchronisieren, ohne je gleichzeitig zu laufen, und ein vorher eigenständig genutztes iPhone ohne Verlust dazukommt. **Nur mit Kopien echter Daten testen.**
 
 ### Phase 9: iPhone-Extras
+- [ ] Diktat über das Gateway, mit Mikrofon-Knopf beim Erfassen und Fragen (Abschnitt 6, in Arbeit seit 29.12.2026)
+- [ ] Neue Oberfläche: Liste, Abhaken mit Animation, Vorschau bei langem Drücken, Erfassen mit KI in einem Feld (in Arbeit seit 29.12.2026)
 - [ ] Teilen-Menü, Widget, Siri und Aktionstaste
 - [ ] Direkter Abgleich ohne Gateway (5.4), falls gewünscht
 - [ ] Stille Push-Nachrichten ohne Inhalt. Der Apple-Schlüssel dafür gehört zum Herausgeber der App; fremde Gateways brauchen einen eigenen App-Build oder verzichten darauf
