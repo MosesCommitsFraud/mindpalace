@@ -499,6 +499,8 @@ async fn files_travel_and_can_be_fetched_again() {
     // two phones: B sees it at once and gets it when it is opened
     a.core.pair(server::team_code(&store, "", 3, 1).unwrap().0.to_text(), "A".into(), None).await.unwrap();
     until("the upload", || a.core.storage_view().list.iter().all(|f| f.on_server)).await;
+    // the size is asked for after the last piece, so it follows a moment later
+    until("its size", || a.core.storage_view().server.is_some_and(|s| s.files > 1_500_000)).await;
     let s = a.core.storage_view().server.unwrap();
     assert!(s.files > 1_500_000 && s.files < 1_501_000 && s.entries > 0 && s.limit == 4 * 1024 * 1024);
     let b = Phone::new();
