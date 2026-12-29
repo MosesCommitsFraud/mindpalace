@@ -266,15 +266,17 @@ impl Palace {
     /// Ends the pairing. The palace stays on this iPhone. `everywhere`: also deletes what the gateway holds, for all
     /// devices.
     pub async fn unpair(&self, everywhere: bool) -> Result<(), PalaceError> {
+        // first, or it would still report that the gateway has let this device go
+        self.stop_sync();
         if let Ok(link) = self.link().await {
             let me = self.secrets.read(DEVICE_KEY.into()).and_then(|s| Some(net::device_id(&s.try_into().ok()?))).unwrap_or_default();
             let res = on_net(async move { if everywhere { link.forget().await } else { link.revoke(&me).await } }).await;
             // offline: it is enough that this device forgets its keys, unless the data was to be deleted
-            if everywhere {
-                res?;
+            if everywhere && let Err(e) = res {
+                self.start_sync();
+                return Err(e);
             }
         }
-        self.stop_sync();
         if let Some(l) = self.link.lock().await.take() {
             runtime().spawn(async move { l.close().await });
         }
@@ -381,7 +383,8 @@ impl Palace {
     fn set_status(&self, status: SyncStatus) {
         {
             let mut i = self.lock();
-            if i.sync.status == status {
+            // a last report of the sync can arrive after the pairing has ended
+            if i.sync.status == status || i.phone.pairing.gateway.is_none() {
                 return;
             }
             i.sync.status = status;

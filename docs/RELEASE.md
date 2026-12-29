@@ -18,6 +18,10 @@ Version eintragen (z. B. `0.2.0`), optional *Dry run*. Der Workflow
 Ein von Hand gepushtes Tag startet kein Release, der Workflow legt es selbst an. Im Repo steht die
 Version auf `0.2.0-dev`; nur der Release-Workflow setzt die echte Version.
 
+## Gateway
+
+Das Image des Gateways hat eine eigene Version (`crates/gateway/Cargo.toml`). Dieselbe Nummer steht in `plugin.json`, `mcp.json` und den Beispielen; `ci-gateway.yml` prüft Plugin und Tag. Ein Tag `gateway-v<version>` veröffentlicht das Image für amd64 und arm64 unter `ghcr.io/mosescommitsfraud/mindpalace-gateway`. Nach dem ersten Mal das Paket auf GitHub einmal auf öffentlich stellen, sonst kann es niemand ohne Anmeldung laden.
+
 ## Lokal bauen
 
 ```powershell
