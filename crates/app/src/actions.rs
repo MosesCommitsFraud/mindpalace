@@ -3,7 +3,7 @@
 use crate::workspace::Workspace;
 use gpui_kit::*;
 use mindpalace_core::model::MindpalaceData;
-use mindpalace_core::{ops, storage, time};
+use mindpalace_core::{ops, time};
 use std::time::Duration;
 
 impl Workspace {
@@ -21,7 +21,7 @@ impl Workspace {
         let label = label.into();
         let prev = self.data.clone();
         f(&mut self.data);
-        self.push_undo(label.clone(), prev);
+        self.steps.push(label.clone(), prev);
         if toast {
             self.show_toast(label, crate::history::ToastKind::Undo, cx);
         }
@@ -37,13 +37,13 @@ impl Workspace {
         self.save_scheduled = true;
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(400)).await;
-            let Ok(Some((dir, data, mirror))) = this.update(cx, |this, _| {
+            let Ok(Some((devices, now))) = this.update(cx, |this, _| {
                 this.save_scheduled = false;
-                this.settings.data_dir().map(|d| (d, this.data.clone(), this.settings.markdown_mirror()))
+                this.snapshot().map(|s| (this.devices.clone(), s))
             }) else {
                 return;
             };
-            let res = cx.background_spawn(async move { storage::save_all(&dir, &data, mirror) }).await;
+            let res = cx.background_spawn(async move { devices.save(now) }).await;
             this.update(cx, |this, cx| {
                 this.save_error = res.err().map(|e| format!("{e:#}"));
                 cx.notify();

@@ -20,7 +20,7 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 65532, fsGroup: 65532 }
       containers:
         - name: gateway
-          image: ghcr.io/mosescommitsfraud/mindpalace-gateway:0.3.0
+          image: ghcr.io/mosescommitsfraud/mindpalace-gateway:0.4.0
           env:
             - { name: AI_BASE_URL, value: "http://ki-server.example:8000/v1" }
             # speech to text for the microphone button; leave out if there is none

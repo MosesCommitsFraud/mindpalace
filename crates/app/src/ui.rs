@@ -177,6 +177,7 @@ pub fn provider_icon_for(provider: &str, settings: &mindpalace_core::settings::S
     match provider {
         "codex" => Icon::empty().path("brand/openai.svg").text_color(rgb(0x10a37f)),
         "local" => local_model_icon(settings.local_model(), settings),
+        "gateway" => lucide("users").text_color(rgb(0x7c6cf0)),
         _ => Icon::empty().path("brand/claude.svg").text_color(rgb(0xd97757)),
     }
 }

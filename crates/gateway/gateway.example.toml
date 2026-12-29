@@ -20,7 +20,7 @@ ai_schema_in_prompt = false
 # Usually a model of its own on another port. Without one the button does not appear. [DICTATION_BASE_URL]
 dictation_base_url = ""
 
-# Empty = the first model the server names. [DICTATION_MODEL]
+# Empty = the gateway asks the server and uses the model that can listen. [DICTATION_MODEL]
 dictation_model = ""
 
 # [DICTATION_API_KEY]

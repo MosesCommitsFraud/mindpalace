@@ -15,7 +15,8 @@ RUN sed -i 's|^members = .*|members = ["crates/palace", "crates/sync", "crates/l
 FROM gcr.io/distroless/cc-debian12:nonroot
 COPY --from=build /src/target/release/mindpalace-gateway /usr/local/bin/gateway
 COPY --from=build --chown=nonroot:nonroot /data /data
-ENV GATEWAY_DATA=/data
+# SQLITE_TMPDIR: the rest of the container is often read-only, and compacting the database needs room
+ENV GATEWAY_DATA=/data SQLITE_TMPDIR=/data
 VOLUME /data
 LABEL org.opencontainers.image.source="https://github.com/MosesCommitsFraud/mindpalace" \
       org.opencontainers.image.description="Encrypted sync and access to your own AI for Mindpalace devices" \

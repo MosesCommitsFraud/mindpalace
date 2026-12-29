@@ -535,7 +535,12 @@ impl Palace {
 
     /// Exchanges, then listens for news from both sides until the connection breaks.
     async fn connected(self: &Arc<Self>, pause: &mut u64) -> Result<std::convert::Infallible, Option<LinkError>> {
-        self.lock().remote.settled = None;
+        {
+            let r = &mut self.lock().remote;
+            r.settled = None;
+            // it may have been updated in the meantime
+            r.no_kinds = false;
+        }
         self.exchange().await?;
         *pause = 1;
         self.refresh_devices().await.ok();

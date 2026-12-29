@@ -7,6 +7,7 @@ extern crate mindpalace_palace;
 
 pub mod ai;
 pub mod client;
+pub mod kind;
 pub mod net;
 pub mod proto;
 pub mod sync;

@@ -224,6 +224,8 @@ struct StorageInfo: Hashable {
         let size: Int64
         let isHere: Bool
         let isOnServer: Bool
+        /// Deleted there by whoever runs the gateway.
+        let isDeletedOnServer: Bool
     }
 
     var entries: Int64 = 0

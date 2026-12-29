@@ -8,7 +8,7 @@ use std::time::Duration;
 pub struct AiServer {
     pub base_url: String,
     pub api_key: String,
-    /// Empty = the first one the server names.
+    /// Empty = the first one the server names, for speech the first one that can listen.
     pub model: String,
     /// Puts the schema into the prompt right away, for servers that drop `response_format` without saying so.
     pub schema_in_prompt: bool,
@@ -130,24 +130,42 @@ impl AiServer {
         Err(trf!("Der KI-Server hat keine brauchbare Antwort gegeben ({last}).", "The AI server gave no usable answer ({last})."))
     }
 
-    /// Sends a recording (WAV) to `/audio/transcriptions` and returns the text.
-    pub async fn transcribe(&self, audio: &[u8], language: Option<&str>, timeout: Duration) -> Result<String, String> {
+    /// The models to try for speech. The set one, as long as the server has it: the model behind an address may be
+    /// swapped. Otherwise all it names, because a list does not say which of them can listen.
+    async fn speech_models(&self) -> Result<Vec<String>, String> {
+        match self.models().await {
+            Ok(m) if !self.model.is_empty() && m.contains(&self.model) => Ok(vec![self.model.clone()]),
+            Ok(m) if !m.is_empty() => Ok(m),
+            Ok(_) if self.model.is_empty() => Err(tr!("Der KI-Server meldet keine Modelle.", "The AI server reports no models.").into()),
+            Err(e) if self.model.is_empty() => Err(e),
+            // has no list, but maybe the model
+            _ => Ok(vec![self.model.clone()]),
+        }
+    }
+
+    /// Sends a recording (WAV) to `/audio/transcriptions` and returns the text and the model it is from.
+    pub async fn transcribe(&self, audio: &[u8], language: Option<&str>, timeout: Duration) -> Result<(String, String), String> {
         let base = self.base()?;
-        let mut model = self.model.clone();
-        if model.is_empty() {
-            model = self.models().await?.into_iter().next().ok_or_else(|| tr!("Der KI-Server meldet keine Modelle.", "The AI server reports no models.").to_string())?;
+        let http = client(timeout)?;
+        let mut refused = None;
+        for model in self.speech_models().await? {
+            let mut fields = vec![("model", model.as_str()), ("response_format", "json"), ("temperature", "0")];
+            fields.extend(language.map(|l| ("language", l)));
+            let (kind, body) = form(&fields, audio);
+            let (status, text) = self.send(http.post(format!("{base}/audio/transcriptions")).header("content-type", kind).body(body), &base).await?;
+            let e = match status {
+                200 => return spoken(&text).map(|t| (t, model)).ok_or_else(|| tr!("Das Sprachmodell hat keinen Text geliefert.", "The speech model returned no text.").into()),
+                404 => trf!("Unter {base} gibt es kein Sprachmodell „{model}“ (HTTP 404).", "There is no speech model “{model}” at {base} (HTTP 404)."),
+                413 => return Err(tr!("Die Aufnahme ist zu lang für das Sprachmodell.", "The recording is too long for the speech model.").into()),
+                _ => trf!("Das Sprachmodell meldet HTTP {status}: {}", "The speech model reports HTTP {status}: {}", llm::error_detail(&text)),
+            };
+            // maybe this one cannot listen, but the next one can
+            if !matches!(status, 400 | 404 | 422) {
+                return Err(e);
+            }
+            refused.get_or_insert(e);
         }
-        let mut fields = vec![("model", model.as_str()), ("response_format", "json"), ("temperature", "0")];
-        fields.extend(language.map(|l| ("language", l)));
-        let (kind, body) = form(&fields, audio);
-        let req = client(timeout)?.post(format!("{base}/audio/transcriptions")).header("content-type", kind).body(body);
-        let (status, text) = self.send(req, &base).await?;
-        match status {
-            200 => spoken(&text).ok_or_else(|| tr!("Das Sprachmodell hat keinen Text geliefert.", "The speech model returned no text.").into()),
-            404 => Err(trf!("Unter {base} gibt es kein Sprachmodell „{model}“ (HTTP 404).", "There is no speech model “{model}” at {base} (HTTP 404).")),
-            413 => Err(tr!("Die Aufnahme ist zu lang für das Sprachmodell.", "The recording is too long for the speech model.").into()),
-            _ => Err(trf!("Das Sprachmodell meldet HTTP {status}: {}", "The speech model reports HTTP {status}: {}", llm::error_detail(&text))),
-        }
+        Err(refused.unwrap_or_default())
     }
 }
 

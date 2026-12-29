@@ -95,8 +95,10 @@ pub struct Workspace {
     pub usage_history: crate::usage_history_view::UsageHistory,
     pub save_scheduled: bool,
     pub save_error: Option<String>,
-    pub undo_stack: Vec<(String, MindpalaceData)>,
-    pub redo_stack: Vec<(String, MindpalaceData)>,
+    pub steps: mindpalace_core::undo::History,
+    /// Pairing and sync with the user's other devices (devices_ui.rs).
+    pub devices: Arc<mindpalace_core::devices::Devices>,
+    pub devices_ui: crate::devices_ui::DevicesUi,
     pub toast: Option<crate::history::Toast>,
     pub toast_seq: u64,
     pub back: Vec<crate::history::Location>,
@@ -308,6 +310,7 @@ impl Workspace {
             }
         });
         let dark = cx.tokens().dark;
+        let (devices, from_devices) = crate::devices_ui::open();
         let mut this = Self {
             resources: Default::default(),
             settings,
@@ -353,8 +356,9 @@ impl Workspace {
             usage_history: Default::default(),
             save_scheduled: false,
             save_error: None,
-            undo_stack: vec![],
-            redo_stack: vec![],
+            steps: Default::default(),
+            devices,
+            devices_ui: crate::devices_ui::DevicesUi::new(window, cx),
             toast: None,
             toast_seq: 0,
             back: vec![],
@@ -397,14 +401,21 @@ impl Workspace {
             hints: Default::default(),
             _subs: vec![sub, search_sub, inline_sub, palette_sub, mention_keys],
         };
-        this.start_reminders(window, cx);
-        crate::quick_capture::register_main(window, cx);
+        this.start_devices(from_devices, window, cx);
+        // a test must not take the global hotkey, notify, or update the CLIs of the computer it runs on
+        let real = !cfg!(test);
+        if real {
+            this.start_reminders(window, cx);
+            crate::quick_capture::register_main(window, cx);
+        }
         // Capture.tsx autoFocus: the composer has the keyboard at startup
         this.composer.update(cx, |s, cx| s.focus(window, cx));
-        this.refresh_provider_status(cx);
-        this.auto_update_clis(cx);
+        if real {
+            this.refresh_provider_status(cx);
+            this.auto_update_clis(cx);
+            this.refresh_usage(cx);
+        }
         this.apply_debug_import(cx);
-        this.refresh_usage(cx);
         this.apply_debug_view();
         this.debug_settings_search(window, cx);
         // MINDPALACE_DEBUG_TOAST="text": an undo toast every few seconds (screenshots)
@@ -449,6 +460,10 @@ impl Workspace {
             "@settings-providers" => {
                 self.settings_open = true;
                 self.settings_tab = crate::settings_view::SettingsTab::Providers;
+            }
+            "@settings-devices" => {
+                self.settings_open = true;
+                self.settings_tab = crate::settings_view::SettingsTab::Devices;
             }
             "@settings-usage" => {
                 self.settings_open = true;

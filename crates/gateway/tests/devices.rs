@@ -97,18 +97,23 @@ async fn fake_ai() -> String {
                     if n > 0 && body.len() < len {
                         continue;
                     }
-                    let answer = if head.starts_with("POST /v1/audio/transcriptions ") {
+                    let speech = head.starts_with("POST ") && head.contains("/v1/audio/transcriptions ");
+                    let deaf = speech && body.contains("name=\"model\"\r\n\r\ntext\r\n");
+                    let answer = if deaf {
+                        json!({ "error": { "message": "The model does not support Transcriptions API" } })
+                    } else if speech {
                         assert!(body.contains("name=\"model\"\r\n\r\nklein\r\n") && body.contains("RIFF"));
                         json!({ "text": format!(" Diktiert, {} ", if body.contains("name=\"language\"\r\n\r\nde\r\n") { "deutsch" } else { "?" }) })
                     } else if head.starts_with("GET") {
-                        json!({ "data": [{ "id": "klein" }] })
+                        // the second address also has a model that cannot listen
+                        if head.starts_with("GET /two/") { json!({ "data": [{ "id": "text" }, { "id": "klein" }] }) } else { json!({ "data": [{ "id": "klein" }] }) }
                     } else {
                         let b: Value = serde_json::from_str(body).unwrap();
                         let says = if b.get("response_format").is_some() { "Gern!".into() } else { json!({ "title": "Klempner" }).to_string() };
                         json!({ "model": "klein", "choices": [{ "message": { "content": says } }] })
                     }
                     .to_string();
-                    s.write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}", answer.len()).as_bytes()).await.ok();
+                    s.write_all(format!("HTTP/1.1 {}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}", if deaf { "400 Bad Request" } else { "200 OK" }, answer.len()).as_bytes()).await.ok();
                     return;
                 }
             });
@@ -119,6 +124,22 @@ async fn fake_ai() -> String {
 
 fn config(dir: &Dir, ai: &str) -> Config {
     Config { data: dir.0.clone(), ai: AiServer { base_url: ai.into(), ..Default::default() }, dictation: AiServer { base_url: ai.into(), ..Default::default() }, reach: Reach::Direct, relay: None, admin_tools: true, storage_limit: 5 * 1024 * 1024 }
+}
+
+/// The model behind an address may be swapped, and it may not be the only one there.
+#[tokio::test(flavor = "multi_thread")]
+async fn finds_the_model_that_can_listen() {
+    let base = fake_ai().await;
+    let ask = async |path: &str, model: &str| {
+        let ai = AiServer { base_url: base.replace("/v1", path), model: model.into(), ..Default::default() };
+        ai.transcribe(&silence(), None, std::time::Duration::from_secs(20)).await
+    };
+    let heard = Ok(("Diktiert, ?".to_string(), "klein".to_string()));
+    assert_eq!(ask("/v1", "").await, heard);
+    assert_eq!(ask("/v1", "gone").await, heard);
+    assert_eq!(ask("/two/v1", "").await, heard);
+    // set by hand and there: no other one is tried
+    assert!(ask("/two/v1", "text").await.unwrap_err().contains("does not support"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -200,7 +221,7 @@ async fn two_devices_that_never_meet() {
     let file: Vec<u8> = (0..PIECE + 10).map(|i| (i % 251) as u8).collect();
     for (i, p) in file.chunks(PIECE).enumerate() {
         assert!(lb.get_part("bild", 0).await.unwrap().is_none());
-        la.put_part("bild", i as u32, 2, key.seal_part("bild", i as u32, 2, p)).await.unwrap();
+        la.put_part("bild", i as u32, 2, key.seal_part("bild", i as u32, 2, p), Some("jpg")).await.unwrap();
     }
     let mut back = vec![];
     for i in 0..2 {
@@ -214,7 +235,7 @@ async fn two_devices_that_never_meet() {
     let big = key.seal_part("gross", 0, 9, &file[..PIECE]);
     let mut refused = None;
     for i in 0..9 {
-        refused = la.put_part("gross", i, 9, big.clone()).await.err();
+        refused = la.put_part("gross", i, 9, big.clone(), None).await.err();
         if refused.is_some() { break }
     }
     assert_eq!(refused.unwrap().code(), Some(ErrorCode::Limit));

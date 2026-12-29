@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, bail};
+use mindpalace_gateway::admin::{TEAM_DAYS, TEAM_PEOPLE};
 use mindpalace_gateway::config::Config;
-use mindpalace_gateway::mcp::{Running, State, Tools};
+use mindpalace_gateway::mcp::{self, Running, State, Tools};
 use mindpalace_gateway::server::{self, log};
 use mindpalace_gateway::store::Store;
 use mindpalace_link::ticket::palace_id;
@@ -21,7 +22,7 @@ gateway [--config gateway.toml] <command>
   mcp              run and offer the operator's tools over MCP (stdio)
   invite           a code for the first device of a person, as text and QR code
   team-code [people] [days] [label]
-                   one code for several people, each with a palace of their own; 20 people and 30 days if left out
+                   one code for several people, each with a palace of their own; 20 people and 365 days if left out, 0 days = without end
   team-codes       list the team codes
   revoke-team-code <id>
   devices          list the paired devices
@@ -65,8 +66,8 @@ async fn check(c: &Config) -> Result<()> {
     }
     if c.has_dictation() {
         let started = Instant::now();
-        c.dictation.transcribe(&ai::silence(), Some("en"), Duration::from_secs(120)).await.map_err(anyhow::Error::msg).context("dictation")?;
-        println!("Dictation: ok, {} ms", started.elapsed().as_millis());
+        let (_, model) = c.dictation.transcribe(&ai::silence(), Some("en"), Duration::from_secs(120)).await.map_err(anyhow::Error::msg).context("dictation")?;
+        println!("Dictation: ok, {model}, {} ms", started.elapsed().as_millis());
     }
     println!("Everything works.");
     Ok(())
@@ -212,10 +213,11 @@ async fn run(command: &str, args: &[String], config: Config) -> Result<()> {
         }
         "team-code" => {
             let n = |i: usize, name: &str, default: i64| args.get(i).map_or(Ok(default), |a| a.parse().with_context(|| format!("{name} must be a number, not {a}")));
+            let set = store.settings()?;
             let label = args.get(3..).unwrap_or_default().join(" ");
-            let (t, info) = server::team_code(&store, &label, n(1, "people", 20)?, n(2, "days", 30)?)?;
+            let (t, info) = server::team_code(&store, &label, n(1, "people", set.team_people.unwrap_or(TEAM_PEOPLE))?, n(2, "days", set.team_days.unwrap_or(TEAM_DAYS))?)?;
             show(&t)?;
-            println!("\"{}\": for {} people, valid until {}. Not shown again. To withdraw it: gateway revoke-team-code {}", info.label, info.people, server::utc(info.expires), info.id);
+            println!("\"{}\": for {} people, valid {}. Not shown again. To withdraw it: gateway revoke-team-code {}", info.label, info.people, mcp::until(info.expires), info.id);
         }
         "team-codes" => println!("{}", tools.team_codes()?),
         "revoke-team-code" => {

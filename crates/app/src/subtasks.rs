@@ -170,10 +170,7 @@ impl Workspace {
                                     ws.focus_after_subtask(place, window, cx);
                                 } else if ev.click_count() == 2 {
                                     // the first click of the double-click ticked it: take that back without a trace
-                                    if ws.undo_stack.last().is_some_and(|u| u.0 == toggle_label())
-                                        && let Some((_, before)) = ws.undo_stack.pop()
-                                    {
-                                        ws.data = before;
+                                    if ws.steps.drop_last(toggle_label(), &mut ws.data) {
                                         ws.schedule_save(cx);
                                     }
                                     ws.start_subtask_edit(&e1, &s1, place, window, cx);

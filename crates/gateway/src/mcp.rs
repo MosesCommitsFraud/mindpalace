@@ -1,16 +1,25 @@
 //! The operator's tools over MCP (stdio, one JSON message per line). No notes and no questions pass through here.
 
+use crate::admin::{self, Settings};
 use crate::config::Config;
-use crate::server::{invite, team_code, utc};
+use crate::server::{invite, log, team_code, utc};
 use crate::store::Store;
-use anyhow::Result;
+use anyhow::{Result, bail};
 use base64::Engine;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// The administration page (MCP Apps): a platform shows it in a frame of its own and passes its tool calls on.
+const PAGE: &str = include_str!("admin.html");
+const PAGE_URI: &str = "ui://mindpalace-gateway/admin";
+const PAGE_TYPE: &str = "text/html;profile=mcp-app";
+/// More rows than anybody looks at; the totals count everything.
+const MAX_ROWS: usize = 5000;
 
 /// What this process has to do with answering the devices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +42,14 @@ impl State {
     }
     pub fn set(&self, r: Running) {
         self.0.store(r as u8, Ordering::Relaxed);
+    }
+    fn word(&self) -> &'static str {
+        match self.0.load(Ordering::Relaxed) {
+            1 => "starting",
+            2 => "yes",
+            3 => "no",
+            _ => "elsewhere",
+        }
     }
     fn text(&self) -> &'static str {
         match self.0.load(Ordering::Relaxed) {
@@ -89,6 +106,63 @@ pub fn number(args: &Value, name: &str, default: i64) -> Result<i64> {
     }
 }
 
+/// Missing stays as it is, null or an empty text goes back to the preset.
+fn change<T>(args: &Value, name: &str, field: &mut Option<T>, to: impl Fn(i64) -> Option<T>) -> Result<()> {
+    if let Some(v) = args.get(name) {
+        *field = if v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty()) {
+            None
+        } else {
+            Some(to(number(args, name, 0)?).ok_or_else(|| anyhow::anyhow!("{name} must not be negative"))?)
+        };
+    }
+    Ok(())
+}
+
+fn text_of<'a>(args: &'a Value, name: &str) -> Result<&'a str> {
+    args.get(name).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| anyhow::anyhow!("{name} is missing"))
+}
+
+/// A list of ids, or one text with commas between them.
+fn ids(args: &Value, name: &str) -> Result<Vec<String>> {
+    let l: Vec<String> = match args.get(name) {
+        Some(Value::Array(l)) => l.iter().filter_map(Value::as_str).map(Into::into).collect(),
+        Some(Value::String(s)) => s.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+        _ => vec![],
+    };
+    if l.is_empty() {
+        bail!("{name} is missing");
+    }
+    Ok(l)
+}
+
+pub fn until(expires: i64) -> String {
+    if expires >= admin::NEVER { "without end".into() } else { format!("until {}", utc(expires)) }
+}
+
+fn size(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1_048_576.0)
+}
+
+/// What a tool answers: text for people, and the same as data for the page.
+struct Answer {
+    content: Vec<Value>,
+    data: Option<Value>,
+}
+
+impl Answer {
+    fn text(t: impl Into<String>) -> Self {
+        Self { content: vec![json!({ "type": "text", "text": t.into() })], data: None }
+    }
+    fn code(mut self, code: &str) -> Result<Self> {
+        self.content.push(picture(code)?);
+        Ok(self)
+    }
+    fn data(mut self, d: Value) -> Self {
+        self.data = Some(d);
+        self
+    }
+}
+
 impl Tools {
     fn list(&self) -> Value {
         let none = json!({ "type": "object", "properties": {}, "additionalProperties": false });
@@ -102,10 +176,33 @@ impl Tools {
                 "inputSchema": none, "annotations": { "readOnlyHint": false, "destructiveHint": false } }));
             t.push(json!({ "name": "create_team_code", "description": "Creates one code for several people. Everyone who enters it in Mindpalace gets a separate, private palace and can use the AI of this gateway. The code is shown only this once. Only for the operator; whoever has the code gets in.",
                 "inputSchema": { "type": "object", "properties": {
-                    "days": { "type": "string", "description": "How many days the code is valid, 1 to 365. Default: 30" },
+                    "days": { "type": "string", "description": "How many days the code is valid, up to 3650; 0 = without end. Default: 365" },
                     "people": { "type": "string", "description": "How many people can use it, 1 to 1000. Default: 20" },
                     "label": { "type": "string", "description": "A name to recognize the code by. Default: Team" } }, "additionalProperties": false },
                 "annotations": { "readOnlyHint": false, "destructiveHint": false } }));
+            let person = json!({ "type": "string", "description": "Id from storage_overview" });
+            let files = json!({ "type": "string", "description": "Ids from list_files, with commas between them" });
+            let tool = |name: &str, text: &str, props: Value, required: &[&str], destructive: bool| {
+                json!({ "name": name, "description": text, "inputSchema": { "type": "object", "properties": props, "required": required, "additionalProperties": false },
+                    "annotations": { "readOnlyHint": false, "destructiveHint": destructive } })
+            };
+            // the page belongs to this tool; platforms that know MCP Apps open it from here
+            t.push(json!({ "name": "storage_overview", "title": "Mindpalace", "description": "Shows how much room each person takes, their devices, the team codes and the settings. Contents and names of files are encrypted and cannot be shown.",
+                "inputSchema": none, "annotations": { "readOnlyHint": true }, "_meta": { "ui": { "resourceUri": PAGE_URI } } }));
+            t.push(json!({ "name": "list_files", "description": "Lists stored files with size, kind and date, the largest first. Names and contents are encrypted.",
+                "inputSchema": { "type": "object", "properties": { "person": { "type": "string", "description": "Id from storage_overview. Empty = everybody" } }, "additionalProperties": false },
+                "annotations": { "readOnlyHint": true } }));
+            t.push(tool("delete_files", "Deletes files from the gateway. They stay on devices that have them and are not uploaded again. If a phone has freed its own copy, the file is lost for good.", json!({ "person": person, "files": files }), &["person", "files"], true));
+            t.push(tool("allow_files", "Lets devices upload files again that were deleted with delete_files.", json!({ "person": person, "files": files }), &["person", "files"], false));
+            t.push(tool("set_person", "Notes a name for a person or sets a storage limit of their own.",
+                json!({ "person": person, "label": { "type": "string", "description": "How you call this person" }, "limit_mb": { "type": "string", "description": "Storage limit in MB. Empty = the one for everybody" } }), &["person"], false));
+            t.push(tool("delete_person", "Deletes everything of a person from the gateway: entries, files and devices. What is on their devices stays there, but they have to pair again.", json!({ "person": person }), &["person"], true));
+            t.push(tool("update_team_code", "Changes a team code that is already in use. The code itself stays the same.",
+                json!({ "code": { "type": "string", "description": "Id from list_team_codes" }, "label": { "type": "string", "description": "New name" }, "people": { "type": "string", "description": "How many people can use it, 1 to 1000" }, "days": { "type": "string", "description": "Valid for so many days from today, up to 3650; 0 = without end" } }), &["code"], false));
+            t.push(tool("update_settings", "Changes the settings of the gateway. They apply at once. An empty value goes back to the preset.",
+                json!({ "storage_limit_mb": { "type": "string", "description": "Storage per person in MB" }, "max_devices": { "type": "string", "description": "Devices per person" }, "ai_per_hour": { "type": "string", "description": "Requests to the AI per device and hour" },
+                    "team_days": { "type": "string", "description": "Days a new team code is valid, 0 = without end" }, "team_people": { "type": "string", "description": "People a new team code is for" } }), &[], false));
+            t.push(tool("compact_storage", "Gives the room of deleted data back to the disk. Devices wait for a moment.", json!({}), &[], false));
             t.push(json!({ "name": "list_team_codes", "description": "Lists the team codes with their id, how often they were used and when they expire. The codes themselves are not stored.",
                 "inputSchema": none, "annotations": { "readOnlyHint": true } }));
             t.push(json!({ "name": "revoke_team_code", "description": "Withdraws a team code: nobody else gets in with it. Devices that are paired already stay. Only for the operator.",
@@ -136,9 +233,10 @@ impl Tools {
         let d = &self.config.dictation;
         out.push(if self.config.has_dictation() {
             match d.models().await {
-                Ok(m) if d.model.is_empty() => format!("Dictation: reachable, uses {}", m.first().map_or("no model", |m| m)),
                 Ok(m) if m.contains(&d.model) => format!("Dictation: reachable, uses {}", d.model),
-                Ok(m) => format!("Dictation: reachable, but it does not have the model {} (DICTATION_MODEL). Available: {}", d.model, m.join(", ")),
+                Ok(m) if m.is_empty() => "Dictation: reachable, but the server names no model".into(),
+                // the first of them that can listen
+                Ok(m) => format!("Dictation: reachable, uses {}", m.join(" / ")),
                 Err(e) => format!("Dictation: {e}"),
             }
         } else {
@@ -164,43 +262,126 @@ impl Tools {
             return Ok("No team codes yet. create_team_code makes one.".into());
         }
         let state = |t: &crate::store::TeamCode| if t.expires < crate::store::now() { "  (expired)" } else if t.used >= t.people { "  (used up)" } else { "" };
-        Ok(l.iter().map(|t| format!("{}  {}  used {} of {}  valid until {}{}", t.id, t.label, t.used, t.people, utc(t.expires), state(t))).collect::<Vec<_>>().join("\n"))
+        Ok(l.iter().map(|t| format!("{}  {}  used {} of {}  valid {}{}", t.id, t.label, t.used, t.people, until(t.expires), state(t))).collect::<Vec<_>>().join("\n"))
     }
 
-    async fn call(&self, name: &str, args: &Value) -> Result<Vec<Value>> {
-        let text = |t: String| json!({ "type": "text", "text": t });
+    fn overview(&self) -> Result<Answer> {
+        let (people, set, disk, files) = (self.store.people()?, self.store.settings()?, self.store.disk()?, self.store.files_of(None)?);
+        let mut kinds: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
+        for f in files.iter().filter(|f| f.state != "removed") {
+            let k = kinds.entry(f.group).or_default();
+            *k = (k.0 + f.size, k.1 + 1);
+        }
+        let (entries, stored) = (people.iter().map(|p| p.entries).sum::<u64>(), people.iter().map(|p| p.files).sum::<u64>());
+        let preset = self.config.storage_limit / (1024 * 1024);
+        let mut text = vec![format!("Database: {} ({} free inside). Entries: {}, files: {}", size(disk.size), size(disk.free), size(entries), size(stored))];
+        text.extend(people.iter().map(|p| {
+            let names = p.devices.iter().map(|d| d.name.as_str()).collect::<Vec<_>>().join(", ");
+            let of = p.limit_mb.or(set.storage_limit_mb).unwrap_or(preset);
+            format!("{}  {}  devices: {names}  {} of {of} MB, {} files", p.id, if p.label.is_empty() { "(no name)" } else { &p.label }, size(p.entries + p.files), p.file_count)
+        }));
+        Ok(Answer::text(text.join("\n")).data(json!({
+            "version": env!("CARGO_PKG_VERSION"), "running": self.running.word(), "now": crate::store::now(), "disk": disk,
+            "entries": entries, "files": stored, "file_count": files.iter().filter(|f| f.state != "removed").count(),
+            "kinds": kinds.iter().map(|(g, (size, count))| json!({ "group": g, "size": size, "count": count })).collect::<Vec<_>>(),
+            "people": people, "settings": set,
+            "presets": { "storage_limit_mb": preset, "max_devices": admin::MAX_DEVICES, "ai_per_hour": admin::AI_PER_HOUR, "team_days": admin::TEAM_DAYS, "team_people": admin::TEAM_PEOPLE },
+            "team_codes": self.store.team_codes()?.iter().map(|t| json!({ "id": t.id, "label": t.label, "people": t.people, "used": t.used, "created": t.created,
+                "expires": if t.expires >= admin::NEVER { None } else { Some(t.expires) } })).collect::<Vec<_>>(),
+        })))
+    }
+
+    async fn call(&self, name: &str, args: &Value) -> Result<Answer> {
         Ok(match name {
-            "gateway_status" => vec![text(self.status().await?)],
-            "list_devices" => vec![text(self.devices()?)],
+            "gateway_status" => {
+                let s = self.status().await?;
+                let of = |k: &str| s.lines().find_map(|l| l.strip_prefix(k)).unwrap_or("").to_string();
+                let d = json!({ "running": self.running.word(), "ai": of("AI: "), "dictation": of("Dictation: ") });
+                Answer::text(s).data(d)
+            }
+            "list_devices" => Answer::text(self.devices()?),
+            "storage_overview" if self.config.admin_tools => self.overview()?,
+            "list_files" if self.config.admin_tools => {
+                let person = args.get("person").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty());
+                let mut l = self.store.files_of(person)?;
+                let total = l.len();
+                l.truncate(MAX_ROWS);
+                let text = l.iter().map(|f| format!("{}  {}  {}  {}  {}", f.id, if f.kind.is_empty() { "?" } else { &f.kind }, size(f.size), utc(f.added), f.state)).collect::<Vec<_>>().join("\n");
+                Answer::text(if l.is_empty() { "No files.".into() } else { text }).data(json!({ "files": l, "total": total }))
+            }
+            "delete_files" if self.config.admin_tools => {
+                let l = ids(args, "files")?;
+                let freed = self.store.delete_files(text_of(args, "person")?, &l)?;
+                log(format_args!("operator deleted {} files, {}", l.len(), size(freed)));
+                Answer::text(format!("Deleted. {} are free again.", size(freed)))
+            }
+            "allow_files" if self.config.admin_tools => {
+                self.store.allow_files(text_of(args, "person")?, &ids(args, "files")?)?;
+                Answer::text("Devices that still have these files upload them at the next exchange.")
+            }
+            "set_person" if self.config.admin_tools => {
+                let mut limit = None;
+                change(args, "limit_mb", &mut limit, |n| u64::try_from(n).ok())?;
+                self.store.set_person(text_of(args, "person")?, args.get("label").and_then(Value::as_str), args.get("limit_mb").map(|_| limit))?;
+                Answer::text("Saved.")
+            }
+            "delete_person" if self.config.admin_tools => {
+                self.store.delete_person(text_of(args, "person")?)?;
+                log(format_args!("operator deleted a person"));
+                Answer::text("Deleted. The devices keep what they have.")
+            }
+            "update_team_code" if self.config.admin_tools => {
+                let (mut people, mut days) = (None, None);
+                change(args, "people", &mut people, Some)?;
+                change(args, "days", &mut days, Some)?;
+                self.store.set_team_code(text_of(args, "code")?, args.get("label").and_then(Value::as_str), people, days)?;
+                Answer::text("Saved.")
+            }
+            "update_settings" if self.config.admin_tools => {
+                let mut s: Settings = self.store.settings()?;
+                change(args, "storage_limit_mb", &mut s.storage_limit_mb, |n| u64::try_from(n).ok())?;
+                change(args, "max_devices", &mut s.max_devices, Some)?;
+                change(args, "ai_per_hour", &mut s.ai_per_hour, |n| usize::try_from(n).ok())?;
+                change(args, "team_days", &mut s.team_days, Some)?;
+                change(args, "team_people", &mut s.team_people, Some)?;
+                self.store.set_settings(&s)?;
+                Answer::text("Saved.")
+            }
+            "compact_storage" if self.config.admin_tools => {
+                let d = self.store.compact()?;
+                Answer::text(format!("The database now takes {}.", size(d.size)))
+            }
             "create_invitation" if self.config.admin_tools => {
                 let (t, secs) = invite(&self.store)?;
                 let code = t.to_text();
-                vec![text(format!("Open Mindpalace on the first device, go to Mehr › Geräte (More › Devices) and scan or paste this code. Valid once, for {} minutes.\n\n{code}", secs / 60)), picture(&code)?]
+                Answer::text(format!("Open Mindpalace on the first device, go to Mehr › Geräte (More › Devices) and scan or paste this code. Valid once, for {} minutes.\n\n{code}", secs / 60))
+                    .code(&code)?
+                    .data(json!({ "code": code, "minutes": secs / 60 }))
             }
             "create_team_code" if self.config.admin_tools => {
+                let set = self.store.settings()?;
                 let label = args.get("label").and_then(Value::as_str).unwrap_or("");
-                let (t, info) = team_code(&self.store, label, number(args, "people", 20)?, number(args, "days", 30)?)?;
+                let (t, info) = team_code(&self.store, label, number(args, "people", set.team_people.unwrap_or(admin::TEAM_PEOPLE))?, number(args, "days", set.team_days.unwrap_or(admin::TEAM_DAYS))?)?;
                 let code = t.to_text();
-                vec![
-                    text(format!(
-                        "Team code \"{}\" for {} people, valid until {}. Everyone opens Mindpalace, goes to Mehr › Geräte (More › Devices) and scans or pastes it. Each person gets a palace of their own. Further devices of the same person are added on their first device, not with this code.\n\nThis code is not shown again. To withdraw it: revoke_team_code {}\n\n{code}",
-                        info.label, info.people, utc(info.expires), info.id
-                    )),
-                    picture(&code)?,
-                ]
+                Answer::text(format!(
+                        "Team code \"{}\" for {} people, valid {}. Everyone opens Mindpalace, goes to Mehr › Geräte (More › Devices) and scans or pastes it. Each person gets a palace of their own. Further devices of the same person are added on their first device, not with this code.\n\nThis code is not shown again. To withdraw it: revoke_team_code {}\n\n{code}",
+                        info.label, info.people, until(info.expires), info.id
+                    ))
+                    .code(&code)?
+                    .data(json!({ "code": code, "id": info.id }))
             }
-            "list_team_codes" if self.config.admin_tools => vec![text(self.team_codes()?)],
+            "list_team_codes" if self.config.admin_tools => Answer::text(self.team_codes()?),
             "revoke_team_code" if self.config.admin_tools => {
                 let id = args.get("code").and_then(Value::as_str).unwrap_or("");
                 if !self.store.revoke_team_code(id)? {
                     anyhow::bail!("there is no team code {id}; list_team_codes shows the ids");
                 }
-                vec![text("Withdrawn. Devices that are paired already stay.".into())]
+                Answer::text("Withdrawn. Devices that are paired already stay.")
             }
             "revoke_device" if self.config.admin_tools => {
                 let id = args.get("device").and_then(Value::as_str).unwrap_or("");
                 match self.store.remove(id.trim())? {
-                    Some(d) => vec![text(format!("Removed {}.", d.name))],
+                    Some(d) => Answer::text(format!("Removed {}.", d.name)),
                     None => anyhow::bail!("there is no device {id}"),
                 }
             }
@@ -216,14 +397,22 @@ impl Tools {
             Some("initialize") => {
                 let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
                 let v = if VERSIONS.contains(&asked) { asked } else { VERSIONS[0] };
-                json!({ "protocolVersion": v, "capabilities": { "tools": {} }, "serverInfo": { "name": "mindpalace-gateway", "version": env!("CARGO_PKG_VERSION") } })
+                json!({ "protocolVersion": v, "capabilities": { "tools": {}, "resources": {} }, "serverInfo": { "name": "mindpalace-gateway", "version": env!("CARGO_PKG_VERSION") } })
             }
             Some("ping") => json!({}),
             Some("tools/list") => self.list(),
             Some("tools/call") => match self.call(params.get("name").and_then(Value::as_str).unwrap_or(""), params.get("arguments").unwrap_or(&Value::Null)).await {
-                Ok(c) => json!({ "content": c }),
+                Ok(a) => match a.data {
+                    Some(d) => json!({ "content": a.content, "structuredContent": d }),
+                    None => json!({ "content": a.content }),
+                },
                 Err(e) => json!({ "content": [{ "type": "text", "text": format!("{e:#}") }], "isError": true }),
             },
+            Some("resources/list") => json!({ "resources": if self.config.admin_tools { vec![json!({ "uri": PAGE_URI, "name": "Mindpalace", "mimeType": PAGE_TYPE })] } else { vec![] } }),
+            Some("resources/read") if self.config.admin_tools && params.get("uri").and_then(Value::as_str) == Some(PAGE_URI) => {
+                json!({ "contents": [{ "uri": PAGE_URI, "mimeType": PAGE_TYPE, "text": PAGE, "_meta": { "ui": { "prefersBorder": false } } }] })
+            }
+            Some("resources/read") => return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32002, "message": "Resource not found" } })),
             // an answer to a question this server never asks
             None => return None,
             Some(m) => return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("unknown method {m}") } })),
@@ -256,6 +445,60 @@ impl Tools {
 mod tests {
     use super::*;
 
+    /// Every step the page takes, with the arguments as it sends them.
+    #[tokio::test]
+    async fn the_page_can_manage_everything() {
+        const P: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAA";
+        let store = Arc::new(Store::in_memory().unwrap());
+        store.set_meta("address", &json!({ "id": mindpalace_link::net::device_id(&[7; 32]), "reach": "Public", "relay": null, "addrs": [] }).to_string()).unwrap();
+        let (c, _) = store.team_code("Team", 5, 0).unwrap();
+        store.redeem("a", &c, P, "iPhone A").unwrap();
+        store.put_part("a", "f1", 0, 1, b"abc", Some("pdf"), 99).unwrap();
+        store.put_part("a", "f2", 0, 1, b"abcd", None, 99).unwrap();
+        let t = Tools { config: Config { admin_tools: true, storage_limit: 2048 * 1024 * 1024, ..Default::default() }, store, running: State::new(Running::Here) };
+        let ask = |m: &str, p: Value| json!({ "jsonrpc": "2.0", "id": 1, "method": m, "params": p });
+        let tools = t.list();
+        let page = tools["tools"].as_array().unwrap().iter().find_map(|t| t["_meta"]["ui"]["resourceUri"].as_str()).unwrap().to_string();
+        let r = t.handle(&ask("resources/read", json!({ "uri": page }))).await.unwrap();
+        assert_eq!(r["result"]["contents"][0]["mimeType"], PAGE_TYPE);
+        let html = r["result"]["contents"][0]["text"].as_str().unwrap();
+        assert!(html.starts_with("<!DOCTYPE html>") && !html.contains("http://") && !html.contains("https://"), "the page loads nothing");
+        // the page calls no tool that does not exist
+        for name in html.split("call('").skip(1).map(|s| s.split('\'').next().unwrap()) {
+            assert!(tools["tools"].as_array().unwrap().iter().any(|t| t["name"] == name), "{name}");
+        }
+
+        let call = async |name: &str, args: Value| {
+            let r = t.handle(&ask("tools/call", json!({ "name": name, "arguments": args }))).await.unwrap()["result"].clone();
+            assert!(r.get("isError").is_none(), "{name}: {r}");
+            r["structuredContent"].clone()
+        };
+        let o = call("storage_overview", json!({})).await;
+        assert_eq!((o["files"].as_u64(), o["file_count"].as_u64(), o["presets"]["storage_limit_mb"].as_u64()), (Some(7), Some(2), Some(2048)));
+        assert_eq!(o["kinds"], json!([{ "group": "", "size": 4, "count": 1 }, { "group": "document", "size": 3, "count": 1 }]));
+        assert_eq!((o["people"][0]["via"].as_str(), &o["team_codes"][0]["expires"]), (Some("Team"), &Value::Null));
+        call("delete_files", json!({ "person": P, "files": ["f1"] })).await;
+        let f = call("list_files", json!({ "person": "" })).await;
+        assert_eq!((f["total"].as_u64(), f["files"][1]["state"].as_str()), (Some(2), Some("removed")));
+        call("allow_files", json!({ "person": P, "files": ["f1"] })).await;
+        call("set_person", json!({ "person": P, "label": "Anna", "limit_mb": 10 })).await;
+        call("set_person", json!({ "person": P, "limit_mb": null })).await;
+        call("update_settings", json!({ "storage_limit_mb": "500", "team_days": 0 })).await;
+        call("update_settings", json!({ "max_devices": 3, "team_days": null })).await;
+        let o = call("storage_overview", json!({})).await;
+        assert_eq!((o["people"][0]["label"].as_str(), &o["people"][0]["limit_mb"]), (Some("Anna"), &Value::Null));
+        assert_eq!(o["settings"], json!({ "storage_limit_mb": 500, "max_devices": 3, "ai_per_hour": null, "team_days": null, "team_people": null }));
+        let c = call("create_team_code", json!({ "label": "Neu", "people": 3, "days": 0 })).await;
+        assert!(mindpalace_link::Ticket::parse(c["code"].as_str().unwrap()).is_some());
+        call("update_team_code", json!({ "code": c["id"], "days": 30 })).await;
+        assert!(call("create_invitation", json!({})).await["code"].is_string());
+        call("compact_storage", json!({})).await;
+        call("delete_person", json!({ "person": P })).await;
+        assert_eq!(call("storage_overview", json!({})).await["people"], json!([]));
+        let r = t.handle(&ask("tools/call", json!({ "name": "delete_files", "arguments": { "person": P } }))).await.unwrap();
+        assert_eq!(r["result"]["isError"], true);
+    }
+
     #[tokio::test]
     async fn speaks_mcp_and_hides_admin_tools() {
         let store = Arc::new(Store::in_memory().unwrap());
@@ -263,7 +506,7 @@ mod tests {
         let ask = |m: &str, p: Value| json!({ "jsonrpc": "2.0", "id": 1, "method": m, "params": p });
         assert_eq!(t.handle(&ask("initialize", json!({ "protocolVersion": "2025-06-18" }))).await.unwrap()["result"]["protocolVersion"], "2025-06-18");
         assert!(t.handle(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).await.is_none());
-        assert_eq!(t.handle(&ask("tools/list", json!({}))).await.unwrap()["result"]["tools"].as_array().unwrap().len(), 7);
+        assert_eq!(t.handle(&ask("tools/list", json!({}))).await.unwrap()["result"]["tools"].as_array().unwrap().len(), 16);
         let s = t.handle(&ask("tools/call", json!({ "name": "gateway_status" }))).await.unwrap();
         assert!(s["result"]["content"][0]["text"].as_str().unwrap().contains("AI_BASE_URL"));
         // team codes: numbers may arrive as text
@@ -280,7 +523,10 @@ mod tests {
         t.config.admin_tools = false;
         assert_eq!(t.handle(&ask("tools/list", json!({}))).await.unwrap()["result"]["tools"].as_array().unwrap().len(), 2);
         assert_eq!(t.handle(&ask("tools/call", json!({ "name": "create_team_code" }))).await.unwrap()["result"]["isError"], true);
-        assert_eq!(t.handle(&ask("resources/list", json!({}))).await.unwrap()["error"]["code"], -32601);
+        // without the operator's tools there is no page either
+        assert_eq!(t.handle(&ask("resources/list", json!({}))).await.unwrap()["result"]["resources"], json!([]));
+        assert_eq!(t.handle(&ask("resources/read", json!({ "uri": PAGE_URI }))).await.unwrap()["error"]["code"], -32002);
+        assert_eq!(t.handle(&ask("prompts/list", json!({}))).await.unwrap()["error"]["code"], -32601);
         assert!(qr_png(&"A".repeat(400)).unwrap().starts_with(b"\x89PNG"));
     }
 }

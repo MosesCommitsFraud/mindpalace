@@ -154,7 +154,7 @@ extension StorageInfo {
         files = Int64(s.files)
         server = s.server.map { Server(entries: Int64($0.entries), files: Int64($0.files), limit: Int64($0.limit)) }
         problem = s.problem
-        list = s.list.map { File(id: $0.resource, owner: $0.owner, name: $0.name, size: Int64($0.size), isHere: $0.here, isOnServer: $0.onServer) }
+        list = s.list.map { File(id: $0.resource, owner: $0.owner, name: $0.name, size: Int64($0.size), isHere: $0.here, isOnServer: $0.onServer, isDeletedOnServer: $0.removed) }
     }
 }
 
