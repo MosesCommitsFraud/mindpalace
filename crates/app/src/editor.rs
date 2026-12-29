@@ -10,7 +10,7 @@ use crate::workspace::Workspace;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use mindpalace_core::model::{EntryKind, Subtask};
+use mindpalace_core::model::{Entry, EntryKind, Subtask};
 use mindpalace_core::{capture, reminders, time};
 
 pub struct EditDraft {
@@ -26,8 +26,8 @@ pub struct EditDraft {
     pub body: Entity<TextareaState>,
     pub bullets: Entity<TextareaState>,
     pub subtasks: Vec<crate::subtasks::SubtaskDraft>,
-    /// The subtasks the entry had when the editor opened.
-    pub known_subtasks: Vec<String>,
+    /// The entry when the editor opened.
+    pub opened: Entry,
 }
 
 impl Workspace {
@@ -100,7 +100,6 @@ impl Workspace {
         });
         body.update(cx, |s, cx| s.set_value(e.body.clone(), window, cx));
         bullets.update(cx, |s, cx| s.set_value(e.bullets.join("\n"), window, cx));
-        let known_subtasks = e.subtasks.iter().map(|s| s.id.clone()).collect();
         let subtasks = e.subtasks.iter().map(|s| self.subtask_draft(s.clone(), window, cx)).collect();
         self.edit = Some(EditDraft {
             id: e.id.clone(),
@@ -115,7 +114,7 @@ impl Workspace {
             body,
             bullets,
             subtasks,
-            known_subtasks,
+            opened: e,
         });
         cx.notify();
     }
@@ -146,7 +145,8 @@ impl Workspace {
             (ed.id.clone(), ed.kind, ed.topic.clone(), ed.due.clone(), ed.priority, ed.assignees.clone(), ed.remind.clone(), ed.recurrence.clone());
         who.extend(tags);
         let subtasks: Vec<Subtask> = ed.subtasks.iter().map(|s| Subtask { id: s.id.clone(), text: s.input.read(cx).value().trim().to_string(), done: s.done }).collect();
-        let known = ed.known_subtasks.clone();
+        let opened = ed.opened.clone();
+        let known: Vec<String> = opened.subtasks.iter().map(|s| s.id.clone()).collect();
         let task = kind == EntryKind::Aufgabe;
         let title = title.trim().to_string();
         self.commit(
@@ -158,7 +158,15 @@ impl Workspace {
                         d.assignees.push(a.clone());
                     }
                 }
-                let Some(e) = d.entries.iter_mut().find(|e| e.id == id) else { return };
+                // Deleted on another device in the meantime: what was just written is worth more.
+                if !d.entries.iter().any(|e| e.id == id) {
+                    d.trash.retain(|x| x.pointer("/entry/id").and_then(|v| v.as_str()) != Some(id.as_str()));
+                    d.entries.push(opened.clone());
+                }
+                let Some(slot) = d.entries.iter_mut().find(|e| e.id == id) else { return };
+                let now = slot.clone();
+                let mut edited = if mindpalace_core::edits::differs(&opened, &now) { opened.clone() } else { now.clone() };
+                let e = &mut edited;
                 e.kind = kind;
                 e.title = title;
                 e.body = body;
@@ -173,6 +181,7 @@ impl Workspace {
                 e.remind_at = time::from_local_input(&remind);
                 e.recurrence = if task { capture::parse_recurrence(&recurrence) } else { None };
                 e.updated_at = time::now_ms();
+                *slot = mindpalace_core::edits::merge(&opened, edited, &now);
             },
             cx,
         );
@@ -304,6 +313,17 @@ impl Workspace {
         // the kit's textarea brings its own inset: keep its text on the title's edge
         let area = |el: AnyElement| div().rounded_control().border_1().border_color(t.border).bg(if t.dark { a(t.foreground, 0.035) } else { t.card }).pl(px(4.)).pr_1().py_0p5().child(el);
 
+        // links are changed right here, everything else comes from outside
+        let changed = self.devices_ui.paired()
+            && entry.is_none_or(|e| mindpalace_core::edits::differs(&ed.opened, &Entry { links: ed.opened.links.clone(), ..e.clone() }));
+        let note = changed.then(|| {
+            if entry.is_none() {
+                tr!("Dieser Eintrag wurde auf einem anderen Gerät gelöscht. Speichern legt ihn wieder an.", "This entry was deleted on another device. Saving brings it back.")
+            } else {
+                tr!("Dieser Eintrag hat sich inzwischen geändert. Beim Speichern bleiben deine Änderungen, alles andere kommt vom neuen Stand.", "This entry has changed in the meantime. Saving keeps your changes and takes everything else from the new state.")
+            }
+        });
+
         div()
             .flex()
             .flex_col()
@@ -311,6 +331,7 @@ impl Workspace {
             .bg(t.card)
             .px_4()
             .py_3()
+            .when_some(note, |d, n| d.child(div().rounded_control().border_1().border_color(t.border).bg(t.muted).px_2p5().py_1p5().t_xs().text_color(t.foreground).child(n)))
             .child(div().flex().flex_wrap().items_center().gap_2().child(kind_sel).child(topic_sel))
             .child(field(Input::new(&ed.title).appearance(false).px_0().t_base().medium().into_any_element()))
             .child(area(Textarea::new(&ed.body).appearance(false).into_any_element()))

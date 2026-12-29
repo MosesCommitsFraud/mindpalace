@@ -6,10 +6,8 @@ use crate::ui::*;
 use crate::workspace::Workspace;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use mindpalace_core::model::{Entry, MindpalaceData};
+use mindpalace_core::model::Entry;
 use std::time::Duration;
-
-const MAX_UNDO: usize = 40;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum ToastKind {
@@ -51,26 +49,14 @@ pub fn matches_search(e: &Entry, q: &str) -> bool {
 }
 
 impl Workspace {
-    pub fn push_undo(&mut self, label: String, prev: MindpalaceData) {
-        self.undo_stack.push((label, prev));
-        if self.undo_stack.len() > MAX_UNDO {
-            self.undo_stack.remove(0);
-        }
-        self.redo_stack.clear();
-    }
-
     pub fn undo(&mut self, cx: &mut Context<Self>) {
-        let Some((label, snapshot)) = self.undo_stack.pop() else { return };
-        let current = std::mem::replace(&mut self.data, snapshot);
-        self.redo_stack.push((label.clone(), current));
+        let Some(label) = self.steps.undo(&mut self.data) else { return cx.notify() };
         self.show_toast(trf!("Rückgängig: {label}", "Undone: {label}"), ToastKind::Redo, cx);
         self.schedule_save(cx);
     }
 
     pub fn redo(&mut self, cx: &mut Context<Self>) {
-        let Some((label, snapshot)) = self.redo_stack.pop() else { return };
-        let current = std::mem::replace(&mut self.data, snapshot);
-        self.undo_stack.push((label.clone(), current));
+        let Some(label) = self.steps.redo(&mut self.data) else { return cx.notify() };
         self.show_toast(trf!("Wiederholt: {label}", "Redone: {label}"), ToastKind::Undo, cx);
         self.schedule_save(cx);
     }

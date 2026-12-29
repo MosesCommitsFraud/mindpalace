@@ -1105,6 +1105,7 @@ impl Workspace {
                                 .child(crate::fold::fold(SharedString::from(format!("fold-body-{}", e.id)), &toggle_key, expanded, 1., inner)),
                         )
                     })
+                    .when_some(self.other_versions(e, cx), |d, v| d.child(v))
                     .when_some(self.link_row(e, !matches!(self.selection, Selection::Archive(_)), cx), |d, row| d.child(row.mt_1p5()))
                     // always there, whether the text above is folded or not
                     .when(is_task && !e.subtasks.is_empty(), |d| d.child(self.subtask_list(e, crate::dnd::SubtaskPlace::List, cx).mt_1p5())),

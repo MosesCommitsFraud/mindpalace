@@ -64,7 +64,7 @@ impl Workspace {
         if m.is_empty() {
             return match provider {
                 "codex" => tr!("CLI-Standard", "CLI default").into(),
-                "local" => tr!("Server-Standard", "Server default").into(),
+                "local" | "gateway" => tr!("Server-Standard", "Server default").into(),
                 _ => tr!("Standard", "Default").into(),
             };
         }
@@ -74,6 +74,7 @@ impl Workspace {
     /// The model the provider's settings use for chat answers ("schnell" slot; the local server's model).
     fn configured_chat_model(&self, provider: &str) -> String {
         match provider {
+            "gateway" => self.team_model(),
             "local" => {
                 let m = self.settings.local_model();
                 if m.is_empty() { self.local_caps.first().map(|c| c.id.clone()).unwrap_or_default() } else { m.to_string() }
@@ -105,6 +106,9 @@ impl Workspace {
             let caps = self.local_caps.iter().find(|c| c.id == model);
             return Some(catalog::local_model(model, caps.map(|c| c.efforts.as_slice()).unwrap_or(&[]), caps.and_then(|c| c.effort_default.as_deref())));
         }
+        if provider == "gateway" {
+            return (!model.is_empty()).then(|| catalog::local_model(model, &[], None));
+        }
         catalog::find(provider, model).cloned()
     }
 
@@ -113,8 +117,8 @@ impl Workspace {
         let configured = self.configured_chat_model(provider);
         let hidden = self.ui.hidden_models.get(provider).cloned().unwrap_or_default();
         let label = mindpalace_core::run_ai::provider_label(&self.settings, provider);
-        let mut rows: Vec<PickerRow> = if provider == "local" {
-            let mut ids: Vec<String> = self.local_caps.iter().map(|c| c.id.clone()).collect();
+        let mut rows: Vec<PickerRow> = if matches!(provider, "local" | "gateway") {
+            let mut ids: Vec<String> = if provider == "local" { self.local_caps.iter().map(|c| c.id.clone()).collect() } else { self.devices_ui.models.clone() };
             if !configured.is_empty() && !ids.contains(&configured) {
                 ids.insert(0, configured.clone());
             }
@@ -784,10 +788,14 @@ impl ChatUi {
 impl Workspace {
     /// Saves chats.json in the background (chat.ts persist).
     fn persist_chats(&mut self, cx: &mut Context<Self>) {
+        if self.devices.is_paired() {
+            // together with the entries, and noted for the other devices
+            return self.schedule_save(cx);
+        }
         let Some(dir) = self.settings.data_dir() else { return };
-        let file = self.chats.clone();
+        let (file, devices) = (self.chats.clone(), self.devices.clone());
         cx.background_spawn(async move {
-            if let Err(e) = chat::save_chats(&dir, &file) {
+            if let Err(e) = devices.save_chats(&dir, &file) {
                 eprintln!("[chats] save failed: {e:#}");
             }
         })
@@ -798,7 +806,10 @@ impl Workspace {
     fn upsert_chat(&mut self, c: ChatThread, cx: &mut Context<Self>) {
         self.chats.chats.retain(|x| x.id != c.id);
         self.chats.chats.insert(0, c);
-        self.chats.chats.truncate(chat::MAX_CHATS);
+        // on a paired PC this would delete the oldest chats on all devices
+        if !self.devices.is_paired() {
+            self.chats.chats.truncate(chat::MAX_CHATS);
+        }
         self.persist_chats(cx);
     }
 
@@ -1017,7 +1028,8 @@ impl Workspace {
         let provider = self.chat_provider();
         let model = self.chat_model();
         let tab = self.chat_ui.picker_tab.clone().filter(|p| self.settings.provider(p).enabled).unwrap_or_else(|| provider.clone());
-        let tabs: Vec<(String, String)> = ["claude", "codex", "local"]
+        let tabs: Vec<(String, String)> = self
+            .provider_ids()
             .into_iter()
             .filter(|p| self.settings.provider(p).enabled)
             .map(|p| (p.to_string(), mindpalace_core::run_ai::provider_label(&self.settings, p)))

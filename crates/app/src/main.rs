@@ -13,6 +13,7 @@ mod cli_ui;
 mod import_dialog;
 mod share;
 mod datepicker;
+mod devices_ui;
 mod dictation;
 mod dotscope;
 mod dnd;

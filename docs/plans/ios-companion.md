@@ -1,6 +1,6 @@
 # Plan: Mindpalace fürs iPhone
 
-Stand: 29.12.2026 · Status: iPhone-App, Abgleich und Gateway gebaut und gekoppelt getestet, dazu Dateien, Speicheranzeige, Teamcode, Farbschemata und Englisch. Offen: Abgleich in der PC-App (Phase 8), Phase 9
+Stand: 29.12.2026 · Status: iPhone-App, Abgleich und Gateway gebaut und gekoppelt getestet, dazu Dateien, Speicheranzeige, Teamcode, Farbschemata und Englisch. Der Abgleich in der PC-App ist gebaut und im Kern getestet, die Oberfläche noch nicht von Hand. Offen: Dateien am PC (Phase 8), Phase 9
 
 Dieses Dokument reicht aus, um an einem anderen Rechner weiterzumachen. Einstieg: [Womit es losgeht](#12-womit-es-losgeht).
 
@@ -543,12 +543,15 @@ Phase 1 bis 4 ergeben die eigenständige App. Sie hängen weder von der PC-App n
 **Fertig, wenn** zwei Test-Clients nacheinander online gehen und trotzdem gleiche Daten haben, und wenn die Einrichtung nach Anleitung mit zwei verschiedenen KI-Servern klappt. Das Plugin muss sich in einer Plattform mit Agent-Plugins-Unterstützung über die Repo-Adresse installieren lassen. Bis es eine gibt, trägt man denselben Befehl von Hand als MCP-Server ein.
 
 ### Phase 8: Geräte koppeln
-- [ ] Rückgängig umbauen (4.2)
-- [ ] Sync einbinden, Editor-Konflikte behandeln
-- [ ] Einstellungen › Geräte: QR-Code, Geräteliste, letzter Sync, Trennen
+- [x] Rückgängig umbauen (4.2)
+- [x] Sync einbinden, Editor-Konflikte behandeln
+- [x] Einstellungen › Geräte: Team-Code eingeben, QR-Code, Geräteliste, letzter Sync, Trennen
 - [x] iPhone: Kopplung, Sync-Status, KI über das Gateway
-- [ ] PC mit PC koppeln
-- [ ] Zwei gefüllte Palaces zusammenführen (5.3)
+- [x] PC mit PC koppeln
+- [x] Zwei gefüllte Palaces zusammenführen (5.3)
+- [x] PC: KI über das Gateway als eigener Anbieter
+- [ ] PC: Dateien vom iPhone anzeigen und laden, eigene Dateien mitgeben (4.5)
+- [ ] Oberfläche der PC-App von Hand durchgehen; geprüft ist sie bisher nur durch Tests des Kerns
 - [ ] KI-Aufträge über den eigenen PC
 - [x] Vor dem ersten Sync automatische Sicherung
 

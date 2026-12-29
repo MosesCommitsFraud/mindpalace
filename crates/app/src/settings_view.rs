@@ -16,6 +16,7 @@ pub enum SettingsTab {
     Usage,
     Dictation,
     Notifications,
+    Devices,
     Updates,
 }
 
@@ -35,7 +36,7 @@ pub struct SettingsFrame {
     pub framed: bool,
 }
 
-fn nav() -> [(SettingsTab, &'static str, &'static str); 7] {
+fn nav() -> [(SettingsTab, &'static str, &'static str); 8] {
     [
     (SettingsTab::General, tr!("Allgemein", "General"), "settings-2"),
     (SettingsTab::Appearance, tr!("Darstellung", "Appearance"), "palette"),
@@ -43,6 +44,7 @@ fn nav() -> [(SettingsTab, &'static str, &'static str); 7] {
     (SettingsTab::Usage, tr!("Nutzung", "Usage"), "chart-column"),
     (SettingsTab::Dictation, tr!("Diktieren", "Dictation"), "mic"),
     (SettingsTab::Notifications, tr!("Benachrichtigungen", "Notifications"), "bell"),
+    (SettingsTab::Devices, tr!("Geräte", "Devices"), "monitor-smartphone"),
     (SettingsTab::Updates, tr!("Über & Updates", "About & updates"), "info"),
     ]
 }
@@ -52,7 +54,7 @@ fn nav_groups() -> [(&'static str, &'static [SettingsTab]); 3] {
     [
     (tr!("Erfassen", "Capture"), &[SettingsTab::General, SettingsTab::Dictation, SettingsTab::Notifications]),
     (tr!("KI", "AI"), &[SettingsTab::Providers, SettingsTab::Usage]),
-    ("App", &[SettingsTab::Appearance, SettingsTab::Updates]),
+    ("App", &[SettingsTab::Devices, SettingsTab::Appearance, SettingsTab::Updates]),
     ]
 }
 
@@ -190,12 +192,16 @@ impl Workspace {
         let own = if id == "local" {
             let m = s.local_model();
             if m.is_empty() { self.local_caps.first().map(|c| c.id.clone()).unwrap_or_default() } else { m.to_string() }
+        } else if id == "gateway" {
+            self.team_model()
         } else {
             let d = s.provider(id).model_default;
             catalog::find(id, &d).map(|m| m.name.clone()).unwrap_or(if d.is_empty() { tr!("CLI-Standard", "CLI default").into() } else { d })
         };
         let mut models: Vec<SelectOption> = if id == "local" {
             self.local_caps.iter().map(|c| SelectOption::new(c.id.clone(), c.id.clone())).collect()
+        } else if id == "gateway" {
+            self.devices_ui.models.iter().map(|m| SelectOption::new(m.clone(), m.clone())).collect()
         } else {
             catalog::catalog_models(id).into_iter().filter(|m| !m.legacy() || m.slug == current).map(|m| SelectOption::new(m.slug.clone(), m.name.clone())).collect()
         };
@@ -751,6 +757,7 @@ impl Workspace {
                 let active = s.active_provider().to_string();
                 let label_of = |id: &str| match id {
                     "codex" => "Codex".to_string(),
+                    "gateway" => mindpalace_core::run_ai::provider_label(s, id),
                     "local" => {
                         let n = s.local_display_name();
                         if n.is_empty() { tr!("Lokales Modell", "Local model").into() } else { n }
@@ -761,6 +768,9 @@ impl Workspace {
                 let model_label = if active == "local" {
                     let m = s.local_model();
                     if m.is_empty() { tr!("Automatisch (erstes Modell)", "Automatic (first model)").to_string() } else { m.to_string() }
+                } else if active == "gateway" {
+                    let set = s.str_value("/providers/gateway/model");
+                    self.team_model_options().into_iter().find(|o| o.value == set).map(|o| o.label).unwrap_or_default()
                 } else {
                     let p = s.provider(&active);
                     match (active.as_str(), p.model_quick.as_str(), p.model_default.as_str()) {
@@ -775,7 +785,8 @@ impl Workspace {
                         None,
                         None,
                         Some({
-                            let opts = ["claude", "codex", "local"]
+                            let opts = self
+                                .provider_ids()
                                 .into_iter()
                                 .map(|id| {
                                     let st = s.clone();
@@ -794,6 +805,8 @@ impl Workspace {
                         tr!("Modell", "Model"),
                         Some(if active == "local" {
                             trf!("Die Modelle meldet der Server unter {}.", "The models are reported by the server at {}.", if s.local_base_url().is_empty() { tr!("der Server-URL", "the server URL") } else { s.local_base_url() })
+                        } else if active == "gateway" {
+                            tr!("Die Modelle legt der Admin deines Teams fest.", "The models are set by your team's admin.").into()
                         } else {
                             tr!("„Automatisch“ nimmt ein schnelles Modell fürs Ausformulieren und ein stärkeres fürs Zusammenfassen.", "“Automatic” uses a fast model for writing up notes and a stronger one for summaries.").into()
                         }),
@@ -806,6 +819,7 @@ impl Workspace {
                                         .collect(),
                                     s.local_model().to_string(),
                                 ),
+                                "gateway" => (self.team_model_options(), s.str_value("/providers/gateway/model").to_string()),
                                 "codex" => (
                                     vec![
                                         SelectOption::new("auto", tr!("Automatisch (empfohlen)", "Auto (recommended)")),
@@ -827,6 +841,7 @@ impl Workspace {
                             let prov = active.clone();
                             select("set-model", select_trigger("set-model-t", None, model_label, rems(12.), cx), rems(12.), opts, &current, move |ws, v, cx| match prov.as_str() {
                                 "local" => ws.set_setting("/providers/local/model", json!(v), cx),
+                                "gateway" => ws.set_setting("/providers/gateway/model", json!(v), cx),
                                 "claude" => {
                                     let (q, d) = if v == "auto" { ("haiku", "sonnet") } else { (v, v) };
                                     ws.set_setting("/providers/claude/modelQuick", json!(q), cx);
@@ -848,7 +863,7 @@ impl Workspace {
                         None,
                         Some({
                             let mut opts = vec![SelectOption::new("none", tr!("Nicht ausweichen", "Don't fall back"))];
-                            for id in ["claude", "codex", "local"].into_iter().filter(|id| *id != active) {
+                            for id in self.provider_ids().into_iter().filter(|id| *id != active) {
                                 let st = s.clone();
                                 let disabled = if s.provider(id).enabled { "" } else { tr!(" (deaktiviert)", " (turned off)") };
                                 opts.push(SelectOption::new(id, format!("{}{disabled}", label_of(id))).icon(move || provider_icon_for(id, &st)));
@@ -934,6 +949,7 @@ impl Workspace {
             }
             SettingsTab::Appearance => self.appearance_page(cx),
             SettingsTab::Dictation => self.dictation_page(cx),
+            SettingsTab::Devices => self.devices_page(cx),
             SettingsTab::Providers => self.providers_page(cx),
             SettingsTab::Updates => {
                 let s = &self.settings;

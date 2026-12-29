@@ -142,7 +142,7 @@ impl ProviderFields {
 }
 
 /// A text field (DraftInput): compact, hairline, Linear-style.
-fn text_field(input: &Entity<InputState>, t: &crate::theme::Tokens) -> AnyElement {
+pub fn text_field(input: &Entity<InputState>, t: &crate::theme::Tokens) -> AnyElement {
     div()
         .w(rems(16.))
         .h(px(30.))
@@ -188,6 +188,8 @@ impl Workspace {
         let t = cx.tokens().clone();
         let s = &self.settings;
         let selected = self.provider_selected.clone().unwrap_or_else(|| s.active_provider().to_string());
+        // the team's AI is set up under Geräte
+        let selected = if selected == "gateway" { "claude".to_string() } else { selected };
         let checked = if self.provider_checking || self.provider_status.is_empty() { tr!("Prüfe …", "Checking …").to_string() } else { tr!("Gerade geprüft", "Just checked").to_string() };
         let label_of = |id: &str| match id {
             "codex" => "Codex".to_string(),

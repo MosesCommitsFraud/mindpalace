@@ -84,6 +84,11 @@ pub const INDEX: &[Hit] = &[
     hit(Notifications, ("Erinnerungen", "Reminders"), ("Test-Benachrichtigung", "Test notification"), "testen try"),
     hit(Notifications, ("Später-Optionen", "Snooze options"), ("Später-Optionen", "Snooze options"), "snooze schlummern later"),
     hit(Notifications, ("Geplant", "Scheduled"), ("Geplante Erinnerungen", "Scheduled reminders"), "liste list upcoming"),
+    hit(Devices, ("Koppeln", "Pairing"), ("Team-Code eingeben", "Enter team code"), "code einladung koppeln verbinden iphone gateway invitation pair connect sync"),
+    hit(Devices, ("Abgleich", "Sync"), ("Abgleich", "Sync"), "synchronisieren stand iphone sync status"),
+    hit(Devices, ("Geräte", "Devices"), ("Gerät hinzufügen", "Add device"), "iphone handy qr code pc koppeln phone pair"),
+    hit(Devices, ("KI", "AI"), ("Team-KI verwenden", "Use the team AI"), "ki gateway modell model"),
+    hit(Devices, ("Sicherheit", "Security"), ("Wiederherstellungsschlüssel", "Recovery key"), "schlüssel verloren key lost trennen unpair"),
     hit(Updates, ("", ""), ("Version", "Version"), "mindpalace über about"),
     hit(Updates, ("Aktualisierung", "Updates"), ("Nach Updates suchen", "Check for updates"), "update aktualisieren herunterladen upgrade download"),
     hit(Updates, ("Aktualisierung", "Updates"), ("Update-Kanal", "Update channel"), "beta stabil stable"),
@@ -122,6 +127,7 @@ pub fn tab_label(tab: SettingsTab) -> &'static str {
         Usage => tr!("Nutzung", "Usage"),
         Dictation => tr!("Diktieren", "Dictation"),
         Notifications => tr!("Benachrichtigungen", "Notifications"),
+        Devices => tr!("Geräte", "Devices"),
         Updates => tr!("Über & Updates", "About & updates"),
     }
 }
