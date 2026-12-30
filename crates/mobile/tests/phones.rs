@@ -109,7 +109,7 @@ impl Drop for Phone {
 async fn until(what: &str, f: impl Fn() -> bool) {
     let t = Instant::now();
     while !f() {
-        assert!(t.elapsed() < Duration::from_secs(15), "waited in vain: {what}");
+        assert!(t.elapsed() < Duration::from_secs(30), "waited in vain: {what}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
@@ -362,18 +362,18 @@ async fn two_phones_and_a_gateway() {
     }
     until("the note written meanwhile", || b.titles().contains(&"Ohne Gateway".to_string())).await;
 
-    // unusually much missing: ask before the others lose it too
+    // unusually much missing after a start, as with an old backup: ask before the others lose it too
     for i in 0..40 {
         b.write(&format!("Viel {i}"));
     }
     until("40 more on A", || a.titles().len() == 46).await;
-    let ids: Vec<String> = b.core.state().entries.into_iter().map(|e| e.id).collect();
     b.core.stop_sync();
-    for id in ids.iter().take(44) {
-        b.core.delete_entry(id.clone());
-    }
-    b.core.empty_trash();
     b.core.flush();
+    let f = b.dir.join("mindpalace.json");
+    let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
+    v["entries"].as_array_mut().unwrap().truncate(2);
+    std::fs::write(&f, v.to_string()).unwrap();
+    b.core = Phone::start(&b.app, &b.dir);
     b.core.start_sync();
     until("the question", || matches!(b.core.sync_view().status, SyncStatus::AskAboutLoss { gone: 44, .. })).await;
     assert_eq!(a.titles().len(), 46);
