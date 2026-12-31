@@ -217,7 +217,7 @@ private struct Fact: View {
 }
 
 /// Red when it is too late, in ink when it is up today.
-private struct DueFact: View {
+struct DueFact: View {
     let due: Date
 
     var body: some View {

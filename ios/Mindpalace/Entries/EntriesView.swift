@@ -113,7 +113,7 @@ private struct FilterBar: View {
             GlassEffectContainer(spacing: 4) {
                 HStack(spacing: 8) {
                     ForEach(EntryFilter.allCases) { item in
-                        FilterChip(label: item.label, icon: item.icon, count: store.count(item, person: person), selected: item == filter) {
+                        FilterChip(label: item.label, count: store.count(item, person: person), selected: item == filter) {
                             withAnimation(.snappy) { filter = item }
                         }
                     }
@@ -130,7 +130,6 @@ private struct FilterBar: View {
 
 private struct FilterChip: View {
     let label: LocalizedStringResource
-    let icon: String
     let count: Int
     let selected: Bool
     let select: () -> Void
@@ -138,10 +137,6 @@ private struct FilterChip: View {
     var body: some View {
         Button(action: select) {
             HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .imageScale(.small)
-                    .symbolVariant(selected ? .fill : .none)
-                    .accessibilityHidden(true)
                 Text(label)
                 Text(count, format: .number)
                     .monospacedDigit()

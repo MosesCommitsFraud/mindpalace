@@ -455,9 +455,11 @@ final class PalaceStore {
         await attempt { try await core.askAgain(archive: archive) }
     }
 
-    /// The model hears better when it knows the language; the app's is the best guess.
+    /// A model hears better when it knows the language; the app's is the best guess.
+    var spokenLanguage: String { Bundle.main.preferredLocalizations.first?.hasPrefix("de") == true ? "de" : "en" }
+
     func transcribe(_ recording: Data) async throws -> String {
-        try await core.transcribe(audio: recording, language: Bundle.main.preferredLocalizations.first?.hasPrefix("de") == true ? "de" : "en")
+        try await core.transcribe(audio: recording, language: spokenLanguage)
     }
 
     /// Keeps an answer as a thought.

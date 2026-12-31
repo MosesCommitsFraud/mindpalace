@@ -140,7 +140,7 @@ private struct NotePage: View {
                 CaptureChoices(note: $note, choosingDate: $choosingDate)
             }
             Spacer(minLength: 0)
-            MicButton(dictation: dictation)
+            MicButton(dictation: dictation, text: $note.text)
             Button { send(usesAI) } label: { RoundIcon(icon: "arrow.up", style: .filled) }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.return, modifiers: .command)
@@ -156,9 +156,7 @@ private struct NotePage: View {
 
     private func dictated(_ sends: Bool) {
         Task {
-            guard let words = await dictation.finish(send: sends, with: store) else { return }
-            note.text.dictate(words)
-            if sends { send(usesAI) }
+            if await dictation.finish(send: sends, with: store), sends { send(usesAI) }
         }
     }
 
@@ -172,7 +170,8 @@ private struct NotePage: View {
 }
 
 /// As high as its content, until there is no more room; then it scrolls.
-private struct GrowingScroll<Content: View>: View {
+struct GrowingScroll<Content: View>: View {
+    var most = CGFloat.infinity
     @ViewBuilder let content: Content
     @State private var height: CGFloat = 40
 
@@ -181,7 +180,9 @@ private struct GrowingScroll<Content: View>: View {
             content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(maxHeight: height)
+        // dictated words stay in sight
+        .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        .frame(maxHeight: min(height, most))
         .animation(.snappy(duration: 0.25), value: height)
     }
 }

@@ -264,17 +264,6 @@ enum EntryFilter: CaseIterable, Identifiable, Hashable {
         case .done: "Erledigt"
         }
     }
-
-    var icon: String {
-        switch self {
-        case .open: "tray.full"
-        case .urgent: "exclamationmark.triangle"
-        case .soon: "calendar"
-        case .overdue: "calendar.badge.exclamationmark"
-        case .thoughts: "lightbulb"
-        case .done: "checkmark.circle"
-        }
-    }
 }
 
 struct EntryGroup: Identifiable, Hashable {

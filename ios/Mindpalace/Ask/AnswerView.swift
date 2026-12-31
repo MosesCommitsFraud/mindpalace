@@ -47,6 +47,17 @@ private enum Citation {
 
     static func url(_ id: Entry.ID) -> URL? { URL(string: "\(scheme):\(id)") }
 
+    /// The number in a circle, as one character: it runs with the text and is big enough to hit.
+    static func mark(_ number: Int) -> String {
+        let code = switch number {
+        case 1...20: 0x2460 + number - 1
+        case 21...35: 0x3251 + number - 21
+        case 36...50: 0x32B1 + number - 36
+        default: 0
+        }
+        return Unicode.Scalar(code).flatMap { code > 0 ? String($0) : nil } ?? "(\(number))"
+    }
+
     static func entry(_ url: URL) -> Entry.ID? {
         url.scheme == scheme ? String(url.absoluteString.dropFirst(scheme.count + 1)) : nil
     }
@@ -136,9 +147,8 @@ private struct BlockView: View {
             if let number = run.cite {
                 // the number stands close to its word
                 if all.characters.last == " " { all.characters.removeLast() }
-                part = AttributedString("\u{2009}\(number)")
-                part.font = .ui(.caption2, weight: .medium)
-                part.baselineOffset = 5
+                part = AttributedString("\u{00A0}" + Citation.mark(number))
+                part.font = .system(.subheadline)
                 part.foregroundColor = .inkMuted
                 if citations.indices.contains(number - 1) { part.link = Citation.url(citations[number - 1]) }
             } else {
@@ -167,34 +177,38 @@ private struct Source: Identifiable {
     var id: Entry.ID { entry.id }
 }
 
-/// The entries behind an answer, ready to be opened or ticked off.
+/// The entries behind an answer: a quiet list on the page, one line each, with the numbers from the text in front.
 private struct SourceList: View {
     private static let shown = 4
     let sources: [Source]
     @State private var showsAll = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            GroupHeader(title: "Einträge", count: sources.count)
-                .padding(.leading, 4)
-            Plate {
-                ForEach(showsAll ? sources[...] : sources.prefix(Self.shown)) { source in
-                    if source.id != sources.first?.id { Divider().overlay(Color.line) }
-                    SourceRow(source: source)
+        // one more line is no longer than the button that would hide it
+        let all = showsAll || sources.count <= Self.shown + 1
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Quellen")
+                .font(.ui(.footnote, weight: .semibold))
+                .foregroundStyle(.inkMuted)
+                .padding(.bottom, 4)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(all ? sources[...] : sources.prefix(Self.shown)) { source in
+                if source.id != sources.first?.id { Divider().overlay(Color.line) }
+                SourceRow(source: source)
+            }
+            if !all {
+                Divider().overlay(Color.line)
+                Button { withAnimation(.snappy) { showsAll = true } } label: {
+                    Text("\(sources.count - Self.shown) weitere zeigen")
+                        .font(.ui(.subheadline))
+                        .foregroundStyle(.inkMuted)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(.rect)
                 }
-                if sources.count > Self.shown && !showsAll {
-                    Divider().overlay(Color.line)
-                    Button { withAnimation { showsAll = true } } label: {
-                        Text("\(sources.count - Self.shown) weitere zeigen")
-                            .font(.ui(.subheadline, weight: .medium))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                }
+                .buttonStyle(.plain)
             }
         }
+        .padding(.top, 8)
     }
 }
 
@@ -204,32 +218,40 @@ private struct SourceRow: View {
 
     var body: some View {
         let entry = source.entry
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            EntryMark(isTask: entry.isTask, done: entry.done, urgent: entry.priority == .urgent) { store.toggleDone(entry.id) }
-            NavigationLink(value: Route.entry(entry.id)) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: entry.title)
-                            .font(.ui(.subheadline, weight: .medium))
-                            .foregroundStyle(entry.done ? .inkFaint : .ink)
-                            .strikethrough(entry.done, color: .inkFaint)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                        EntryMeta(entry: entry, topic: store.topic(entry.topicID))
-                    }
-                    Spacer(minLength: 0)
-                    Text(source.number, format: .number)
-                        .font(.ui(.caption2, weight: .medium))
-                        .monospacedDigit()
+        NavigationLink(value: Route.entry(entry.id)) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(verbatim: Citation.mark(source.number))
+                    .font(.system(.subheadline))
+                    .foregroundStyle(.inkMuted)
+                    .accessibilityHidden(true)
+                Text(verbatim: entry.title)
+                    .font(.ui(.subheadline, weight: .medium))
+                    .foregroundStyle(entry.done ? .inkFaint : .ink)
+                    .strikethrough(entry.done, color: .inkFaint)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if let due = entry.due, !entry.done {
+                    DueFact(due: due)
+                } else if let topic = store.topic(entry.topicID) {
+                    Text(verbatim: topic.name)
+                        .font(.ui(.footnote))
                         .foregroundStyle(.inkFaint)
-                        .accessibilityHidden(true)
+                        .lineLimit(1)
+                        .layoutPriority(-1)
                 }
-                .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 13)
+        .buttonStyle(.plain)
+        .contextMenu {
+            if entry.isTask {
+                Button(entry.done ? "Wieder öffnen" : "Erledigen", systemImage: entry.done ? "arrow.uturn.backward" : "checkmark.circle") {
+                    store.toggleDone(entry.id)
+                }
+            }
+            EntryActions(id: entry.id, pinned: entry.pinned)
+        }
     }
 }
 

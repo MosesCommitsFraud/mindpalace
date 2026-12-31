@@ -21,19 +21,28 @@ final class AskDraft {
     var isOnPage = false
     /// The field has the keyboard or is about to get it.
     var isWriting = false
+    /// Dictated words stay in the open field, so that they can be read and changed. Closing it is up to the user.
+    var isHeld = false
     /// The tab bar has made itself small.
     var barIsSmall = false
     /// The chat goes on below what is on screen.
     var hasMoreBelow = false
 
     var isEmpty: Bool { text.allSatisfy(\.isWhitespace) }
-    var isOpen: Bool { isWriting || dictation.isActive }
+    var isOpen: Bool { isWriting || dictation.isActive || isHeld && !isEmpty }
     /// The button to the end of the chat: only where there is a way to go, and not beside a small bar.
     var showsArrow: Bool { isOnPage && hasMoreBelow && (isOpen || !barIsSmall) }
 
     func send(with store: PalaceStore) {
         ask(text, with: store)
         text = ""
+        isHeld = false
+    }
+
+    /// Puts the field back into the bar.
+    func rest() {
+        Keyboard.close()
+        if !dictation.isActive { isHeld = false }
     }
 
     func ask(_ question: String, with store: PalaceStore) {
@@ -99,16 +108,23 @@ private struct ChatPage: View {
         .scrollDismissesKeyboard(.interactively)
         .scrollEdgeEffectStyle(.soft, for: .top)
         // the keyboard itself is asked: a focus state is not reported out of the bar below
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in draft.isWriting = false }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            if draft.isOpen { draft.isWriting = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            draft.isWriting = false
+            if !draft.dictation.isActive { draft.isHeld = false }
+        }
         .onAppear { draft.isOnPage = true }
         .onDisappear {
             draft.isOnPage = false
             draft.isWriting = false
-            draft.dictation.cancel()
+            draft.isHeld = false
+            draft.dictation.cancel(keepsWords: true)
         }
         .background { Backdrop() }
         .contentShape(.rect)
-        .onTapGesture { Keyboard.close() }
+        .onTapGesture { draft.rest() }
         .overlay(alignment: .bottomTrailing) {
             // floats over the text and never moves it
             ZStack {
@@ -481,10 +497,10 @@ struct AskField: View {
 
 private struct AskControls: View {
     @Environment(PalaceStore.self) private var store
-    let draft: AskDraft
+    @Bindable var draft: AskDraft
 
     var body: some View {
-        MicButton(dictation: draft.dictation)
+        MicButton(dictation: draft.dictation, text: $draft.text)
         if store.answering {
             Button(action: store.stopAnswer) { RoundIcon(icon: "stop.fill", style: .filled) }
                 .buttonStyle(.plain)
@@ -505,21 +521,26 @@ private struct Composer: View {
     @Bindable var draft: AskDraft
     @Binding var searchesArchive: Bool
     @FocusState private var focused: Bool
+    /// About six and a half lines: the half one says that there is more.
+    @ScaledMetric(relativeTo: .body) private var mostHeight = 146
 
     var body: some View {
         VStack(spacing: 0) {
-            TextField("Frage stellen", text: $draft.text, axis: .vertical)
-                .focused($focused)
-                .lineLimit(1...6)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 11)
+            GrowingScroll(most: mostHeight) {
+                TextField("Frage stellen", text: $draft.text, axis: .vertical)
+                    .focused($focused)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+            }
+            .scrollDismissesKeyboard(.never)
+            .fixedSize(horizontal: false, vertical: true)
             if draft.dictation.isActive {
                 DictationBar(dictation: draft.dictation, finish: dictated)
                     .transition(.opacity)
             } else {
                 HStack(spacing: 0) {
-                    Button { Keyboard.close() } label: { RoundIcon(icon: "keyboard.chevron.compact.down", style: .plain) }
-                        .accessibilityLabel("Tastatur schließen")
+                    Button { draft.rest() } label: { RoundIcon(icon: draft.isWriting ? "keyboard.chevron.compact.down" : "chevron.down", style: .plain) }
+                        .accessibilityLabel(draft.isWriting ? "Tastatur schließen" : "Feld schließen")
                     Button { searchesArchive.toggle() } label: {
                         Label("Archiv", systemImage: searchesArchive ? "archivebox.fill" : "archivebox")
                             .labelStyle(TightLabel())
@@ -546,16 +567,14 @@ private struct Composer: View {
         .padding(.horizontal, draft.isWriting ? 8 : 16)
         .padding(.bottom, 8)
         .onAppear { focused = draft.isWriting }
+        .onChange(of: draft.dictation.isActive, initial: true) { _, now in if now { draft.isHeld = true } }
         .onChange(of: draft.isWriting) { _, now in if now { focused = true } }
-        .onChange(of: focused) { _, now in if now { draft.isWriting = true } }
     }
 
     private func dictated(_ sends: Bool) {
         Task {
-            guard let words = await draft.dictation.finish(send: sends, with: store) else { return }
-            draft.text.dictate(words)
             // while an answer is on its way, the question waits in the field
-            if sends && !store.answering { draft.send(with: store) }
+            if await draft.dictation.finish(send: sends, with: store), sends, !store.answering { draft.send(with: store) }
         }
     }
 }

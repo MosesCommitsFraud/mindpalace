@@ -5,12 +5,13 @@ import SwiftUI
 struct MicButton: View {
     @Environment(PalaceStore.self) private var store
     let dictation: Dictation
+    @Binding var text: String
     @State private var explains = false
 
     var body: some View {
         Button {
             if store.dictationReady {
-                Task { await dictation.start() }
+                Task { await dictation.start(into: $text, language: store.spokenLanguage) }
             } else {
                 explains = true
             }

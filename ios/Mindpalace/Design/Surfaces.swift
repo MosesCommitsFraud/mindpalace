@@ -137,7 +137,7 @@ struct NothingToSend: ViewModifier {
     }
 }
 
-/// The name over every group: a bubble of the same glass as everything around it, but calm, because it cannot be touched.
+/// The name over every group: plain text on the page. Glass is only for what can be touched.
 struct GroupHeader: View {
     let title: Text
     var color = Color.ink
@@ -162,11 +162,8 @@ struct GroupHeader: View {
             }
         }
         .textCase(nil)
-        .font(.ui(.subheadline, weight: .semibold))
+        .font(.ui(.headline, weight: .semibold))
         .foregroundStyle(color)
-        .padding(.horizontal, 13)
-        .padding(.vertical, 6)
-        .glassEffect(.regular, in: .capsule)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
