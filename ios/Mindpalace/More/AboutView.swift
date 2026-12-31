@@ -1,5 +1,12 @@
 import SwiftUI
 
+/// Public pages, the same addresses as in the App Store.
+private enum Page {
+    private static let folder = "https://github.com/MosesCommitsFraud/mindpalace/blob/master/docs/"
+    static let privacy = URL(string: folder + (Bundle.main.preferredLocalizations.first?.hasPrefix("de") == true ? "DATENSCHUTZ.md" : "PRIVACY.md"))!
+    static let help = URL(string: folder + "SUPPORT.md")!
+}
+
 struct AboutView: View {
     private func info(_ key: String) -> String {
         Bundle.main.object(forInfoDictionaryKey: key) as? String ?? ""
@@ -15,9 +22,15 @@ struct AboutView: View {
             }
             .plateRow()
             Section {
+                Link(destination: Page.privacy) { Label("Datenschutzerklärung", systemImage: "hand.raised") }
+                Link(destination: Page.help) { Label("Hilfe und Kontakt", systemImage: "questionmark.circle") }
+            }
+            .plateRow()
+            Section {
                 LicenseLink(name: "Funnel Sans", file: "OFL-FunnelSans")
                 LicenseLink(name: "Geist Mono", file: "OFL-GeistMono")
                 LicenseLink(name: "Lucide", file: "LICENSE-LUCIDE")
+                LicenseLink(name: "Rust", file: "LICENSES-RUST")
             } header: {
                 GroupHeader(title: "Lizenzen")
             }
@@ -45,20 +58,23 @@ private struct LicenseLink: View {
 private struct LicenseView: View {
     let name: String
     let file: String
-    @State private var text = ""
+    /// Paragraphs: the Rust libraries bring far too much for a single text.
+    @State private var paragraphs: [String] = []
 
     var body: some View {
         ScrollView {
-            Text(verbatim: text)
-                .font(.mono(.caption))
-                .padding(20)
+            LazyVStack(alignment: .leading, spacing: 12) {
+                ForEach(paragraphs.indices, id: \.self) { Text(verbatim: paragraphs[$0]) }
+            }
+            .font(.mono(.caption))
+            .padding(20)
         }
         .background { Backdrop() }
         .navigationTitle(Text(verbatim: name))
         .navigationBarTitleDisplayMode(.inline)
         .task {
             guard let url = Bundle.main.url(forResource: file, withExtension: "txt") else { return }
-            text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            paragraphs = ((try? String(contentsOf: url, encoding: .utf8)) ?? "").components(separatedBy: "\n\n")
         }
     }
 }
