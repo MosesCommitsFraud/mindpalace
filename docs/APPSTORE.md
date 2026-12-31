@@ -131,7 +131,7 @@ AI (off by default)
 More > AI. "Apple's model" runs on the device and needs Apple Intelligence. The other options send notes to a server chosen by the user. The app names the recipient and asks for permission first. We operate no AI service for users.
 
 OPTIONAL GATEWAY (no test access)
-More > Devices pairs the app with a gateway. This is an optional, open source server that users run themselves, for end-to-end encrypted sync, dictation and their own AI. Instructions are linked from the support page. We do not operate a gateway for users, so there is no account or demo code we could give you. The attached video shows pairing and sync with a gateway on our own test computer. It was recorded in the iOS Simulator, one iPhone after the other, and pauses are cut. Without a gateway, the microphone button explains that dictation needs one. Notes, tasks, reminders, search and export all work without it.
+More > Devices pairs the app with a gateway. This is an optional, open source server that users run themselves, for end-to-end encrypted sync, dictation and their own AI. Instructions are linked from the support page. We do not operate a gateway for users, so there is no account or demo code we could give you. The attached video shows pairing and sync with a gateway on our own test computer. It was recorded in the iOS Simulator, one iPhone after the other, and pauses are cut. The microphone button appears only after pairing with a gateway that offers dictation. Notes, tasks, reminders, search and export all work without it.
 
 PERMISSIONS
 - Camera: scan a pairing code, attach photos.

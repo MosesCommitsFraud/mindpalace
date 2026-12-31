@@ -46,8 +46,8 @@ targets:
         # the script above reads the log
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         # both go up together: the build number by one with every version, and also for a second upload of the same version
-        MARKETING_VERSION: "0.3.11"
-        CURRENT_PROJECT_VERSION: "14"
+        MARKETING_VERSION: "0.3.12"
+        CURRENT_PROJECT_VERSION: "15"
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: Ink

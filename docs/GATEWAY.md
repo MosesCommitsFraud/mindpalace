@@ -99,7 +99,7 @@ Dafür braucht es ein Sprachmodell, das Aufnahmen in Text umwandelt, zum Beispie
 vllm serve openai/whisper-large-v3-turbo --port 8001
 ```
 
-Dann `DICTATION_BASE_URL` am Gateway setzen, es neu starten und mit `check` prüfen: Es schickt eine Sekunde Stille an das Sprachmodell. In der App ist nichts einzustellen. Sobald sie wieder verbunden ist, nimmt das Mikrofon beim Erfassen und unter **Fragen** auf.
+Dann `DICTATION_BASE_URL` am Gateway setzen, es neu starten und mit `check` prüfen: Es schickt eine Sekunde Stille an das Sprachmodell. In der App ist nichts einzustellen. Sobald sie wieder verbunden ist, erscheint das Mikrofon beim Erfassen und unter **Fragen**. App-Versionen vor 0.3.12 zeigen es immer.
 
 Eine Aufnahme darf 5 Minuten lang sein. Sie geht verschlüsselt ans Gateway, von dort an das Sprachmodell und wird nicht gespeichert.
 
@@ -167,6 +167,6 @@ Das Plugin bringt eine Seite für den Betreiber mit, nach dem Standard [MCP Apps
 | Code ungültig | Abgelaufen oder schon benutzt. Neue Einladung erzeugen |
 | „Dein Gateway ist zu alt für Dateien“ | Dateien, Speicheranzeige und Teamcodes brauchen Version 0.2.0. Image aktualisieren, `/data` behalten |
 | „Kein Platz mehr für alle Dateien“ | Grenze erreicht. Dateien in der App löschen oder die Grenze erhöhen (Verwaltungsseite oder `STORAGE_LIMIT_MB`) |
-| „Diktieren ist noch nicht eingerichtet“ | Das Gateway braucht Version 0.3.0 und `DICTATION_BASE_URL`. Danach die App einmal öffnen und verbinden lassen |
+| Kein Mikrofon in der App, oder „Diktieren ist noch nicht eingerichtet“ | Das Gateway braucht Version 0.3.0 und `DICTATION_BASE_URL`. Danach die App einmal öffnen und verbinden lassen |
 | „Das Sprachmodell meldet HTTP …“ | Der Server hat die Aufnahme abgelehnt. `check` ausführen; meist stimmen Modellname oder Port nicht, oder es ist ein reines Textmodell |
 | Abgleich geht, KI nicht | `check` ausführen. Meist ist `AI_BASE_URL` aus dem Container nicht erreichbar |

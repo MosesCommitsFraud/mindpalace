@@ -1,29 +1,21 @@
 import AVFAudio
 import SwiftUI
 
-/// Starts a dictation. Always there; without a speech model it says what is missing.
+/// Starts a dictation. Only there when the paired gateway has a speech model.
 struct MicButton: View {
     @Environment(PalaceStore.self) private var store
     let dictation: Dictation
     @Binding var text: String
-    @State private var explains = false
 
     var body: some View {
-        Button {
-            if store.dictationReady {
+        if store.dictationReady {
+            Button {
                 Task { await dictation.start(into: $text, language: store.spokenLanguage) }
-            } else {
-                explains = true
+            } label: {
+                RoundIcon(icon: "microphone", style: .plain)
             }
-        } label: {
-            RoundIcon(icon: "microphone", style: .plain)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Diktieren")
-        .alert("Diktieren ist noch nicht eingerichtet", isPresented: $explains) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Das Sprachmodell läuft über dein Gateway, wie die KI. Dafür muss es unter „Mehr“ und „Geräte“ gekoppelt sein, Version 0.3.0 haben und in seinen Einstellungen bei DICTATION_BASE_URL das Sprachmodell kennen.")
+            .buttonStyle(.plain)
+            .accessibilityLabel("Diktieren")
         }
     }
 }

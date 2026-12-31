@@ -1093,16 +1093,6 @@
         }
       }
     },
-    "Das Sprachmodell läuft über dein Gateway, wie die KI. Dafür muss es unter „Mehr“ und „Geräte“ gekoppelt sein, Version 0.3.0 haben und in seinen Einstellungen bei DICTATION_BASE_URL das Sprachmodell kennen." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The speech model runs through your gateway, like the AI. The gateway has to be paired under “More” and “Devices”, be version 0.3.0 and know the speech model from DICTATION_BASE_URL in its settings."
-          }
-        }
-      }
-    },
     "Das bin ich" : {
       "localizations" : {
         "en" : {
@@ -1479,16 +1469,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dictate"
-          }
-        }
-      }
-    },
-    "Diktieren ist noch nicht eingerichtet" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dictation is not set up yet"
           }
         }
       }
