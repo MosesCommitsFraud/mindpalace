@@ -474,7 +474,7 @@ Seit 0.3.0 gilt: Bedienung wie bei Apple, Ruhe wie bei [opencode-mobile](https:/
 - **Die KI ist eine Kugel aus Punkten** (`Orb`), frei auf der Seite, ohne Scheibe oder Rahmen: Sie glimmt in Ruhe, folgt beim Diktat der Stimme und kreist, während sie arbeitet. Punkte gibt es nur dort, nicht für Aufgaben oder Zahlen.
 - **Überschriften** über Gruppen sind einfacher Text (`GroupHeader`), mit der Anzahl dahinter. Die Glasblase darum ist seit 0.3.9 weg: Glas trägt nur, was man antippt.
 - **Filter** über den Einträgen zeigen nur Name und Anzahl, kein Symbol.
-- **Quellen** unter einer Antwort sind eine ruhige Liste ohne Karte, eine Zeile je Eintrag: Ziffer im Kreis, Titel, Termin oder Thema. Dieselbe Ziffer steht antippbar im Text. Abhaken liegt hinter langem Drücken.
+- **Quellen** stehen nur unter der Antwort, als Karte mit abhakbaren Einträgen (`SourceList`). Im Text selbst stehen keine Ziffern.
 - **Unter einer Antwort** steht wie bei opencode nur ein Symbol, Kopieren, bündig mit dem Text (`CopyAnswer`). „Nochmal fragen“ und „Als Gedanke sichern“ liegen im Menü des Chat-Titels und hinter langem Drücken auf Frage und Kopieren.
 - **Kein Logo und kein Schriftzug** im Kopf: Über den Einträgen steht „Einträge“, wie „Themen“ über den Themen (`PageTitle`).
 - **Größe der Kugel:** im Chat klein, in der Zeile neben „Liest deine Einträge“, so hoch wie der Text. Beim Erfassen groß in der Mitte; ist die KI fertig, läuft eine grüne Welle durch, dann blendet die Kugel weg, während der Vorschlag von unten kommt (`CaptureReview`).

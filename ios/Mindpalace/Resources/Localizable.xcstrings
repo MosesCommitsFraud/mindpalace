@@ -3310,16 +3310,6 @@
         }
       }
     },
-    "Quellen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sources"
-          }
-        }
-      }
-    },
     "Rückfrage" : {
       "localizations" : {
         "en" : {
