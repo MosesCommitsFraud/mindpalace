@@ -16,7 +16,7 @@ Es muss kein Port geöffnet werden: Gateway und Geräte verbinden sich ausgehend
 Veröffentlichte Versionen liegen unter `ghcr.io/mosescommitsfraud/mindpalace-gateway:<version>`. Gibt es die Version noch nicht oder willst du einen anderen Stand testen, baust du das Image selbst, im Hauptordner des Repos:
 
 ```bash
-docker build -f crates/gateway/Dockerfile -t ghcr.io/mosescommitsfraud/mindpalace-gateway:0.6.0 .
+docker build -f crates/gateway/Dockerfile -t ghcr.io/mosescommitsfraud/mindpalace-gateway:0.6.1 .
 ```
 
 Mit genau diesem Namen finden es auch Plugin und Beispiele, solange sie auf demselben Rechner laufen.
@@ -45,11 +45,20 @@ docker compose -f compose.example.yml up -d
 | `DICTATION_BASE_URL` | Server mit einem Sprachmodell für das Diktat, z. B. `http://ki-server.example:8001/v1`. Leer = kein Diktat |
 | `DICTATION_MODEL` | Sprachmodell. Leer = das Gateway fragt den Server und nimmt das Modell, das umschreiben kann. Auch ein eingetragener Name gilt nur, solange der Server ihn kennt |
 | `DICTATION_API_KEY` | Nur wenn der Server einen verlangt |
-| `RELAY_URL` | Eigenes Relay. Leer = öffentliche iroh-Relays, `off` = nur im selben Netz |
+| `RELAY_URL` | Eigenes Relay. Leer = öffentliche iroh-Relays, `off` = nur im selben Netz, siehe unten |
 | `STORAGE_LIMIT_MB` | Speicher pro Person für Einträge und Dateien zusammen, in MB. Leer = 2048 |
 | `GATEWAY_ADMIN_TOOLS` | `off` blendet Einladen, Teamcodes und Entfernen in den MCP-Werkzeugen aus |
 
 Aus dem Container heraus meint `localhost` den Container selbst. Läuft die KI auf demselben Rechner, nimm dessen Namen oder Adresse im Netz.
+
+### Ohne Relay (`RELAY_URL=off`)
+
+Ohne Relay erfahren die Geräte keine neue Adresse. Sie kennen nur die aus ihrer Einladung, also IP-Adresse und UDP-Port. Beides muss gleich bleiben:
+
+- Den Port wählt das Gateway beim ersten Start und behält ihn ab Version 0.6.1 in `/data`. Ist er beim Start belegt, steht das im Protokoll, und das Gateway nimmt vorübergehend einen anderen.
+- Die IP-Adresse des Rechners im Router oder im DHCP-Server fest vergeben.
+
+Findet ein Gerät das Gateway nicht mehr, hilft neues Koppeln.
 
 ### HTTPS zum KI-Server
 
@@ -124,7 +133,7 @@ Eine neue Einladung ist für eine andere Person mit eigenen Einträgen gedacht.
 `try` löst eine Einladung ein, legt etwas ab, liest es zurück, fragt die KI und räumt wieder auf. Auf einem anderen Rechner, am besten in einem anderen Netz:
 
 ```bash
-docker run --rm ghcr.io/mosescommitsfraud/mindpalace-gateway:0.6.0 try MP1-…
+docker run --rm ghcr.io/mosescommitsfraud/mindpalace-gateway:0.6.1 try MP1-…
 ```
 
 ## Verwaltungsseite
@@ -163,6 +172,7 @@ Das Plugin bringt eine Seite für den Betreiber mit, nach dem Standard [MCP Apps
 | Anzeige | Ursache |
 |---|---|
 | Gateway nicht erreichbar | Container läuft nicht, oder das Relay ist gesperrt. Mit `try` von einem anderen Rechner eingrenzen |
+| Nach einem Neustart nicht erreichbar, mit `RELAY_URL=off` | Adresse oder Port hat sich geändert, siehe [Ohne Relay](#ohne-relay-relay_urloff). Vor Version 0.6.1 war der Port nach jedem Start ein anderer |
 | Code ungültig | Abgelaufen oder schon benutzt. Neue Einladung erzeugen |
 | „Dein Gateway ist zu alt für Dateien“ | Dateien, Speicheranzeige und Teamcodes brauchen Version 0.2.0. Image aktualisieren, `/data` behalten |
 | „Kein Platz mehr für alle Dateien“ | Grenze erreicht. Dateien in der App löschen oder die Grenze erhöhen (Verwaltungsseite oder `STORAGE_LIMIT_MB`) |

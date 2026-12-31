@@ -129,6 +129,65 @@ fn config(dir: &Dir, ai: &str) -> Config {
     Config { data: dir.0.clone(), ai: AiServer { base_url: ai.into(), ..Default::default() }, dictation: AiServer { base_url: ai.into(), ..Default::default() }, reach: Reach::Direct, relay: None, admin_tools: true, storage_limit: 5 * 1024 * 1024 }
 }
 
+/// Without a relay nothing tells the devices a new address: they only know the one from their invitation.
+#[tokio::test(flavor = "multi_thread")]
+async fn found_again_after_a_restart_without_a_relay() {
+    let dir = Dir::new("restart");
+    let start = async || server::start(config(&dir, ""), Arc::new(Store::open(&dir.0).unwrap())).await.unwrap();
+    let ports = |r: &iroh::protocol::Router| {
+        let mut p: Vec<u16> = r.endpoint().bound_sockets().iter().map(|a| a.port()).collect();
+        p.dedup();
+        p
+    };
+    // a program that has ended gives its port back at once, a router in the same program a moment later
+    let stop = async |r: iroh::protocol::Router, port: u16| {
+        r.shutdown().await.ok();
+        drop(r);
+        for _ in 0..50 {
+            if std::net::UdpSocket::bind(("0.0.0.0", port)).is_ok() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("port {port} is still taken");
+    };
+    let (router, s) = start().await;
+    let first = ports(&router);
+    assert_eq!(first.len(), 1, "the same for IPv4 and IPv6");
+    let t = server::invite(&Store::open(&dir.0).unwrap()).unwrap().0;
+    let (a, key) = (Phone::new("a"), PalaceKey::generate());
+    let la = Link::new(&a.secret, t.gateway.clone()).await.unwrap();
+    la.redeem(&t.code, &palace_id(&key), "Telefon").await.unwrap();
+    a.write("Vorher");
+    round(&la, &key, &a).await.unwrap();
+    la.close().await;
+    drop(s);
+    stop(router, first[0]).await;
+
+    // versions up to 0.6.0 left only the address of their last run
+    Store::open(&dir.0).unwrap().set_meta("port", "").unwrap();
+    let (router, s) = start().await;
+    a.write("Nachher");
+    let la = Link::new(&a.secret, t.gateway.clone()).await.unwrap();
+    round(&la, &key, &a).await.expect("the device finds the restarted gateway");
+    la.close().await;
+    drop(s);
+    stop(router, first[0]).await;
+
+    // somebody else has the port: the gateway runs all the same, and takes the port back when it is free
+    let other = std::net::UdpSocket::bind(("0.0.0.0", first[0])).unwrap();
+    let (router, s) = start().await;
+    assert_ne!(ports(&router), first);
+    router.shutdown().await.ok();
+    drop((router, s, other));
+    let (router, _s) = start().await;
+    assert_eq!(ports(&router), first);
+    let la = Link::new(&a.secret, t.gateway.clone()).await.unwrap();
+    round(&la, &key, &a).await.unwrap();
+    la.close().await;
+    router.shutdown().await.ok();
+}
+
 /// Anybody can connect. That must not cost those who are paired their gateway.
 #[tokio::test(flavor = "multi_thread")]
 async fn strangers_do_not_crowd_out_devices() {

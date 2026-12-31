@@ -5652,7 +5652,7 @@ version = "0.2.0-dev"
 
 [[package]]
 name = "mindpalace-gateway"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
