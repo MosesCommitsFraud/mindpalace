@@ -109,6 +109,20 @@ Dafür braucht es keine neue Einladung. Auf einem gekoppelten Gerät **Geräte �
 
 Eine neue Einladung ist für eine andere Person mit eigenen Einträgen gedacht.
 
+## Eigenes Relay
+
+Ohne `RELAY_URL` helfen die öffentlichen Server von iroh beim Verbinden. Die sind [laut Anbieter](https://docs.iroh.computer/relays/rate-limiting) für Entwicklung und Hobby gedacht, können drosseln und sehen IP-Adressen und Gerätekennungen, aber keine Inhalte. Für den Dauerbetrieb nimmst du besser ein eigenes. Dann fragen Gateway und Geräte die öffentlichen Server nicht mehr.
+
+Du brauchst einen Server mit öffentlicher Adresse, einen eigenen Namen dafür und die offenen Ports TCP 80, TCP 443 und UDP 7842. Das Gateway darf auf demselben Server laufen oder woanders.
+
+1. [`compose.relay.example.yml`](../crates/gateway/compose.relay.example.yml) und [`relay.example.toml`](../crates/gateway/relay.example.toml) in denselben Ordner kopieren.
+2. Den Namen in beiden Dateien eintragen, in der zweiten auch eine Mailadresse für Let's Encrypt.
+3. `docker compose -f compose.relay.example.yml up -d`
+
+Das Zertifikat holt sich das Relay selbst. Ob der Umweg allein reicht, zeigt `try` mit `-e MINDPALACE_RELAY_ONLY=1`; am Ende steht dann „over the relay“.
+
+Die Adresse des Relays steckt in der Einladung. Stell es deshalb **vor** dem ersten Koppeln ein. Schon gekoppelte Geräte kennen es nicht und müssen neu gekoppelt werden.
+
 ## Verbindung von außen testen
 
 `try` löst eine Einladung ein, legt etwas ab, liest es zurück, fragt die KI und räumt wieder auf. Auf einem anderen Rechner, am besten in einem anderen Netz:

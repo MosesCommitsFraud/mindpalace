@@ -1,0 +1,35 @@
+# The gateway with a relay of its own, on a server with a public address and a name of its own.
+# 1. Point the name (here relay.example.org) to the server and open TCP 80, TCP 443 and UDP 7842.
+# 2. Put the name into relay.example.toml and into RELAY_URL below.
+# 3. docker compose -f compose.relay.example.yml up -d
+# The first invitation: docker compose -f compose.relay.example.yml exec gateway /usr/local/bin/gateway invite
+services:
+  relay:
+    image: n0computer/iroh-relay:v1.7.0
+    command: ["--config-path", "/relay.toml"]
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "7842:7842/udp"]
+    volumes:
+      - ./relay.example.toml:/relay.toml:ro
+      - certs:/certs
+  gateway:
+    image: ghcr.io/mosescommitsfraud/mindpalace-gateway:0.6.0
+    restart: unless-stopped
+    depends_on: [relay]
+    environment:
+      RELAY_URL: https://relay.example.org
+      AI_BASE_URL: http://ki-server.example:8000/v1
+      AI_MODEL: ""
+      AI_API_KEY: ${AI_API_KEY:-}
+      DICTATION_BASE_URL: http://ki-server.example:8001/v1
+      DICTATION_MODEL: ""
+      DICTATION_API_KEY: ${DICTATION_API_KEY:-}
+      STORAGE_LIMIT_MB: "2048"
+    volumes:
+      - data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  data:
+  certs:

@@ -1,0 +1,17 @@
+# The relay for compose.relay.example.yml. Replace the name and the address, then start both.
+# It only forwards encrypted traffic and cannot read it.
+access = "everyone"
+enable_metrics = false
+# helps the devices to find a direct way, over UDP 7842
+enable_quic_addr_discovery = true
+
+[tls]
+cert_mode = "LetsEncrypt"
+hostname = "relay.example.org"
+contact = "admin@example.org"
+cert_dir = "/certs"
+
+# per device, so that strangers cannot use up the line
+[limits.client.rx]
+bytes_per_second = 2000000
+max_burst_bytes = 8000000
