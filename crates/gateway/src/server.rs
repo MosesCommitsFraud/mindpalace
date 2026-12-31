@@ -87,10 +87,44 @@ pub fn utc(secs: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", s / 3600, s / 60 % 60, s % 60)
 }
 
+/// Without a relay the devices only know the address from their invitation, so the port has to stay the same.
+async fn bind(key: &[u8; 32], config: &Config, store: &Store) -> Result<Endpoint> {
+    let on = async |port| net::bind_to(key, config.reach, config.relay.as_deref(), vec![ALPN.to_vec()], port).await.map_err(anyhow::Error::msg);
+    if config.reach != net::Reach::Direct {
+        return on(0).await;
+    }
+    let port = match store.meta(PORT)?.and_then(|p| p.parse().ok()) {
+        Some(p) => p,
+        None => match last_port(store)? {
+            Some(p) => p,
+            // chosen here and not by iroh, which would take a different one for IPv6
+            None => std::net::UdpSocket::bind(("0.0.0.0", 0))?.local_addr()?.port(),
+        },
+    };
+    // kept even if it is taken this time: the devices know it
+    store.set_meta(PORT, &port.to_string())?;
+    match on(port).await {
+        Ok(e) => Ok(e),
+        Err(e) => {
+            log(format_args!("UDP port {port} is not free ({e}). Using another one: paired devices do not find the gateway until it is started again with port {port} free"));
+            on(0).await
+        }
+    }
+}
+
+/// Versions up to 0.6.0 did not keep the port, but the address of their last run is there.
+fn last_port(store: &Store) -> Result<Option<u16>> {
+    let Some(g) = store.meta(ADDRESS)?.and_then(|a| serde_json::from_str::<Gateway>(&a).ok()) else { return Ok(None) };
+    let v4: Vec<std::net::SocketAddrV4> = g.addrs.iter().filter_map(|a| a.parse().ok()).collect();
+    // a public address may be the router's, with a port of its own
+    let own = v4.iter().find(|a| a.ip().is_private()).or(v4.first());
+    Ok(own.filter(|_| g.reach == net::Reach::Direct).map(|a| a.port()))
+}
+
 /// Starts answering. Dropping the router ends it.
 pub async fn start(config: Config, store: Arc<Store>) -> Result<(Router, Arc<Server>)> {
     let key = secret(&config.data)?;
-    let endpoint = net::bind(&key, config.reach, config.relay.as_deref(), vec![ALPN.to_vec()]).await.map_err(anyhow::Error::msg)?;
+    let endpoint = bind(&key, &config, &store).await?;
     let server = Arc::new(Server { store, news: broadcast::channel(256).0, ai_slots: Semaphore::new(AI_AT_ONCE), strangers: Arc::new(Semaphore::new(STRANGERS)), usage: Mutex::default(), config });
     let router = Router::builder(endpoint.clone()).accept(ALPN, Handler(server.clone())).spawn();
     if server.config.reach != net::Reach::Direct && tokio::time::timeout(Duration::from_secs(20), endpoint.online()).await.is_err() {
@@ -99,17 +133,20 @@ pub async fn start(config: Config, store: Arc<Store>) -> Result<(Router, Arc<Ser
     server.publish(&endpoint)?;
     // the address changes with the network; invitations need the current one
     let (s, e) = (Arc::downgrade(&server), endpoint);
-    tokio::spawn(async move {
+    // ends with the endpoint, or it would keep the port from the next start
+    tokio::spawn(e.closed().run_until(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(30)).await;
-            let Some(s) = s.upgrade().filter(|_| !e.is_closed()) else { return };
+            let Some(s) = s.upgrade() else { return };
             s.publish(&e).ok();
         }
-    });
+    }));
     Ok((router, server))
 }
 
 const ADDRESS: &str = "address";
+/// The UDP port, kept only without a relay.
+const PORT: &str = "port";
 
 impl Server {
     fn publish(&self, e: &Endpoint) -> Result<()> {

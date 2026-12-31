@@ -2,7 +2,7 @@
 # The first invitation: docker compose -f compose.example.yml exec gateway /usr/local/bin/gateway invite
 services:
   gateway:
-    image: ghcr.io/mosescommitsfraud/mindpalace-gateway:0.6.0
+    image: ghcr.io/mosescommitsfraud/mindpalace-gateway:0.6.1
     restart: unless-stopped
     environment:
       AI_BASE_URL: http://ki-server.example:8000/v1
