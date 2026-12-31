@@ -117,7 +117,7 @@ The first version of Mindpalace on the App Store.
 
 ## Hinweise für die Prüfer (4000, Englisch)
 
-Kein Login ankreuzen. `[TEAM CODE]` durch den Code des Test-Gateways ersetzen.
+Kein Login ankreuzen. Das Video `ios/build/review/mindpalace-pairing-and-sync.mp4` bei der App-Prüfung als Anhang hochladen. Es liegt nur lokal, nicht im Repo.
 
 ```text
 Mindpalace is a notes and task app. It works fully on its own: no account, no login, no server needed.
@@ -130,14 +130,8 @@ BASIC USE
 AI (off by default)
 More > AI. "Apple's model" runs on the device and needs Apple Intelligence. The other options send notes to a server chosen by the user. The app names the recipient and asks for permission first. We operate no AI service for users.
 
-OPTIONAL GATEWAY
-Users can run their own gateway (open source, instructions linked from the support page) for end-to-end encrypted sync, dictation and their own AI. We run a test gateway for this review:
-1. More > Devices > Enter code.
-2. Paste this code: [TEAM CODE]
-3. Choose "No, I'm starting fresh", tap Pair, then tap Done on the recovery key screen.
-4. More > AI > Through the gateway, then allow it. Now try the Ask tab.
-5. Dictation: tap the microphone when capturing a note or in the Ask tab.
-The code can be used several times. The test gateway contains no personal data.
+OPTIONAL GATEWAY (no test access)
+More > Devices pairs the app with a gateway. This is an optional, open source server that users run themselves, for end-to-end encrypted sync, dictation and their own AI. Instructions are linked from the support page. We do not operate a gateway for users, so there is no account or demo code we could give you. The attached video shows pairing and sync with a gateway on our own test computer. It was recorded in the iOS Simulator, one iPhone after the other, and pauses are cut. Without a gateway, the microphone button explains that dictation needs one. Notes, tasks, reminders, search and export all work without it.
 
 PERMISSIONS
 - Camera: scan a pairing code, attach photos.
@@ -162,16 +156,10 @@ Das sind Vorschläge. Du gibst sie gegenüber Apple ab, also lies sie vorher dur
 | Rechte an Inhalten | Keine Inhalte Dritter | Schriften, Icons und Bibliotheken sind frei lizenziert, die Texte stehen in der App |
 | Händler in der EU (DSA) | Kein Händler, falls du die App privat und kostenlos anbietest | Steht eine Firma dahinter, gilt das nicht. Bei Händlern zeigt Apple Anschrift, Telefon und E-Mail öffentlich |
 
-## Test-Gateway für die Prüfung
+## Kein Test-Gateway
 
-Es muss vom Einreichen bis zur Freigabe laufen, auch bei späteren Updates. Es braucht einen KI-Server und ein Sprachmodell, sonst können die Prüfer Schritt 4 und 5 nicht testen.
-
-```bash
-docker compose -f compose.relay.example.yml exec gateway /usr/local/bin/gateway check
-```
+Wir reichen ohne Testzugang ein. Das Gateway ist freiwillig, und die Hinweise oben sagen das offen. Verlangt Apple trotzdem einen Zugang, braucht es für die Dauer der Prüfung ein erreichbares Gateway. Den Code dafür erstellt:
 
 ```bash
-docker compose -f compose.relay.example.yml exec gateway /usr/local/bin/gateway team-code 20 90 "App Review"
+gateway team-code 20 90 "App Review"
 ```
-
-Der Code gilt für 20 Kopplungen und 90 Tage. Nach der Freigabe ziehst du ihn mit `revoke-team-code` zurück.
