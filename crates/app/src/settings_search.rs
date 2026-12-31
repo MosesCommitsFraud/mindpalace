@@ -308,12 +308,25 @@ impl Workspace {
     }
 }
 
+/// The language applies to the whole process, and tests run side by side: a test that sets it or
+/// expects texts in one language holds this until it ends.
+#[cfg(test)]
+pub fn test_language(lang: mindpalace_core::i18n::Lang) -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // a test that failed while holding it must not fail the others
+    let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    mindpalace_core::i18n::set_lang(lang);
+    guard
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mindpalace_core::i18n::Lang;
 
     #[::core::prelude::v1::test]
     fn finds_rows_across_tabs() {
+        let _german = test_language(Lang::De);
         let hits = search("update");
         assert!(hits.iter().any(|h| h.tab == Updates));
         assert_eq!(search("kanal")[0].title(), "Update-Kanal");
@@ -325,6 +338,7 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn title_prefix_ranks_first() {
+        let _german = test_language(Lang::De);
         let hits = search("modell");
         assert!(hits[0].title().to_lowercase().starts_with("modell"));
     }

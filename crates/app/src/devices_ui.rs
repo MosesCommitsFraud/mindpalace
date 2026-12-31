@@ -987,6 +987,7 @@ mod screens {
 
     #[gpui_kit::test]
     fn every_state_can_be_drawn(cx: &mut TestAppContext) {
+        let _language = crate::settings_search::test_language(Lang::De);
         let dir = std::env::temp_dir().join(format!("mindpalace-screens-{}", mindpalace_core::model::uid()));
         let (user, folder) = (dir.join("user"), dir.join("data"));
         std::fs::create_dir_all(&user).unwrap();
