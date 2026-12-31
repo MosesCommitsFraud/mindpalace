@@ -164,15 +164,12 @@ impl Store {
         Ok((code.context("this code was created before gateway 0.5, which only kept a check value; create a new one")?, t))
     }
 
-    /// Whose palace it is, in the words of its owner; empty = not said.
+    /// Whose palace it is, in the words of its owner. Empty = nobody is marked there; that is noted as well, to tell it
+    /// from an app that does not say anything yet.
     pub fn introduce(&self, by: &str, name: &str) -> Result<(), Refused> {
         let palace = self.palace_of(by)?;
-        let db = self.db();
-        if name.trim().is_empty() {
-            db.execute("DELETE FROM palace_names WHERE palace=?1", [&palace])?;
-        } else {
-            db.execute("INSERT INTO palace_names VALUES(?1,?2) ON CONFLICT(palace) DO UPDATE SET name=?2", [palace, clean(name)])?;
-        }
+        let name = if name.trim().is_empty() { String::new() } else { clean(name) };
+        self.db().execute("INSERT INTO palace_names VALUES(?1,?2) ON CONFLICT(palace) DO UPDATE SET name=?2", [palace, name])?;
         Ok(())
     }
 

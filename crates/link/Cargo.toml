@@ -18,5 +18,11 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
 sha2 = "0.10"
 getrandom = "0.4"
+base64 = "0.22"
 thiserror = "2"
-tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros", "net"] }
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+tokio = { version = "1", features = ["rt-multi-thread", "io-util"] }

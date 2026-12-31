@@ -33,8 +33,8 @@ gateway [--config gateway.toml] <command>
   try <code>       on another computer: use an invitation once to try the way to the gateway,
                    store and read something, ask the AI and the speech model, and clean up again
 
-Settings: AI_BASE_URL, AI_MODEL, AI_API_KEY, AI_SCHEMA_IN_PROMPT, DICTATION_BASE_URL, DICTATION_MODEL,
-DICTATION_API_KEY, RELAY_URL, STORAGE_LIMIT_MB, GATEWAY_DATA, GATEWAY_ADMIN_TOOLS";
+Settings: AI_BASE_URL, AI_MODEL, AI_API_KEY, AI_SCHEMA_IN_PROMPT, AI_CA_CERT, DICTATION_BASE_URL,
+DICTATION_MODEL, DICTATION_API_KEY, RELAY_URL, STORAGE_LIMIT_MB, GATEWAY_DATA, GATEWAY_ADMIN_TOOLS";
 
 /// Two gateways on the same data would answer with the same identity and lose devices to each other.
 fn lock(dir: &Path) -> Result<Option<File>> {

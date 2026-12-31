@@ -31,6 +31,7 @@ struct File {
     ai_model: String,
     ai_api_key: String,
     ai_schema_in_prompt: Option<bool>,
+    ai_ca_cert: String,
     dictation_base_url: String,
     dictation_model: String,
     dictation_api_key: String,
@@ -65,6 +66,8 @@ impl Config {
             url if url.starts_with("https://") => (Reach::OwnRelay, Some(url.to_string())),
             _ => bail!("RELAY_URL must be an https:// address, or \"off\" for devices in the same network only"),
         };
+        // usually the same machine, so one certificate for both
+        let ca_cert = env("AI_CA_CERT").unwrap_or(f.ai_ca_cert);
         Ok(Self {
             data: env("GATEWAY_DATA").map(PathBuf::from).or(f.data).unwrap_or_else(|| "data".into()),
             ai: AiServer {
@@ -72,12 +75,14 @@ impl Config {
                 api_key: env("AI_API_KEY").unwrap_or(f.ai_api_key),
                 model: env("AI_MODEL").unwrap_or(f.ai_model),
                 schema_in_prompt: env("AI_SCHEMA_IN_PROMPT").map(|v| switch("AI_SCHEMA_IN_PROMPT", &v)).transpose()?.or(f.ai_schema_in_prompt).unwrap_or(false),
+                ca_cert: ca_cert.clone(),
             },
             dictation: AiServer {
                 base_url: env("DICTATION_BASE_URL").unwrap_or(f.dictation_base_url),
                 api_key: env("DICTATION_API_KEY").unwrap_or(f.dictation_api_key),
                 model: env("DICTATION_MODEL").unwrap_or(f.dictation_model),
                 schema_in_prompt: false,
+                ca_cert,
             },
             reach,
             relay,
@@ -111,6 +116,8 @@ mod tests {
         assert_eq!((c.ai.model.as_str(), c.has_ai(), c.reach, c.admin_tools), ("b", true, Reach::Public, true));
         assert!(!c.has_dictation() && Config::from(f(), |k| (k == "DICTATION_BASE_URL").then(|| "http://ki-server.example:8001/v1".into())).unwrap().has_dictation());
         assert_eq!(Config::from(f(), |k| (k == "RELAY_URL").then(|| "off".into())).unwrap().reach, Reach::Direct);
+        let c = Config::from(f(), |k| (k == "AI_CA_CERT").then(|| "PEM".into())).unwrap();
+        assert_eq!((c.ai.ca_cert.as_str(), c.dictation.ca_cert.as_str()), ("PEM", "PEM"));
         assert!(Config::from(f(), |k| (k == "RELAY_URL").then(|| "http://x".into())).is_err());
         assert!(Config::from(f(), |k| (k == "GATEWAY_ADMIN_TOOLS").then(|| "nö".into())).is_err());
         assert!(!Config::from(File::default(), |k| (k == "GATEWAY_ADMIN_TOOLS").then(|| "off".into())).unwrap().admin_tools);

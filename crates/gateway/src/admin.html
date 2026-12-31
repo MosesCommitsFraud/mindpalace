@@ -7,73 +7,148 @@
 <!-- The operator's page, shown by the platform in a frame without network (MCP Apps). Names of devices and people come
      from outside: everything goes into the page as text, never as HTML. -->
 <style>
+/* Follows the look of Talos: one surface, hairlines instead of boxes, 24 and 28 px controls. The platform passes its
+   main colours; the steps between them are mixed from the text colour, so they fit any ground. */
 :root {
   color-scheme: light dark;
-  --bg: var(--color-background-primary, light-dark(#fff, #1e1e20));
-  --soft: var(--color-background-secondary, light-dark(#f6f6f6, #28282b));
-  --fg: var(--color-text-primary, light-dark(#171717, #f5f5f5));
-  --muted: var(--color-text-secondary, light-dark(#666, #a3a3a3));
-  --line: var(--color-border-primary, light-dark(#e2e2e2, #3a3a3d));
-  --accent: var(--color-ring-primary, light-dark(#2a78d6, #3987e5));
-  --bad: var(--color-text-danger, light-dark(#b42318, #ff8a7a));
-  --warn: var(--color-text-warning, light-dark(#8a5a00, #e0a83e));
-  --r: var(--border-radius-md, 8px);
+  --fg: var(--color-text-primary, light-dark(#161616, #fafafa));
+  --muted: var(--color-text-secondary, light-dark(#5c5c5c, #aeaeae));
+  --faint: #808080;
+  --ring: var(--color-ring-primary, light-dark(#7d93f9, #a9b8fb));
+  --bad: var(--color-text-danger, light-dark(#b82d35, #f17471));
+  --good: light-dark(#198b43, #6bd586);
+  --warn: light-dark(#a87c12, #f2cf76);
+  --hover: color-mix(in srgb, var(--fg) 5%, transparent);
+  --well: color-mix(in srgb, var(--fg) 8%, transparent);
+  --press: color-mix(in srgb, var(--fg) 12%, transparent);
+  --line: color-mix(in srgb, var(--fg) 10%, transparent);
+  --edge: color-mix(in srgb, var(--fg) 20%, transparent);
+  --plate: light-dark(#fff, #161616);
+  --button: light-dark(#fff, rgb(255 255 255 / 6%));
+  --main: light-dark(#242424, #dbdbdb);
+  --on-main: light-dark(#fff, #161616);
 }
 * { box-sizing: border-box }
 html { background: transparent }
-body { margin: 0; padding: 2px; color: var(--fg); font: 14px/1.45 var(--font-sans, system-ui, sans-serif) }
-button, input, select { font: inherit; color: inherit }
-button { border: 1px solid var(--line); border-radius: var(--r); background: transparent; padding: 5px 11px; cursor: pointer; white-space: nowrap }
-button:hover:not(:disabled) { background: var(--soft) }
-button:disabled { opacity: .5; cursor: default }
-button.main { background: var(--color-background-inverse, var(--fg)); color: var(--color-text-inverse, var(--bg)); border-color: transparent }
-button.main:hover:not(:disabled) { background: var(--color-background-inverse, var(--fg)); opacity: .88 }
+body { margin: 0; padding: 2px; color: var(--fg); font: 440 13px/20px var(--font-sans, Inter, -apple-system, "Segoe UI", system-ui, sans-serif); -webkit-font-smoothing: antialiased }
+button, input, select { font: inherit; color: inherit; margin: 0 }
+p, h1, h2 { margin: 0 }
+h1 { font-size: 15px; line-height: 20px; font-weight: 640; overflow-wrap: anywhere }
+h2 { font-size: 13px; line-height: 16px; font-weight: 530 }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px }
+
+button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 11px; border: 0; border-radius: 6px; background: var(--button); box-shadow: 0 0 0 .5px var(--edge), 0 1px 1.5px rgb(0 0 0 / 10%); font-weight: 530; white-space: nowrap; cursor: default; flex: none }
+button:hover:not(:disabled) { background: linear-gradient(var(--hover), var(--hover)), var(--button) }
+button:disabled { opacity: .5 }
+button.main { background: var(--main); color: var(--on-main); box-shadow: 0 1px 1.5px rgb(0 0 0 / 20%) }
+button.main:hover:not(:disabled) { background: var(--main); opacity: .9 }
+button.quiet { background: transparent; box-shadow: none; color: var(--muted) }
+button.quiet:hover:not(:disabled) { background: var(--hover); color: var(--fg) }
 button.bad { color: var(--bad) }
-button.link { border: 0; padding: 5px 6px }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
-input:not([type=checkbox]), select { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); padding: 5px 9px; height: 33px }
-input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent) }
-h2 { font-size: 13px; font-weight: 600; margin: 22px 0 8px }
-p { margin: 0 }
-nav { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 16px; overflow-x: auto }
-nav button { border: 0; border-radius: 0; border-bottom: 2px solid transparent; padding: 7px 10px; color: var(--muted) }
-nav button[aria-selected=true] { color: var(--fg); border-color: var(--accent); font-weight: 500 }
-nav .right { margin-left: auto }
+button.bad:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad) }
+button.text { height: auto; padding: 0; background: none; box-shadow: none; font-weight: inherit; white-space: normal; text-align: left; justify-content: start; overflow-wrap: anywhere; border-radius: 3px }
+button.text:hover:not(:disabled) { background: none; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 3px }
+input:not([type=checkbox]), select { width: 100%; min-width: 0; height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--button); box-shadow: 0 0 0 .5px var(--edge), 0 1px 1.5px rgb(0 0 0 / 6%) }
+input::placeholder { color: var(--faint) }
+select option { background: light-dark(#fff, #242424); color: var(--fg) }
+input[type=checkbox] { width: 14px; height: 14px; accent-color: var(--main); display: block }
+
 .muted { color: var(--muted) }
-.small { font-size: 12px }
-.error { color: var(--bad); margin-bottom: 12px; overflow-wrap: anywhere }
-.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
-.row > .grow { flex: 1; min-width: 140px }
-.item { border-top: 1px solid var(--line); padding: 11px 0 }
-.item:last-child { border-bottom: 1px solid var(--line) }
-.figures { display: flex; gap: 32px; flex-wrap: wrap }
-.figures b { display: block; font-size: 24px; font-weight: 600; line-height: 1.25 }
-.bars { display: grid; grid-template-columns: minmax(90px, max-content) 1fr max-content; gap: 9px 14px; align-items: center }
-.track { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 16%, transparent); overflow: hidden }
-.track i { display: block; height: 100%; border-radius: 4px; background: var(--accent); min-width: 2px }
-.num { font-variant-numeric: tabular-nums; text-align: right }
-.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; align-items: end }
-.fields label { display: block; font-size: 12px }
-.fields label > span { display: block; margin-bottom: 4px; color: var(--muted) }
-.ask { background: var(--soft); border-radius: var(--r); padding: 12px; margin: 10px 0 }
-.ask p { margin-bottom: 10px }
-.code { background: var(--soft); border-radius: var(--r); padding: 14px; margin: 14px 0; display: flex; gap: 16px; flex-wrap: wrap }
+.small { font-size: 12px; line-height: 16px }
+.num { font-variant-numeric: tabular-nums }
+.right { text-align: right }
+.cut { overflow-wrap: anywhere; min-width: 0 }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.grow { flex: 1; min-width: 0 }
+.stack > * + * { margin-top: 28px }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 20px }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 4px 16px; min-height: 24px; margin-bottom: 10px; flex-wrap: wrap }
+.head > div:first-child { flex: 1; min-width: min(100%, 220px) }
+.head p { margin-top: 4px; max-width: 70ch }
+.foot { margin-top: 10px; max-width: 80ch }
+
+/* tabs and filters: a track with the active one raised */
+.seg { display: inline-flex; padding: 2px; border-radius: 6px; background: var(--hover); box-shadow: 0 0 0 .5px var(--edge) }
+.seg button { height: 24px; padding: 0 10px; border-radius: 4px; background: none; box-shadow: none; color: var(--muted) }
+.seg button:hover:not(:disabled) { background: none; color: var(--fg) }
+.seg button[aria-selected=true], .seg button[aria-pressed=true] { background: light-dark(#fff, #5c5c5c); color: var(--fg); box-shadow: 0 0 0 .5px var(--edge) }
+.seg i { font-style: normal; color: var(--faint); font-variant-numeric: tabular-nums }
+.top select { display: none; width: auto; font-weight: 530 }
+
+/* a list: one plate, rows divided by hairlines */
+.plate { border-radius: 6px; background: var(--plate); box-shadow: 0 0 0 .5px var(--edge); overflow: hidden }
+.plate > * + * { border-top: .5px solid var(--line) }
+.line { display: grid; align-items: center; gap: 4px 16px; min-height: 44px; padding: 8px 14px; width: 100% }
+.line.low { min-height: 36px; padding-block: 6px }
+.line.heads { min-height: 28px; padding-block: 4px; color: var(--muted); font-size: 11px; line-height: 16px; font-weight: 530 }
+button.line { height: auto; border-radius: 0; background: none; box-shadow: none; font-weight: inherit; text-align: left; justify-content: normal; white-space: normal }
+button.line:hover:not(:disabled), .line.pick:hover { background: var(--hover) }
+button.line:focus-visible { outline-offset: -2px }
+.go::after { content: ""; width: 6px; height: 6px; border: solid var(--faint); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); justify-self: end; margin-right: 2px }
+.back::before { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 0 1.5px 1.5px; transform: rotate(45deg) }
+.empty { padding: 28px 20px; text-align: center; color: var(--muted); text-wrap: balance }
+.empty button { margin-top: 12px }
+.c-hint { grid-template-columns: minmax(0, 1fr) auto }
+.c-state { grid-template-columns: minmax(90px, 160px) minmax(0, 1fr) }
+.c-use { grid-template-columns: minmax(0, 1fr) minmax(60px, 160px) 150px }
+.c-person { grid-template-columns: minmax(0, 1fr) 150px 130px 10px }
+.c-device { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 120px 110px 92px }
+.c-own { grid-template-columns: minmax(0, 1fr) 120px 110px 92px }
+.c-file { grid-template-columns: 14px minmax(0, 1.1fr) 76px minmax(0, 1fr) 110px 118px }
+.c-code { grid-template-columns: minmax(0, 1fr) 170px 290px }
+.c-set { grid-template-columns: minmax(0, 1fr) 170px; min-height: 52px }
+
+.figures { display: grid; grid-template-columns: repeat(4, 1fr) }
+.figures > button { display: block; height: auto; padding: 12px 14px; border-radius: 0; background: none; box-shadow: none; text-align: left; font-weight: inherit; white-space: normal }
+.figures > button + button { border-left: .5px solid var(--line); border-top: 0 }
+.figures > button:focus-visible { outline-offset: -2px }
+.figures b { display: block; font-size: 20px; line-height: 26px; font-weight: 600; font-variant-numeric: tabular-nums }
+
+.dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 8px; vertical-align: 1.5px; background: var(--faint) }
+.dot.good { background: var(--good) } .dot.warn { background: var(--warn) } .dot.bad { background: var(--bad) }
+.dot.off { background: none; box-shadow: inset 0 0 0 1px var(--faint) }
+.badge { display: inline-flex; align-items: center; height: 16px; padding: 0 4px; border-radius: 2px; background: var(--well); color: var(--muted); font-size: 11px; line-height: 1; font-weight: 530; white-space: nowrap; margin-left: 6px; vertical-align: 1px }
+.badge.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent) }
+.meter { height: 4px; border-radius: 2px; background: var(--well); overflow: hidden }
+.meter i { display: block; height: 100%; min-width: 2px; border-radius: 2px; background: color-mix(in srgb, var(--fg) 72%, transparent) }
+.meter.full i { background: var(--bad) }
+
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end }
+.fields label > span { display: block; margin-bottom: 4px; font-size: 12px; line-height: 16px; color: var(--muted) }
+.pad { padding: 14px }
+.unit { position: relative }
+.unit input { padding-right: 46px }
+.unit span { position: absolute; right: 9px; top: 4px; color: var(--faint); pointer-events: none }
+.ask { padding: 12px 14px; background: color-mix(in srgb, var(--bad) 6%, transparent) }
+.ask p { max-width: 80ch } .ask p + p { margin-top: 4px } .ask .row { margin-top: 12px }
+.note { padding: 9px 14px; border-radius: 6px; background: var(--hover); margin-bottom: 20px; overflow-wrap: anywhere }
+.note.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent) }
+.code { display: flex; gap: 20px; flex-wrap: wrap; padding: 16px 14px }
 /* in its own size: scaled, the squares get uneven and cameras struggle */
 .code img { align-self: flex-start; max-width: 100%; border-radius: 4px }
 .code > div { flex: 1; min-width: 220px }
-.code code { display: block; margin: 8px 0; font: 12px/1.5 var(--font-mono, ui-monospace, monospace); overflow-wrap: anywhere; user-select: all }
-table { width: 100%; border-collapse: collapse; margin-top: 10px }
-th { text-align: left; font-weight: 500; font-size: 12px; color: var(--muted) }
-th, td { padding: 7px 8px 7px 0; border-bottom: 1px solid var(--line) }
-td:last-child, th:last-child { padding-right: 0; text-align: right }
-td.wrap { overflow-wrap: anywhere }
+.code code { display: block; margin: 10px 0 12px; padding: 10px; border-radius: 6px; background: var(--hover); font: 12px/18px var(--font-mono, ui-monospace, Consolas, monospace); overflow-wrap: anywhere; user-select: all }
 .gone { color: var(--muted) }
-summary { cursor: pointer; list-style: none }
-summary::-webkit-details-marker { display: none }
-summary .row::after { content: ""; width: 7px; height: 7px; margin: 0 4px; border: solid var(--muted); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg) }
-details[open] summary .row::after { transform: rotate(135deg) }
-.inside { padding: 12px 0 2px }
-@media (max-width: 520px) { .opt { display: none } }
+.tag { display: none }
+
+@media (pointer: coarse) { button { height: 36px } .seg button { height: 32px } input:not([type=checkbox]), select { height: 36px } .unit span { top: 8px } }
+/* Too narrow for columns: every value goes under the name and says itself what it is. */
+@media (max-width: 680px) {
+  .top nav { display: none } .top select { display: block }
+  .heads { display: none }
+  .tag { display: inline; color: var(--faint) }
+  .figures { grid-template-columns: 1fr 1fr }
+  .figures > button:nth-child(3) { border-left: 0 } .figures > button:nth-child(n+3) { border-top: .5px solid var(--line) }
+  .c-use { grid-template-columns: minmax(0, 1fr) auto } .c-use > .meter { grid-row: 2; grid-column: 1 / -1 }
+  .c-person { grid-template-columns: minmax(0, 1fr) 10px } .c-person > :nth-child(2) { grid-row: 2; grid-column: 1 } .c-person > :nth-child(3) { grid-row: 3; grid-column: 1; text-align: left }
+  .c-person.go::after { grid-row: 1 / span 3; grid-column: 2 }
+  .c-device, .c-own { grid-template-columns: minmax(0, 1fr) auto } .c-device > *, .c-own > * { grid-column: 1; text-align: left }
+  .c-device > :last-child, .c-own > :last-child { grid-column: 2; grid-row: 1 / span 4 }
+  .c-file { grid-template-columns: 14px minmax(0, 1fr) auto } .c-file > :nth-child(n+3) { grid-column: 2; text-align: left } .c-file > :last-child { grid-column: 3; grid-row: 1 / span 4 }
+  .c-code { grid-template-columns: minmax(0, 1fr) } .c-code > :last-child { justify-content: start }
+  .c-set { grid-template-columns: minmax(0, 1fr) }
+  .c-state { grid-template-columns: 90px minmax(0, 1fr) }
+}
 </style>
 </head>
 <body>
@@ -81,54 +156,82 @@ details[open] summary .row::after { transform: rotate(135deg) }
 <script>
 'use strict';
 const DE = {
-  overview: 'Übersicht', files: 'Dateien', people: 'Personen', codes: 'Team-Codes', settings: 'Einstellungen', reload: 'Neu laden', loading: 'Lädt …',
-  used: 'belegt', database: 'Datenbank auf dem Server', entries: 'Einträge', byKind: 'Dateien nach Art', byPerson: 'Belegung pro Person', nFiles: n => n === 1 ? '1 Datei' : `${n} Dateien`,
-  nPeople: n => n === 1 ? '1 Person' : `${n} Personen`, of: 'von', noPeople: 'Noch niemand gekoppelt. Erstelle unter „Team-Codes“ einen Code.', noFiles: 'Keine Dateien.',
-  gateway: 'Gateway', ai: 'KI', dictation: 'Diktat', run_yes: 'läuft', run_starting: 'startet', run_elsewhere: 'läuft in einem anderen Prozess', run_no: 'steht', checking: 'wird geprüft …', uses: m => `erreichbar, nutzt ${m}`, notSet: 'nicht eingerichtet',
-  compact: n => `${n} sind in der Datenbank frei und werden wieder verwendet. Du kannst sie auch dem Server zurückgeben.`, compactDo: 'Freigeben',
-  private: 'Namen und Inhalte der Dateien sind verschlüsselt. Das Gateway kennt nur Größe, Art und Datum.',
+  overview: 'Übersicht', people: 'Personen', devices: 'Geräte', files: 'Dateien', codes: 'Team-Codes', settings: 'Einstellungen', section: 'Bereich', reload: 'Neu laden', loading: 'Lädt …', back: 'Alle Personen',
+  todo: 'Hinweise', look: 'Ansehen', status: 'Status', storage: 'Speicher', used: 'Belegt', entries: 'Einträge', database: 'Datenbank', byKind: 'Dateien nach Art', byPerson: 'Speicher pro Person', all: 'Alle', showAll: 'Alle anzeigen',
+  nFiles: n => n === 1 ? '1 Datei' : `${n} Dateien`, nDevices: n => n === 1 ? '1 Gerät' : `${n} Geräte`, of: 'von',
+  tUnnamed: n => n === 1 ? '1 Person ohne Namen' : `${n} Personen ohne Namen`, tUnnamedHint: 'Du kannst selbst einen Namen eintragen, bis die Person das in Mindpalace tut.',
+  tWaiting: n => n === 1 ? '1 Gerät wartet auf Bestätigung' : `${n} Geräte warten auf Bestätigung`, tWaitingHint: 'Bestätigen kann nur die Person selbst, auf ihrem ersten Gerät.',
+  tPartial: n => n === 1 ? '1 Datei ist unvollständig' : `${n} Dateien sind unvollständig`, tPartialHint: 'Der Upload wurde unterbrochen. Er geht weiter, sobald sich das iPhone wieder verbindet.',
+  tFull: n => n === 1 ? 'Bei 1 Person ist der Speicher fast voll' : `Bei ${n} Personen ist der Speicher fast voll`, tFullHint: 'Ist er voll, bleiben neue Dateien auf dem iPhone.',
+  tFree: s => `${s} in der Datenbank sind ungenutzt`, tFreeHint: 'Sie werden wiederverwendet. Du kannst sie auch dem Server zurückgeben.', compactDo: 'Freigeben',
+  gateway: 'Gateway', ai: 'KI', dictation: 'Diktat', run_yes: 'Läuft', run_starting: 'Startet', run_elsewhere: 'Läuft in einem anderen Prozess', run_no: 'Steht', checking: 'Wird geprüft …', uses: m => `Erreichbar, nutzt ${m}`, notSet: 'Nicht eingerichtet', slow: 'Antwortet nicht', unknownState: 'Nicht bekannt',
+  plain: 'ohne HTTPS', plainHint: 'Anfragen gehen unverschlüsselt an den Server. Das Gateway lässt das nur im eigenen Netz zu.', secure: 'HTTPS',
+  private: 'Namen und Inhalte sind verschlüsselt. Das Gateway kennt nur Größe, Art und Datum.',
   image: 'Bilder', video: 'Videos', audio: 'Audio', document: 'Dokumente', table: 'Tabellen', slides: 'Präsentationen', text: 'Texte', code: 'Code', archive: 'Archive', other: 'Sonstige', unknown: 'Unbekannt',
-  kind: 'Art', size: 'Größe', person: 'Person', added: 'Hinzugefügt', state: 'Zustand', all: 'Alle', complete: 'Gespeichert', partial: 'Unvollständig', removed: 'Vom Server gelöscht', sort: 'Sortieren', largest: 'Größte zuerst', newest: 'Neueste zuerst', oldest: 'Älteste zuerst',
-  del: 'Löschen', cancel: 'Abbrechen', selected: (n, s) => `${n} ausgewählt, ${s}`, selectAll: 'Alle auf dieser Seite auswählen', select: 'Auswählen', more: n => `${n} weitere anzeigen`, cut: (a, b) => `Es werden nur die ${a} größten von ${b} Dateien angezeigt.`,
+  kind: 'Art', size: 'Größe', person: 'Person', added: 'Hinzugefügt', state: 'Zustand', here: 'Auf dem Server', complete: 'Vollständig', partial: 'Unvollständig', removed: 'Vom Server gelöscht', sort: 'Sortieren', largest: 'Größte zuerst', newest: 'Neueste zuerst', oldest: 'Älteste zuerst',
+  noFiles: 'Noch keine Dateien', noFilesHint: 'Hier erscheinen Bilder und Dokumente, die jemand auf dem iPhone an einen Eintrag hängt. Der belegte Speicher in der Übersicht kann auch nur aus Einträgen bestehen.', noMatch: 'Nichts gefunden', resetFilter: 'Filter zurücksetzen',
+  del: 'Löschen', cancel: 'Abbrechen', selected: (n, s) => `${n} ausgewählt, ${s}`, selectAll: 'Alle angezeigten auswählen', select: 'Auswählen', more: n => `${n} weitere anzeigen`, cut: (a, b) => `Es werden nur die ${a} größten von ${b} Dateien angezeigt.`,
   askFiles: (n, s) => `${n === 1 ? 'Diese Datei' : `Diese ${n} Dateien`} (${s}) endgültig vom Server löschen?`,
   askFilesMore: 'Hat ein iPhone seine eigene Kopie mit „Platz schaffen“ entfernt, liegt die Datei nur noch hier und ist danach für immer weg. Geräte, die sie noch haben, behalten sie, laden sie aber nicht wieder hoch.',
   allow: 'Wieder zulassen', allowHint: 'Geräte, die die Datei noch haben, laden sie dann wieder hoch.',
-  noName: 'Ohne Namen', seen: 'zuletzt aktiv', never: 'nie', via: 'über', name: 'Eigene Bezeichnung', nameHint: 'Nur für dich sichtbar. Leer = der Name, den die Person in Mindpalace unter „Das bin ich“ angibt',
-  callsSelf: n => `nennt sich ${n}`, noMe: 'Diese Person hat in Mindpalace noch nicht „Das bin ich“ gewählt, oder ihre App ist älter. Deshalb steht hier der Name des Geräts.', ownLimit: 'Eigene Grenze in MB', likeAll: n => `wie alle: ${n}`, save: 'Speichern', saved: 'Gespeichert.',
-  devices: 'Geräte', noDevices: 'Kein Gerät gekoppelt.', waiting: 'wartet auf Bestätigung', remove: 'Entfernen', askDevice: n => `„${n}“ entfernen? Das Gerät behält seine Daten, gleicht aber nicht mehr ab und kann die KI nicht mehr nutzen.`,
-  delPerson: 'Person löschen', askPerson: n => `Alles von „${n}“ vom Server löschen? Einträge, Dateien und gekoppelte Geräte sind danach hier weg.`, askPersonMore: 'Was auf den Geräten liegt, bleibt dort. Dateien, die nur noch auf dem Server liegen, sind für immer verloren. Danach muss die Person neu koppeln.',
-  newCode: 'Neuer Team-Code', codeHint: 'Alle geben denselben Code ein, jede Person bekommt ihren eigenen, verschlüsselten Bereich und Zugang zur KI.', nameOfCode: 'Name', forPeople: 'Für wie viele Personen', valid: 'Gültig', create: 'Erstellen',
-  days: n => n === 0 ? 'Ohne Ablauf' : n === 365 ? '1 Jahr' : n === 730 ? '2 Jahre' : n === 1 ? '1 Tag' : `${n} Tage`, whoHas: 'Wer den Code hat, kommt hinein. Du kannst ihn hier jederzeit wieder anzeigen.', showCode: 'Code anzeigen', notKept: 'Von einer älteren Version erstellt, lässt sich nicht mehr anzeigen.', copy: 'Kopieren', copied: 'Kopiert', done: 'Fertig',
-  noCodes: 'Noch keine Team-Codes.', usedOf: (a, b) => `${a} von ${b} Plätzen belegt`, until: d => `gültig bis ${d}`, noEnd: 'ohne Ablauf', expired: 'abgelaufen', full: 'aufgebraucht',
-  change: 'Ändern', validNew: 'Ab heute gültig', keep: 'Unverändert', revoke: 'Zurückziehen', askRevoke: n => `„${n}“ zurückziehen? Niemand kommt mehr damit hinein. Wer schon gekoppelt ist, bleibt.`,
-  single: 'Einladung für eine Person', singleHint: 'Gilt einmal und eine Stunde.', invite: 'Einladen', newDevice: 'Weitere Geräte derselben Person werden auf ihrem ersten Gerät hinzugefügt, nicht mit einem Code von hier.',
-  s_storage_limit_mb: 'Speicher pro Person in MB', s_max_devices: 'Geräte pro Person', s_ai_per_hour: 'KI-Anfragen pro Gerät und Stunde', s_team_people: 'Neue Codes: Personen', s_team_days: 'Neue Codes: Tage (0 = ohne Ablauf)', preset: n => `Vorgabe: ${n}`,
-  settingsHint: 'Änderungen gelten sofort. Leere Felder nehmen die Vorgabe.', aiHint: 'KI-Server, Modell und Schlüssel bekommt das Gateway beim Start. Sie stehen in den Einstellungen des Plugins.', version: 'Version',
+  noPeople: 'Noch niemand gekoppelt', noPeopleHint: 'Erstelle einen Team-Code und gib ihn weiter.', findPeople: 'Name oder Gerät suchen', unnamed: 'Ohne Namen', seen: 'Zuletzt aktiv', never: 'Nie', now: 'Gerade eben', via: 'über', noDevices: 'Kein Gerät gekoppelt',
+  nameLabel: 'Name', nameHint: 'So heißt die Person hier. Leer lassen, dann gilt der Name aus Mindpalace.', callsSelf: n => `Nennt sich in Mindpalace „${n}“.`,
+  noMeTitle: 'Diese Person hat noch keinen Namen', noMeAsked: 'Ihre App ist aktuell, aber „Das bin ich“ ist nicht festgelegt. Das geht in Mindpalace unter „Geräte“. Bis dahin kannst du unten selbst einen Namen eintragen.',
+  noMeOld: 'Ihre App hat noch keinen Namen gemeldet, auch wenn „Das bin ich“ dort festgelegt ist. Sie ist dafür zu alt oder war seit dem Update nicht verbunden. Bis dahin kannst du unten selbst einen Namen eintragen.',
+  limitLabel: 'Speichergrenze', limitHint: n => `Leer lassen, dann gilt die Grenze für alle: ${n} MB.`, save: 'Speichern', saved: 'Gespeichert.', showFiles: 'Dateien ansehen', created: 'Dabei seit',
+  device: 'Gerät', findDevices: 'Gerät oder Person suchen', waitingF: 'Wartend', stale: 'Lange nicht aktiv', staleHint: 'Seit mindestens 30 Tagen nicht verbunden.', waiting: 'Wartet auf Bestätigung', remove: 'Entfernen',
+  devicesHint: 'Ein verlorenes Gerät hier entfernen: Es gleicht dann nicht mehr ab und kann die KI nicht mehr nutzen.',
+  askDevice: (n, p) => `„${n}“ von ${p} entfernen?`, askDeviceMore: 'Das Gerät verliert sofort den Zugang. Was schon darauf liegt, bleibt dort.',
+  askDeviceLast: 'Es ist das einzige Gerät dieser Person. Ihre Einträge bleiben hier. Zurück kommt sie mit einer neuen Einladung und ihrem Wiederherstellungsschlüssel.',
+  removedNote: n => `„${n}“ ist entfernt. War es verloren oder gestohlen, sollte die Person in Mindpalace unter „Geräte“ den Schlüssel erneuern, denn das Gerät kennt den alten.`,
+  removedShort: n => `„${n}“ ist entfernt.`,
+  delPerson: 'Person löschen', delPersonHint: 'Entfernt Einträge, Dateien und Geräte dieser Person vom Server.', askPerson: n => `Alles von „${n}“ vom Server löschen?`, askPersonMore: 'Was auf den Geräten liegt, bleibt dort. Dateien, die nur noch auf dem Server liegen, sind für immer verloren. Danach muss die Person neu koppeln.',
+  newCode: 'Neuer Team-Code', codeHint: 'Alle geben denselben Code ein. Jede Person bekommt ihren eigenen, verschlüsselten Bereich und Zugang zur KI.', nameOfCode: 'Name', forPeople: 'Für wie viele Personen', valid: 'Gültig', create: 'Erstellen',
+  days: n => n === 0 ? 'Ohne Ablauf' : n === 365 ? '1 Jahr' : n === 730 ? '2 Jahre' : n === 1 ? '1 Tag' : `${n} Tage`, whoHas: 'Wer den Code hat, kommt hinein. Du kannst ihn hier jederzeit wieder anzeigen.', showCode: 'Anzeigen', hideCode: 'Verbergen', notKept: 'Vor Version 0.5 erstellt und deshalb nicht mehr anzeigbar. Ziehe ihn zurück und erstelle einen neuen.', copy: 'Kopieren', copied: 'Kopiert', done: 'Fertig',
+  noCodes: 'Noch keine Team-Codes', usedOf: (a, b) => `${a} von ${b} Plätzen belegt`, until: d => `Gültig bis ${d}`, noEnd: 'Ohne Ablauf', expired: 'Abgelaufen', full: 'Aufgebraucht',
+  change: 'Ändern', validNew: 'Ab heute gültig', keep: 'Unverändert', revoke: 'Zurückziehen', askRevoke: n => `„${n}“ zurückziehen?`, askRevokeMore: 'Niemand kommt mehr damit hinein. Wer schon gekoppelt ist, bleibt.',
+  single: 'Einladung für eine Person', singleHint: 'Gilt einmal und eine Stunde. Weitere Geräte derselben Person werden auf ihrem ersten Gerät hinzugefügt, nicht mit einem Code von hier.', singleShort: 'Gilt einmal und eine Stunde.', invite: 'Einladen',
+  perPerson: 'Pro Person', newCodes: 'Vorgaben für neue Team-Codes', s_storage_limit_mb: 'Speicher', h_storage_limit_mb: 'Für Einträge und Dateien zusammen.', s_max_devices: 'Geräte', h_max_devices: 'So viele kann eine Person koppeln.', s_ai_per_hour: 'KI-Anfragen', h_ai_per_hour: 'Pro Gerät und Stunde, Diktat eingeschlossen.', s_team_people: 'Personen', h_team_people: 'So viele können einen Code benutzen.', s_team_days: 'Gültigkeit', h_team_days: '0 heißt ohne Ablauf.', uDays: 'Tage',
+  settingsHint: 'Änderungen gelten sofort. Leere Felder nehmen die Vorgabe.', aiHint: 'Adresse, Modell und Schlüssel des KI-Servers stehen in den Verbindungseinstellungen des Plugins.', version: 'Version',
 };
 const EN = {
-  overview: 'Overview', files: 'Files', people: 'People', codes: 'Team codes', settings: 'Settings', reload: 'Reload', loading: 'Loading …',
-  used: 'used', database: 'Database on the server', entries: 'Entries', byKind: 'Files by kind', byPerson: 'Storage per person', nFiles: n => n === 1 ? '1 file' : `${n} files`,
-  nPeople: n => n === 1 ? '1 person' : `${n} people`, of: 'of', noPeople: 'Nobody is paired yet. Create a code under “Team codes”.', noFiles: 'No files.',
-  gateway: 'Gateway', ai: 'AI', dictation: 'Dictation', run_yes: 'running', run_starting: 'starting', run_elsewhere: 'running in another process', run_no: 'stopped', checking: 'checking …', uses: m => `reachable, uses ${m}`, notSet: 'not set up',
-  compact: n => `${n} inside the database are free and will be used again. You can also give them back to the server.`, compactDo: 'Release',
-  private: 'Names and contents of files are encrypted. The gateway only knows size, kind and date.',
+  overview: 'Overview', people: 'People', devices: 'Devices', files: 'Files', codes: 'Team codes', settings: 'Settings', section: 'Section', reload: 'Reload', loading: 'Loading …', back: 'All people',
+  todo: 'Notes', look: 'View', status: 'Status', storage: 'Storage', used: 'Used', entries: 'Entries', database: 'Database', byKind: 'Files by kind', byPerson: 'Storage per person', all: 'All', showAll: 'Show all',
+  nFiles: n => n === 1 ? '1 file' : `${n} files`, nDevices: n => n === 1 ? '1 device' : `${n} devices`, of: 'of',
+  tUnnamed: n => n === 1 ? '1 person without a name' : `${n} people without a name`, tUnnamedHint: 'You can enter a name yourself until the person does so in Mindpalace.',
+  tWaiting: n => n === 1 ? '1 device waits for approval' : `${n} devices wait for approval`, tWaitingHint: 'Only the person can approve it, on their first device.',
+  tPartial: n => n === 1 ? '1 file is incomplete' : `${n} files are incomplete`, tPartialHint: 'The upload was interrupted. It goes on as soon as the iPhone connects again.',
+  tFull: n => n === 1 ? 'The storage of 1 person is almost full' : `The storage of ${n} people is almost full`, tFullHint: 'Once it is full, new files stay on the iPhone.',
+  tFree: s => `${s} inside the database are unused`, tFreeHint: 'They will be used again. You can also give them back to the server.', compactDo: 'Release',
+  gateway: 'Gateway', ai: 'AI', dictation: 'Dictation', run_yes: 'Running', run_starting: 'Starting', run_elsewhere: 'Running in another process', run_no: 'Stopped', checking: 'Checking …', uses: m => `Reachable, uses ${m}`, notSet: 'Not set up', slow: 'Does not answer', unknownState: 'Not known',
+  plain: 'no HTTPS', plainHint: 'Requests go to the server unencrypted. The gateway only allows that inside your own network.', secure: 'HTTPS',
+  private: 'Names and contents are encrypted. The gateway only knows size, kind and date.',
   image: 'Images', video: 'Videos', audio: 'Audio', document: 'Documents', table: 'Tables', slides: 'Slides', text: 'Texts', code: 'Code', archive: 'Archives', other: 'Other', unknown: 'Unknown',
-  kind: 'Kind', size: 'Size', person: 'Person', added: 'Added', state: 'State', all: 'All', complete: 'Stored', partial: 'Incomplete', removed: 'Deleted from the server', sort: 'Sort', largest: 'Largest first', newest: 'Newest first', oldest: 'Oldest first',
-  del: 'Delete', cancel: 'Cancel', selected: (n, s) => `${n} selected, ${s}`, selectAll: 'Select all on this page', select: 'Select', more: n => `Show ${n} more`, cut: (a, b) => `Only the ${a} largest of ${b} files are shown.`,
+  kind: 'Kind', size: 'Size', person: 'Person', added: 'Added', state: 'State', here: 'On the server', complete: 'Complete', partial: 'Incomplete', removed: 'Deleted from the server', sort: 'Sort', largest: 'Largest first', newest: 'Newest first', oldest: 'Oldest first',
+  noFiles: 'No files yet', noFilesHint: 'Images and documents that somebody attaches to an entry on the iPhone appear here. The used storage in the overview may consist of entries only.', noMatch: 'Nothing found', resetFilter: 'Reset filters',
+  del: 'Delete', cancel: 'Cancel', selected: (n, s) => `${n} selected, ${s}`, selectAll: 'Select all shown', select: 'Select', more: n => `Show ${n} more`, cut: (a, b) => `Only the ${a} largest of ${b} files are shown.`,
   askFiles: (n, s) => `Delete ${n === 1 ? 'this file' : `these ${n} files`} (${s}) from the server for good?`,
   askFilesMore: 'If an iPhone has freed its own copy, the file only exists here and is gone forever. Devices that still have it keep it, but do not upload it again.',
   allow: 'Allow again', allowHint: 'Devices that still have the file upload it again.',
-  noName: 'No name', seen: 'last active', never: 'never', via: 'via', name: 'Your name for them', nameHint: 'Only you see it. Empty = the name the person gives in Mindpalace under “This is me”',
-  callsSelf: n => `calls themselves ${n}`, noMe: 'This person has not chosen “This is me” in Mindpalace yet, or their app is older. That is why the name of the device is shown here.', ownLimit: 'Own limit in MB', likeAll: n => `like everybody: ${n}`, save: 'Save', saved: 'Saved.',
-  devices: 'Devices', noDevices: 'No device is paired.', waiting: 'waits for approval', remove: 'Remove', askDevice: n => `Remove “${n}”? The device keeps its data, but no longer syncs and can no longer use the AI.`,
-  delPerson: 'Delete person', askPerson: n => `Delete everything of “${n}” from the server? Entries, files and paired devices are then gone here.`, askPersonMore: 'What is on the devices stays there. Files that only exist on the server are lost forever. The person has to pair again.',
-  newCode: 'New team code', codeHint: 'Everybody enters the same code; each person gets a private, encrypted space and access to the AI.', nameOfCode: 'Name', forPeople: 'For how many people', valid: 'Valid', create: 'Create',
-  days: n => n === 0 ? 'Without end' : n === 365 ? '1 year' : n === 730 ? '2 years' : n === 1 ? '1 day' : `${n} days`, whoHas: 'Whoever has the code gets in. You can show it here again at any time.', showCode: 'Show code', notKept: 'Created by an older version, cannot be shown any more.', copy: 'Copy', copied: 'Copied', done: 'Done',
-  noCodes: 'No team codes yet.', usedOf: (a, b) => `${a} of ${b} places used`, until: d => `valid until ${d}`, noEnd: 'without end', expired: 'expired', full: 'used up',
-  change: 'Change', validNew: 'Valid from today', keep: 'Unchanged', revoke: 'Withdraw', askRevoke: n => `Withdraw “${n}”? Nobody else gets in with it. Whoever is paired already stays.`,
-  single: 'Invitation for one person', singleHint: 'Valid once, for one hour.', invite: 'Invite', newDevice: 'Further devices of the same person are added on their first device, not with a code from here.',
-  s_storage_limit_mb: 'Storage per person in MB', s_max_devices: 'Devices per person', s_ai_per_hour: 'AI requests per device and hour', s_team_people: 'New codes: people', s_team_days: 'New codes: days (0 = without end)', preset: n => `Preset: ${n}`,
-  settingsHint: 'Changes apply at once. Empty fields use the preset.', aiHint: 'The gateway gets the AI server, model and key when it starts. They are in the settings of the plugin.', version: 'Version',
+  noPeople: 'Nobody is paired yet', noPeopleHint: 'Create a team code and pass it on.', findPeople: 'Search name or device', unnamed: 'No name', seen: 'Last active', never: 'Never', now: 'Just now', via: 'via', noDevices: 'No device is paired',
+  nameLabel: 'Name', nameHint: 'How the person is called here. Leave it empty to use the name from Mindpalace.', callsSelf: n => `Calls themselves “${n}” in Mindpalace.`,
+  noMeTitle: 'This person has no name yet', noMeAsked: 'Their app is up to date, but “This is me” is not set. That is done in Mindpalace under “Devices”. Until then you can enter a name yourself below.',
+  noMeOld: 'Their app has not reported a name yet, even if “This is me” is set there. It is too old for that or has not connected since the update. Until then you can enter a name yourself below.',
+  limitLabel: 'Storage limit', limitHint: n => `Leave it empty to use the limit for everybody: ${n} MB.`, save: 'Save', saved: 'Saved.', showFiles: 'View files', created: 'Here since',
+  device: 'Device', findDevices: 'Search device or person', waitingF: 'Waiting', stale: 'Long inactive', staleHint: 'Not connected for at least 30 days.', waiting: 'Waits for approval', remove: 'Remove',
+  devicesHint: 'Remove a lost device here: it no longer syncs and can no longer use the AI.',
+  askDevice: (n, p) => `Remove “${n}” of ${p}?`, askDeviceMore: 'The device loses access at once. What is on it already stays there.',
+  askDeviceLast: 'It is the only device of this person. Their entries stay here. They come back with a new invitation and their recovery key.',
+  removedNote: n => `“${n}” is removed. If it was lost or stolen, the person should renew the key in Mindpalace under “Devices”, because the device knows the old one.`,
+  removedShort: n => `“${n}” is removed.`,
+  delPerson: 'Delete person', delPersonHint: 'Removes entries, files and devices of this person from the server.', askPerson: n => `Delete everything of “${n}” from the server?`, askPersonMore: 'What is on the devices stays there. Files that only exist on the server are lost forever. The person has to pair again.',
+  newCode: 'New team code', codeHint: 'Everybody enters the same code. Each person gets a private, encrypted space and access to the AI.', nameOfCode: 'Name', forPeople: 'For how many people', valid: 'Valid', create: 'Create',
+  days: n => n === 0 ? 'Without end' : n === 365 ? '1 year' : n === 730 ? '2 years' : n === 1 ? '1 day' : `${n} days`, whoHas: 'Whoever has the code gets in. You can show it here again at any time.', showCode: 'Show', hideCode: 'Hide', notKept: 'Created before version 0.5, so it cannot be shown any more. Withdraw it and create a new one.', copy: 'Copy', copied: 'Copied', done: 'Done',
+  noCodes: 'No team codes yet', usedOf: (a, b) => `${a} of ${b} places used`, until: d => `Valid until ${d}`, noEnd: 'Without end', expired: 'Expired', full: 'Used up',
+  change: 'Change', validNew: 'Valid from today', keep: 'Unchanged', revoke: 'Withdraw', askRevoke: n => `Withdraw “${n}”?`, askRevokeMore: 'Nobody else gets in with it. Whoever is paired already stays.',
+  single: 'Invitation for one person', singleHint: 'Valid once, for one hour. Further devices of the same person are added on their first device, not with a code from here.', singleShort: 'Valid once, for one hour.', invite: 'Invite',
+  perPerson: 'Per person', newCodes: 'Presets for new team codes', s_storage_limit_mb: 'Storage', h_storage_limit_mb: 'For entries and files together.', s_max_devices: 'Devices', h_max_devices: 'How many a person can pair.', s_ai_per_hour: 'AI requests', h_ai_per_hour: 'Per device and hour, dictation included.', s_team_people: 'People', h_team_people: 'How many can use one code.', s_team_days: 'Validity', h_team_days: '0 means without end.', uDays: 'days',
+  settingsHint: 'Changes apply at once. Empty fields use the preset.', aiHint: 'Address, model and key of the AI server are in the connection settings of the plugin.', version: 'Version',
 };
 let T = EN, locale = 'en';
 
@@ -187,35 +290,83 @@ function bytes(n) {
   do { n /= 1024; i++; } while (n >= 1000 && i < units.length - 1);
   return `${nf(n, n < 10 ? 1 : 0)} ${units[i]}`;
 }
+const sum = (l, f) => l.reduce((a, x) => a + f(x), 0);
+const DAY = 86400;
 const date = s => s ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(s * 1000) : T.never;
 const moment = s => s ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(s * 1000) : T.never;
-const sum = (l, f) => l.reduce((a, x) => a + f(x), 0);
+/** "vor 3 Stunden", with the clock of the gateway; the exact time shows on hover. */
+function ago(s) {
+  if (!s) return T.never;
+  const past = Math.max(0, state.data.now - s);
+  if (past < 60) return T.now;
+  const [unit, size] = [['year', 365 * DAY], ['month', 30 * DAY], ['day', DAY], ['hour', 3600], ['minute', 60]].find(u => past >= u[1]);
+  return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-Math.floor(past / size), unit);
+}
 const person = id => state.data.people.find(p => p.id === id);
-const nameOf = p => !p ? '?' : p.label || p.name || (p.devices[0] ? p.devices[0].name : `${T.noName} (${p.id.slice(0, 6)})`);
+const hasName = p => !!(p.label || p.name);
+const deviceNames = p => p.devices.map(x => x.name).join(', ');
+/** Without a name it says so. The device in its place looked as if it were the person. */
+const nameOf = p => !p ? '?' : p.label || p.name || `${T.unnamed} (${p.devices[0]?.name || p.id.slice(0, 6)})`;
 const groupOf = g => T[g || 'unknown'];
-const track = (part, whole, label) => h('div', { class: 'track', role: 'img', 'aria-label': label, title: label }, part > 0 && h('i', { style: `width:${Math.min(100, 100 * part / Math.max(whole, 1))}%` }));
-const field = (label, input, hint) => h('label', { title: hint }, h('span', null, label), input);
-const select = (options, value, onchange) => {
-  const s = h('select', { onchange: e => onchange?.(e.target.value) }, options.map(([v, l]) => h('option', { value: v }, l)));
+const usedBy = p => p.entries + p.files;
+const everybody = () => state.data.settings.storage_limit_mb ?? state.data.presets.storage_limit_mb;
+const limitOf = p => (p.limit_mb ?? everybody()) * 1048576;
+const matches = (q, ...texts) => texts.join(' ').toLocaleLowerCase(locale).includes(q.trim().toLocaleLowerCase(locale));
+
+const meter = (part, whole, label, limit = true) => h('div', { class: `meter${limit && part >= whole ? ' full' : ''}`, role: 'img', 'aria-label': label, title: label }, part > 0 && h('i', { style: `width:${Math.min(100, 100 * part / Math.max(whole, 1))}%` }));
+const field = (label, input) => h('label', null, h('span', null, label), input);
+const btn = (label, onclick, cls, more) => h('button', { type: 'button', class: cls, disabled: state.busy, onclick, ...more }, label);
+const tag = text => h('span', { class: 'tag' }, `${text}: `);
+const badge = (text, warn, title) => h('span', { class: `badge${warn ? ' warn' : ''}`, title }, text);
+const heads = (cls, ...names) => h('div', { class: `line heads ${cls}`, 'aria-hidden': 'true' }, names.map(n => h('span', null, n)));
+const section = (title, body, hint, action) => h('section', null, (title || hint || action) && h('div', { class: 'head' }, h('div', null, title && h('h2', null, title), hint && h('p', { class: 'muted' }, hint)), action), body);
+const empty = (title, hint, action) => h('div', { class: 'plate' }, h('div', { class: 'empty' }, h('div', { style: 'color:var(--fg)' }, title), hint && h('div', null, hint), action));
+const select = (options, value, onchange, more) => {
+  const s = h('select', { ...more, onchange: e => onchange?.(e.target.value) }, options.map(([v, l]) => h('option', { value: v }, l)));
   s.value = value;
   return s;
 };
+const seg = (options, value, onpick, label) => h('div', { class: 'seg', role: 'group', 'aria-label': label }, options.map(([v, l, n]) => h('button', { type: 'button', 'data-k': `seg-${v}`, 'aria-pressed': String(v === value), onclick: () => onpick(v) }, l, n !== undefined && h('i', null, nf(n)))));
 const enter = f => e => { if (e.key === 'Enter') f(); };
+/** A search field whose list follows while typing; the field itself stays, and with it the cursor. */
+function search(placeholder, get, set, list) {
+  const body = h('div');
+  const fill = () => body.replaceChildren(list());
+  const input = h('input', { type: 'search', placeholder, 'aria-label': placeholder, value: get(), oninput: e => { set(e.target.value); state.ask = null; fill(); } });
+  fill();
+  return [input, body];
+}
 
 // --- state ---
-const state = { tab: 'overview', data: null, status: null, files: null, total: 0, error: '', note: '', busy: false, code: null, open: null, ask: null, shown: 25, picked: new Set(), filter: { person: '', group: '', state: 'complete', sort: 'largest' } };
+const FILTER = { person: '', group: '', state: 'here', sort: 'largest' };
+const state = { tab: 'overview', data: null, status: null, asked: false, files: null, fresh: false, filesError: '', total: 0, error: '', note: '', busy: false, code: null, open: null, person: null, ask: null, shown: 50, picked: new Set(), filter: { ...FILTER }, q: '', qd: '', only: 'all', show: 'all' };
 const key = f => `${f.person}/${f.id}`;
 
+async function loadFiles() {
+  try {
+    const r = (await call('list_files')).structuredContent;
+    Object.assign(state, { files: r.files, total: r.total, filesError: '' });
+    const there = new Set(r.files.map(key));
+    state.picked = new Set([...state.picked].filter(k => there.has(k)));
+  } catch (e) { state.filesError = e.message; }
+}
 async function load() {
   state.data = (await call('storage_overview')).structuredContent;
-  if (state.tab === 'files' || state.files) await loadFiles();
+  if (state.person && !person(state.person)) state.person = null;
+  // what was just deleted must not stand there a moment longer
+  if (state.tab === 'files' && state.files) await loadFiles(), state.fresh = true;
 }
-async function loadFiles() {
-  const r = (await call('list_files')).structuredContent;
-  state.files = r.files;
-  state.total = r.total;
-  const there = new Set(r.files.map(key));
-  state.picked = new Set([...state.picked].filter(k => there.has(k)));
+/** What only some pages show comes afterwards, so that nobody waits for it: the platform asks one question at a time. */
+let round = 0;
+async function rest() {
+  const mine = ++round;
+  if (state.fresh) state.fresh = false;
+  else await loadFiles();
+  if (mine !== round) return;
+  if (state.tab === 'files' && !state.busy) render();
+  state.status = await call('gateway_status').then(r => r.structuredContent, () => null);
+  state.asked = true;
+  if (mine === round && state.tab === 'overview' && !state.busy) render();
 }
 /** One change at a time, then the current state. */
 async function run(work, note = '') {
@@ -230,62 +381,142 @@ async function run(work, note = '') {
   try { await load(); } catch (e) { state.error ||= e.message; }
   state.busy = false;
   render();
+  rest();
 }
-function go(tab) {
-  Object.assign(state, { tab, ask: null, note: '', error: '', open: null, code: null });
+function go(tab, more) {
+  Object.assign(state, { tab, ask: null, note: '', error: '', open: null, code: null, person: null, shown: 50, ...more });
   render();
-  if (tab === 'files' && !state.files) run(async () => {});
 }
-/** The question takes the place of the button that asked it. */
-function confirmable(id, label, question, more, work) {
-  if (state.ask !== id) return h('button', { class: 'bad', disabled: state.busy, onclick: () => { state.ask = id; render(); } }, label);
-  return h('div', { class: 'ask', role: 'alertdialog', style: 'width:100%' }, h('p', null, question), more && h('p', { class: 'small muted' }, more),
-    h('div', { class: 'row' }, h('button', { class: 'bad', disabled: state.busy, onclick: () => run(work) }, label), h('button', { onclick: () => { state.ask = null; render(); } }, T.cancel)));
-}
+const toFiles = filter => { state.filter = { ...FILTER, ...filter }; state.picked = new Set(); go('files'); };
+const askFor = id => () => { state.ask = id; render(); };
+/** The question comes under the row it is about; Enter must not delete at once, so "Cancel" has the focus. */
+const question = (text, more, label, work, note) => h('div', { class: 'ask', role: 'alertdialog', 'aria-label': text }, h('p', { style: 'font-weight:530' }, text), [more].flat().filter(Boolean).map(m => h('p', { class: 'muted' }, m)),
+  h('div', { class: 'row' }, btn(label, () => run(work, note), 'bad'), h('button', { type: 'button', class: 'quiet cancel', onclick: () => { state.ask = null; render(); } }, T.cancel)));
 
-// --- pages ---
+// --- overview ---
 function overview() {
   const d = state.data, s = state.status;
-  const line = (label, text, good) => h('p', null, h('span', { class: 'muted' }, `${label}: `), h('span', { style: good === false && 'color:var(--warn)' }, text));
-  // the gateway says it in English; what is wrong stays in its words
-  const model = (label, text) => {
-    const uses = text?.match(/^reachable, uses (.*)/);
-    return line(label, uses ? T.uses(uses[1]) : text?.startsWith('not set up') ? T.notSet : text ?? T.checking, uses ? true : !text || text.startsWith('not set up') ? undefined : false);
-  };
-  const kinds = [...d.kinds].sort((a, b) => b.size - a.size), top = Math.max(1, ...kinds.map(k => k.size));
-  const people = [...d.people].sort((a, b) => b.entries + b.files - a.entries - a.files);
-  return [
-    h('div', { class: 'figures' },
-      h('div', null, h('b', null, bytes(d.entries + d.files)), h('span', { class: 'muted' }, T.used)),
-      h('div', null, h('b', null, bytes(d.disk.size)), h('span', { class: 'muted' }, T.database)),
-      h('div', null, h('b', null, nf(d.people.length)), h('span', { class: 'muted' }, T.people)),
-      h('div', null, h('b', null, nf(d.file_count)), h('span', { class: 'muted' }, T.files))),
-    h('div', { style: 'margin-top:16px' },
-      line(T.gateway, T[`run_${d.running}`], d.running === 'yes' || d.running === 'elsewhere'),
-      model(T.ai, s && s.ai), model(T.dictation, s && s.dictation)),
+  const devices = d.people.flatMap(p => p.devices), waits = devices.filter(x => x.waiting).length;
+  const unnamed = d.people.filter(p => !hasName(p)).length, full = d.people.filter(p => usedBy(p) >= .9 * limitOf(p));
+  const hint = (title, text, label, act) => h('div', { class: 'line c-hint' }, h('div', null, h('div', null, h('span', { class: 'dot warn' }), title), h('div', { class: 'muted small', style: 'padding-left:14px' }, text)), btn(label, act));
+  const hints = [
+    waits > 0 && hint(T.tWaiting(waits), T.tWaitingHint, T.look, () => go('devices', { only: 'waiting', qd: '' })),
+    unnamed > 0 && hint(T.tUnnamed(unnamed), T.tUnnamedHint, T.look, () => go('people', { show: 'unnamed', q: '' })),
+    full.length > 0 && hint(T.tFull(full.length), T.tFullHint, T.look, () => full.length === 1 ? go('people', { person: full[0].id }) : go('people', { show: 'all', q: '' })),
+    d.partial_count > 0 && hint(T.tPartial(d.partial_count), T.tPartialHint, T.look, () => toFiles({ state: 'partial' })),
     // small leftovers are not worth a button
-    d.disk.free > 5 * 1048576 && h('div', { class: 'ask row' }, h('p', { class: 'grow small', style: 'margin:0' }, T.compact(bytes(d.disk.free))), h('button', { disabled: state.busy, onclick: () => run(() => call('compact_storage')) }, T.compactDo)),
-    kinds.length > 0 && [h('h2', null, T.byKind), h('div', { class: 'bars' }, kinds.map(k => [
-      h('button', { class: 'link', style: 'text-align:left;padding-left:0', onclick: () => { state.filter.group = k.group || 'unknown'; state.filter.state = ''; go('files'); } }, groupOf(k.group)),
-      track(k.size, top, `${groupOf(k.group)}: ${bytes(k.size)}, ${T.nFiles(k.count)}`),
-      h('span', { class: 'num' }, bytes(k.size), h('span', { class: 'muted small opt' }, ` · ${T.nFiles(k.count)}`))]))],
-    h('h2', null, T.byPerson),
-    people.length ? h('div', { class: 'bars' }, people.slice(0, 20).map(p => {
-      const used = p.entries + p.files, limit = limitOf(p);
-      return [h('button', { class: 'link', style: 'text-align:left;padding-left:0;white-space:normal', onclick: () => { go('people'); state.open = p.id; render(); } }, nameOf(p)),
-        track(used, limit, `${nameOf(p)}: ${bytes(used)} ${T.of} ${bytes(limit)}`), h('span', { class: 'num' }, bytes(used), h('span', { class: 'muted small opt' }, ` ${T.of} ${bytes(limit)}`))];
-    })) : h('p', { class: 'muted' }, T.noPeople),
-    h('p', { class: 'muted small', style: 'margin-top:18px' }, T.private),
-  ];
+    d.disk.free > 5 * 1048576 && hint(T.tFree(bytes(d.disk.free)), T.tFreeHint, T.compactDo, () => run(() => call('compact_storage'))),
+  ].filter(Boolean);
+  const line = (label, dot, text, more) => h('div', { class: 'line low c-state' }, h('span', { class: 'muted' }, label), h('span', { class: 'cut' }, dot && h('span', { class: `dot ${dot}` }), text, more));
+  // the gateway says it in English; what is wrong stays in its words
+  const model = (label, name) => {
+    const text = s?.[name];
+    if (!text) return line(label, 'off', state.asked ? T.unknownState : T.checking);
+    if (text.startsWith('not set up')) return line(label, 'off', T.notSet);
+    const uses = text.match(/^reachable, uses (.*)/), plain = s[`${name}_plain`];
+    return line(label, uses ? 'good' : 'bad', uses ? T.uses(uses[1]) : text.startsWith('no answer within') ? T.slow : text, plain ? badge(T.plain, false, T.plainHint) : badge(T.secure));
+  };
+  const figure = (value, label, tab) => h('button', { type: 'button', onclick: () => go(tab) }, h('span', { class: 'muted small' }, label), h('b', null, value));
+  const kinds = [...d.kinds].sort((a, b) => b.size - a.size), top = Math.max(1, ...kinds.map(k => k.size));
+  const people = [...d.people].sort((a, b) => usedBy(b) - usedBy(a));
+  return h('div', { class: 'stack' },
+    h('div', { class: 'plate figures' }, figure(nf(d.people.length), T.people, 'people'), figure(nf(devices.length), T.devices, 'devices'), figure(nf(d.file_count), T.files, 'files'), figure(bytes(d.entries + d.files), T.used, 'people')),
+    hints.length > 0 && section(T.todo, h('div', { class: 'plate' }, hints)),
+    section(T.status, h('div', { class: 'plate' },
+      line(T.gateway, { yes: 'good', elsewhere: 'good', starting: 'warn' }[d.running] ?? 'bad', T[`run_${d.running}`], badge(`${T.version} ${d.version}`)),
+      model(T.ai, 'ai'), model(T.dictation, 'dictation'),
+      line(T.database, '', `${bytes(d.disk.size)} (${T.entries} ${bytes(d.entries)}, ${T.files} ${bytes(d.files)})`))),
+    people.length > 0 && section(T.byPerson, h('div', { class: 'plate' }, people.slice(0, 8).map(p => {
+      const text = `${bytes(usedBy(p))} ${T.of} ${bytes(limitOf(p))}`;
+      return h('button', { type: 'button', class: 'line low c-use', onclick: () => go('people', { person: p.id }) }, h('span', { class: 'cut' }, nameOf(p)), meter(usedBy(p), limitOf(p), text), h('span', { class: 'num right muted' }, text));
+    })), '', people.length > 8 && btn(T.showAll, () => go('people', { show: 'all', q: '' }), 'quiet')),
+    kinds.length > 0 && section(T.byKind, h('div', { class: 'plate' }, kinds.map(k => h('button', { type: 'button', class: 'line low c-use', onclick: () => toFiles({ group: k.group || 'unknown' }) },
+      h('span', null, groupOf(k.group)), meter(k.size, top, `${groupOf(k.group)}: ${bytes(k.size)}`, false), h('span', { class: 'num right muted' }, `${bytes(k.size)}, ${T.nFiles(k.count)}`)))), T.private));
 }
-const everybody = () => state.data.settings.storage_limit_mb ?? state.data.presets.storage_limit_mb;
-const limitOf = p => (p.limit_mb ?? everybody()) * 1048576;
 
+// --- people ---
+function people() {
+  const d = state.data;
+  if (state.person) return onePerson(person(state.person));
+  if (!d.people.length) return empty(T.noPeople, T.noPeopleHint, btn(T.newCode, () => go('codes'), 'main'));
+  const unnamed = d.people.filter(p => !hasName(p)).length;
+  if (!unnamed) state.show = 'all';
+  const [input, body] = search(T.findPeople, () => state.q, v => { state.q = v; }, () => {
+    const list = d.people.filter(p => (state.show === 'all' || !hasName(p)) && matches(state.q, nameOf(p), p.name, deviceNames(p), p.via))
+      .sort((a, b) => hasName(b) - hasName(a) || nameOf(a).localeCompare(nameOf(b), locale));
+    if (!list.length) return empty(T.noMatch);
+    return h('div', { class: 'plate' }, heads('c-person', T.person, T.storage, T.seen, ''), list.map(p => {
+      const text = `${bytes(usedBy(p))} ${T.of} ${bytes(limitOf(p))}`;
+      return h('button', { type: 'button', class: 'line c-person go', onclick: () => go('people', { person: p.id }) },
+        h('span', { class: 'cut' }, h('span', { style: 'font-weight:530', class: hasName(p) ? '' : 'muted' }, p.label || p.name || T.unnamed), h('span', { class: 'muted small', style: 'display:block' }, deviceNames(p) || T.noDevices)),
+        h('span', null, h('span', { class: 'num muted small', style: 'display:block;margin-bottom:4px' }, text), meter(usedBy(p), limitOf(p), text)),
+        h('span', { class: 'muted', title: moment(p.seen) }, tag(T.seen), ago(p.seen)));
+    }));
+  });
+  return [h('div', { class: 'row', style: 'margin-bottom:12px' }, h('div', { class: 'grow', style: 'min-width:180px;max-width:320px' }, input),
+    unnamed > 0 && seg([['all', T.all, d.people.length], ['unnamed', T.unnamed, unnamed]], state.show, v => { state.show = v; render(); }, T.people)), body];
+}
+const setting = (label, hint, input, unit) => h('label', { class: 'line c-set' }, h('span', null, h('span', { style: 'display:block;font-weight:530' }, label), h('span', { class: 'muted', style: 'display:block' }, hint)), unit ? h('span', { class: 'unit' }, input, h('span', null, unit)) : input);
+function onePerson(p) {
+  const name = h('input', { value: p.label, placeholder: p.name || T.unnamed, maxlength: 60 }), own = h('input', { type: 'number', min: 1, value: p.limit_mb ?? '', placeholder: nf(everybody()) });
+  const save = () => run(() => call('set_person', { person: p.id, label: name.value, limit_mb: own.value === '' ? null : Number(own.value) }), T.saved);
+  name.addEventListener('keydown', enter(save));
+  own.addEventListener('keydown', enter(save));
+  const text = `${bytes(usedBy(p))} ${T.of} ${bytes(limitOf(p))}`, id = `p${p.id}`;
+  return h('div', { class: 'stack' },
+    h('div', null, btn(T.back, () => go('people'), 'quiet back', { style: 'margin:0 0 8px -11px', 'data-k': 'back' }),
+      h('h1', null, p.label || p.name || T.unnamed),
+      h('p', { class: 'muted', style: 'margin-top:2px' }, [`${T.created} ${date(p.created)}`, p.via && `${T.via} ${p.via}`, `${T.seen}: ${ago(p.seen)}`].filter(Boolean).join(' · ')),
+      !hasName(p) && h('div', { class: 'note', style: 'margin:14px 0 0' }, h('div', { style: 'font-weight:530' }, T.noMeTitle), h('div', { class: 'muted' }, p.asked ? T.noMeAsked : T.noMeOld))),
+    h('section', null, h('div', { class: 'plate' }, setting(T.nameLabel, p.name && p.label ? `${T.callsSelf(p.name)} ${T.nameHint}` : T.nameHint, name), setting(T.limitLabel, T.limitHint(nf(everybody())), own, 'MB')),
+      h('div', { class: 'row', style: 'margin-top:10px;justify-content:end' }, btn(T.save, save, 'main'))),
+    section(T.devices, p.devices.length ? h('div', { class: 'plate' }, heads('c-own', T.device, T.seen, T.added, ''), p.devices.map(x => deviceRow(x, p, true))) : empty(T.noDevices)),
+    section(T.storage, h('div', { class: 'plate' },
+      h('div', { class: 'line low c-use' }, h('span', null, T.used), meter(usedBy(p), limitOf(p), text), h('span', { class: 'num right' }, text)),
+      h('div', { class: 'line low c-use' }, h('span', null, T.entries), h('span'), h('span', { class: 'num right' }, bytes(p.entries))),
+      h('div', { class: 'line low c-use' }, h('span', null, T.files), h('span'), h('span', { class: 'num right' }, `${bytes(p.files)}, ${T.nFiles(p.file_count)}`))), '',
+      p.file_count + p.removed_count > 0 && btn(T.showFiles, () => toFiles({ person: p.id, state: p.file_count ? 'here' : 'removed' }))),
+    h('div', { class: 'plate' }, h('div', { class: 'line c-hint' }, h('div', null, h('div', { style: 'font-weight:530' }, T.delPerson), h('div', { class: 'muted' }, T.delPersonHint)), btn(T.del, askFor(id), 'bad')),
+      state.ask === id && question(T.askPerson(nameOf(p)), T.askPersonMore, T.delPerson, () => call('delete_person', { person: p.id }))));
+}
+
+// --- devices ---
+const isStale = x => !x.waiting && x.seen < state.data.now - 30 * DAY;
+function deviceRow(x, p, own) {
+  const id = `d${x.id}`, last = !x.waiting && p.devices.filter(o => !o.waiting).length === 1;
+  return [h('div', { class: `line ${own ? 'c-own' : 'c-device'}` },
+    h('div', { class: 'cut', title: x.id }, h('span', { style: 'font-weight:530' }, x.name), x.waiting && badge(T.waiting, true)),
+    !own && h('div', { class: 'cut' }, tag(T.person), btn(p.label || p.name || T.unnamed, () => go('people', { person: p.id }), hasName(p) ? 'text' : 'text muted')),
+    h('div', { class: 'muted', title: moment(x.seen) }, tag(T.seen), ago(x.seen)),
+    h('div', { class: 'muted' }, tag(T.added), date(x.added)),
+    h('div', { class: 'right' }, btn(T.remove, askFor(id), 'bad', { 'aria-label': `${T.remove}: ${x.name}` }))),
+    state.ask === id && question(T.askDevice(x.name, nameOf(p)), [T.askDeviceMore, last && T.askDeviceLast], T.remove, async () => { await call('revoke_device', { device: x.id }); state.qd = ''; }, x.waiting || last ? T.removedShort(x.name) : T.removedNote(x.name))];
+}
+function devices() {
+  const all = state.data.people.flatMap(p => p.devices.map(x => ({ x, p })));
+  if (!all.length) return empty(T.noDevices, T.noPeopleHint, btn(T.newCode, () => go('codes'), 'main'));
+  const waits = all.filter(({ x }) => x.waiting).length, old = all.filter(({ x }) => isStale(x)).length;
+  if (state.only === 'waiting' && !waits || state.only === 'stale' && !old) state.only = 'all';
+  const [input, body] = search(T.findDevices, () => state.qd, v => { state.qd = v; }, () => {
+    const list = all.filter(({ x, p }) => (state.only === 'all' || (state.only === 'waiting' ? x.waiting : isStale(x))) && matches(state.qd, x.name, nameOf(p), p.name, x.id))
+      .sort((a, b) => b.x.waiting - a.x.waiting || (state.only === 'stale' ? a.x.seen - b.x.seen : b.x.seen - a.x.seen));
+    if (!list.length) return empty(T.noMatch);
+    return h('div', { class: 'plate' }, heads('c-device', T.device, T.person, T.seen, T.added, ''), list.map(({ x, p }) => deviceRow(x, p)));
+  });
+  return [h('p', { class: 'muted', style: 'margin-bottom:14px' }, T.devicesHint),
+    h('div', { class: 'row', style: 'margin-bottom:12px' }, h('div', { class: 'grow', style: 'min-width:180px;max-width:320px' }, input),
+      waits + old > 0 && seg([['all', T.all, all.length], ...(waits ? [['waiting', T.waitingF, waits]] : []), ...(old ? [['stale', T.stale, old]] : [])], state.only, v => { Object.assign(state, { only: v, ask: null }); render(); }, T.devices)),
+    state.only === 'stale' && h('p', { class: 'muted small', style: 'margin-bottom:10px' }, T.staleHint), body];
+}
+
+// --- files ---
 function files() {
-  if (!state.files) return h('p', { class: 'muted' }, T.loading);
+  if (!state.files) return state.filesError ? h('div', { class: 'note bad', role: 'alert' }, state.filesError) : h('p', { class: 'muted' }, T.loading);
+  if (!state.files.length) return empty(T.noFiles, T.noFilesHint);
   const f = state.filter;
-  const set = k => v => { f[k] = v; Object.assign(state, { shown: 25, ask: null, picked: new Set() }); render(); };
-  const list = state.files.filter(x => (!f.person || x.person === f.person) && (!f.group || (x.group || 'unknown') === f.group) && (!f.state || x.state === f.state));
+  const set = k => v => { f[k] = v; Object.assign(state, { shown: 50, ask: null, picked: new Set() }); render(); };
+  const inState = x => !f.state || (f.state === 'here' ? x.state !== 'removed' : x.state === f.state);
+  const list = state.files.filter(x => (!f.person || x.person === f.person) && (!f.group || (x.group || 'unknown') === f.group) && inState(x));
   if (f.sort !== 'largest') list.sort((a, b) => f.sort === 'newest' ? b.added - a.added : a.added - b.added);
   const page = list.slice(0, state.shown), free = page.filter(x => x.state !== 'removed');
   const picked = list.filter(x => state.picked.has(key(x)));
@@ -295,85 +526,55 @@ function files() {
     for (const p of new Set(l.map(x => x.person))) await call('delete_files', { person: p, files: l.filter(x => x.person === p).map(x => x.id) });
     state.picked = new Set();
   };
-  const question = l => [T.askFiles(l.length, bytes(sum(l, x => x.size))), T.askFilesMore, remove(l)];
+  const ask = l => question(T.askFiles(l.length, bytes(sum(l, x => x.size))), T.askFilesMore, T.del, remove(l));
+  const pick = (l, on) => { l.forEach(x => on ? state.picked.add(key(x)) : state.picked.delete(key(x))); state.ask = null; render(); };
   return [
     h('div', { class: 'fields' },
-      field(T.person, select([['', T.all], ...state.data.people.map(p => [p.id, nameOf(p)])], f.person, set('person'))),
-      field(T.kind, select([['', T.all], ...groups.map(g => [g, groupOf(g)])], f.group, set('group'))),
-      field(T.state, select([['', T.all], ...['complete', 'partial', 'removed'].map(s => [s, T[s]])], f.state, set('state'))),
-      field(T.sort, select(['largest', 'newest', 'oldest'].map(s => [s, T[s]]), f.sort, set('sort')))),
-    h('div', { class: 'row', style: 'margin-top:12px;min-height:33px' },
-      h('span', { class: 'grow muted small' }, picked.length ? T.selected(picked.length, bytes(sum(picked, x => x.size))) : `${T.nFiles(list.length)}, ${bytes(sum(list, x => x.state === 'removed' ? 0 : x.size))}`),
-      picked.length > 0 && confirmable('picked', T.del, ...question(picked))),
-    state.total > state.files.length && h('p', { class: 'muted small' }, T.cut(nf(state.files.length), nf(state.total))),
-    !list.length ? h('p', { class: 'muted', style: 'margin-top:12px' }, T.noFiles) : h('table', null,
-      h('thead', null, h('tr', null,
-        h('th', { style: 'width:28px' }, free.length > 0 && h('input', { type: 'checkbox', 'aria-label': T.selectAll, checked: free.every(x => state.picked.has(key(x))), onchange: e => { free.forEach(x => e.target.checked ? state.picked.add(key(x)) : state.picked.delete(key(x))); render(); } })),
-        h('th', null, T.kind), h('th', null, T.size), h('th', null, T.person), h('th', { class: 'opt' }, T.added), h('th', null))),
-      h('tbody', null, page.map(x => {
-        const gone = x.state === 'removed', k = key(x);
-        const asking = state.ask === k;
-        return [h('tr', { class: gone ? 'gone' : '' },
-          h('td', null, !gone && h('input', { type: 'checkbox', 'aria-label': `${T.select}: ${groupOf(x.group)}, ${bytes(x.size)}`, checked: state.picked.has(k), onchange: e => { e.target.checked ? state.picked.add(k) : state.picked.delete(k); render(); } })),
-          h('td', { title: x.id }, groupOf(x.group), x.kind && x.kind !== 'other' && h('span', { class: 'muted' }, ` ${x.kind}`), x.state !== 'complete' && h('div', { class: 'small muted' }, T[x.state])),
-          h('td', { class: 'num', style: 'text-align:left;white-space:nowrap' }, bytes(x.size)),
-          h('td', { class: 'wrap' }, nameOf(person(x.person))),
-          h('td', { class: 'opt', style: 'white-space:nowrap' }, date(x.added)),
-          h('td', null, gone ? h('button', { class: 'link', title: T.allowHint, disabled: state.busy, onclick: () => run(() => call('allow_files', { person: x.person, files: [x.id] })) }, T.allow) : !asking && confirmable(k, T.del, ...question([x])))),
-        asking && h('tr', null, h('td', { colspan: 6, style: 'text-align:left' }, confirmable(k, T.del, ...question([x]))))];
-      }))),
-    list.length > page.length && h('p', { style: 'margin-top:12px' }, h('button', { onclick: () => { state.shown += 50; render(); } }, T.more(Math.min(50, list.length - page.length)))),
-    h('p', { class: 'muted small', style: 'margin-top:14px' }, T.private),
+      field(T.person, select([['', T.all], ...state.data.people.map(p => [p.id, nameOf(p)])], f.person, set('person'), { 'data-k': 'f1' })),
+      field(T.kind, select([['', T.all], ...groups.map(g => [g, groupOf(g)])], f.group, set('group'), { 'data-k': 'f2' })),
+      field(T.state, select(['here', 'complete', 'partial', 'removed'].map(s => [s, T[s]]), f.state, set('state'), { 'data-k': 'f3' })),
+      field(T.sort, select(['largest', 'newest', 'oldest'].map(s => [s, T[s]]), f.sort, set('sort'), { 'data-k': 'f4' }))),
+    h('div', { class: 'row', style: 'margin:14px 0 8px;min-height:28px' },
+      h('label', { class: 'row grow muted', style: 'padding-left:14px;gap:16px;flex-wrap:nowrap' }, free.length > 0 && h('input', { type: 'checkbox', 'data-k': 'all', 'aria-label': T.selectAll, checked: free.every(x => state.picked.has(key(x))), onchange: e => pick(free, e.target.checked) }),
+        h('span', { class: 'num' }, picked.length ? T.selected(nf(picked.length), bytes(sum(picked, x => x.size))) : `${T.nFiles(list.length)}, ${bytes(sum(list, x => x.size))}`)),
+      picked.length > 0 && btn(T.del, askFor('picked'), 'bad')),
+    state.ask === 'picked' && picked.length > 0 && h('div', { class: 'plate', style: 'margin-bottom:12px' }, ask(picked)),
+    !list.length ? empty(T.noMatch, '', btn(T.resetFilter, () => toFiles({}))) : h('div', { class: 'plate' }, heads('c-file', '', T.kind, T.size, T.person, T.added, ''), page.map(x => {
+      const gone = x.state === 'removed', k = key(x), what = `${groupOf(x.group)}, ${bytes(x.size)}`;
+      return [h('div', { class: `line c-file pick${gone ? ' gone' : ''}` },
+        h('span', null, !gone && h('input', { type: 'checkbox', 'data-k': k, 'aria-label': `${T.select}: ${what}`, checked: state.picked.has(k), onchange: e => pick([x], e.target.checked) })),
+        h('span', { class: 'cut', title: x.id }, groupOf(x.group), x.kind && x.kind !== 'other' && h('span', { class: 'muted' }, ` ${x.kind}`), x.state !== 'complete' && badge(T[x.state], !gone)),
+        h('span', { class: 'num' }, bytes(x.size)),
+        h('span', { class: 'cut' }, nameOf(person(x.person))),
+        h('span', { class: 'muted' }, date(x.added)),
+        h('span', { class: 'right' }, gone ? btn(T.allow, () => run(() => call('allow_files', { person: x.person, files: [x.id] })), 'quiet', { title: T.allowHint }) : btn(T.del, askFor(k), 'quiet', { 'aria-label': `${T.del}: ${what}` }))),
+        state.ask === k && ask([x])];
+    })),
+    list.length > page.length && h('div', { style: 'margin-top:12px' }, btn(T.more(Math.min(100, list.length - page.length)), () => { state.shown += 100; render(); })),
+    state.total > state.files.length && h('p', { class: 'muted foot' }, T.cut(nf(state.files.length), nf(state.total))),
+    h('p', { class: 'muted foot' }, T.private),
   ];
 }
 
-function people() {
-  const d = state.data;
-  if (!d.people.length) return h('p', { class: 'muted' }, T.noPeople);
-  return d.people.map(p => {
-    const used = p.entries + p.files, limit = limitOf(p);
-    const name = h('input', { value: p.label, placeholder: p.name, maxlength: 60 }), own = h('input', { type: 'number', min: 1, value: p.limit_mb ?? '', placeholder: T.likeAll(nf(everybody())) });
-    const save = () => run(() => call('set_person', { person: p.id, label: name.value, limit_mb: own.value === '' ? null : Number(own.value) }), T.saved);
-    name.addEventListener('keydown', enter(save));
-    own.addEventListener('keydown', enter(save));
-    const el = h('details', { class: 'item' },
-      h('summary', null, h('div', { class: 'row' },
-        h('div', { class: 'grow' }, h('div', null, nameOf(p)), h('div', { class: 'muted small' }, [p.label && p.name && p.label !== p.name && T.callsSelf(p.name), (p.label || p.name) && p.devices.map(x => x.name).join(', '), p.via && `${T.via} ${p.via}`, `${T.seen} ${moment(p.seen)}`].filter(Boolean).join(' · '))),
-        h('div', { style: 'width:150px' }, track(used, limit, `${bytes(used)} ${T.of} ${bytes(limit)}`), h('div', { class: 'small muted num', style: 'margin-top:3px' }, `${bytes(used)} ${T.of} ${bytes(limit)}`)))),
-      h('div', { class: 'inside' },
-        h('p', { class: 'small muted', style: 'margin-bottom:10px' }, `${T.entries}: ${bytes(p.entries)} · ${T.files}: ${bytes(p.files)} (${nf(p.file_count)}) · ${T.added}: ${date(p.created)}`),
-        h('div', { class: 'fields' }, field(T.name, name, T.nameHint), field(T.ownLimit, own), h('div', null, h('button', { disabled: state.busy, onclick: save }, T.save))),
-        !p.name && h('p', { class: 'small muted', style: 'margin-top:10px' }, T.noMe),
-        h('h2', null, T.devices),
-        p.devices.length ? p.devices.map(x => h('div', { class: 'row', style: 'padding:4px 0' },
-          h('div', { class: 'grow' }, x.name, h('div', { class: 'muted small' }, x.waiting ? T.waiting : `${T.seen} ${moment(x.seen)}`)),
-          confirmable(`d${x.id}`, T.remove, T.askDevice(x.name), null, () => call('revoke_device', { device: x.id })))) : h('p', { class: 'muted small' }, T.noDevices),
-        h('div', { class: 'row', style: 'margin-top:14px' },
-          p.file_count + p.removed_count > 0 && h('button', { onclick: () => { Object.assign(state.filter, { person: p.id, group: '', state: '' }); go('files'); } }, T.files),
-          confirmable(`p${p.id}`, T.delPerson, T.askPerson(nameOf(p)), T.askPersonMore, () => call('delete_person', { person: p.id })))));
-    el.open = state.open === p.id;
-    el.addEventListener('toggle', () => { if (el.open) state.open = p.id; else if (state.open === p.id) state.open = null; });
-    return el;
-  });
-}
-
+// --- team codes ---
 const VALID = [7, 30, 90, 180, 365, 730, 0];
 const validities = extra => [...new Set([...VALID.slice(0, -1), ...(extra ? [extra] : [])])].sort((a, b) => a - b).concat(0).map(n => [String(n), T.days(n)]);
 function shown() {
   const c = state.code;
-  const copy = h('button', { onclick: async () => {
+  const copy = h('button', { type: 'button', class: 'main', onclick: async () => {
     // a frame may be refused the clipboard; the old way still works there
     const t = h('textarea', { style: 'position:fixed;opacity:0' });
     t.value = c.text;
     document.body.append(t);
     t.select();
-    const ok = document.execCommand('copy');
+    let ok = document.execCommand('copy');
     t.remove();
-    if (!ok) await navigator.clipboard?.writeText(c.text).catch(() => {});
-    copy.textContent = T.copied;
+    if (!ok) ok = await Promise.resolve(navigator.clipboard?.writeText(c.text)).then(() => !!navigator.clipboard, () => false);
+    if (ok) copy.textContent = T.copied; else getSelection().selectAllChildren(text);
   } }, T.copy);
-  return h('div', { class: 'code' }, h('img', { src: c.image, alt: 'QR' }), h('div', null, h('b', null, c.title), h('p', { class: 'small' }, c.id ? T.whoHas : T.singleHint), h('code', null, c.text),
-    h('div', { class: 'row' }, copy, h('button', { onclick: () => { state.code = null; render(); } }, T.done))));
+  const text = h('code', null, c.text);
+  return h('div', { class: 'code' }, h('img', { src: c.image, alt: 'QR' }), h('div', null, h('div', { style: 'font-weight:530' }, c.title), h('p', { class: 'muted' }, c.id ? T.whoHas : T.singleShort), text,
+    h('div', { class: 'row' }, copy, h('button', { type: 'button', class: 'quiet', onclick: () => { state.code = null; render(); } }, T.done))));
 }
 function show(r, title) {
   const img = r.content.find(c => c.type === 'image');
@@ -384,51 +585,48 @@ function codes() {
   const label = h('input', { placeholder: 'Team', maxlength: 80 }), count = h('input', { type: 'number', min: 1, max: 1000, value: d.settings.team_people ?? d.presets.team_people }), valid = select(validities(days), String(days));
   const create = () => run(async () => show(await call('create_team_code', { label: label.value, people: count.value, days: valid.value }), label.value || 'Team'));
   label.addEventListener('keydown', enter(create));
-  return [
-    state.code && !d.team_codes.some(c => c.id === state.code.id) ? shown() : [
-      h('h2', { style: 'margin-top:0' }, T.newCode), h('p', { class: 'muted small', style: 'margin-bottom:10px' }, T.codeHint),
-      h('div', { class: 'fields' }, field(T.nameOfCode, label), field(T.forPeople, count), field(T.valid, valid), h('div', null, h('button', { class: 'main', disabled: state.busy, onclick: create }, T.create)))],
-    h('h2', null, T.codes),
-    !d.team_codes.length ? h('p', { class: 'muted' }, T.noCodes) : d.team_codes.map(c => {
-      const over = c.expires !== null && c.expires < d.now, full = c.used >= c.people, id = `c${c.id}`;
+  return h('div', { class: 'stack' },
+    section(T.newCode, h('div', { class: 'plate' }, h('div', { class: 'pad fields' }, field(T.nameOfCode, label), field(T.forPeople, count), field(T.valid, valid), h('div', null, btn(T.create, create, 'main')))), T.codeHint),
+    section(T.codes, !d.team_codes.length ? empty(T.noCodes) : h('div', { class: 'plate' }, [...d.team_codes].reverse().map(c => {
+      const over = c.expires !== null && c.expires < d.now, full = c.used >= c.people, id = `c${c.id}`, open = state.code?.id === c.id;
       const p = h('input', { type: 'number', min: 1, max: 1000, value: c.people }), v = select([['', T.keep], ...validities()], ''), n = h('input', { value: c.label, maxlength: 80 });
-      return h('div', { class: 'item' }, h('div', { class: 'row' },
-        h('div', { class: 'grow' }, h('div', null, c.label, (over || full) && h('span', { class: 'small', style: 'color:var(--warn)' }, ` ${over ? T.expired : T.full}`)),
-          h('div', { class: 'muted small' }, `${T.usedOf(c.used, c.people)} · ${c.expires === null ? T.noEnd : T.until(date(c.expires))}`), !c.kept && h('div', { class: 'muted small' }, T.notKept)),
-        c.kept && state.code?.id !== c.id && h('button', { disabled: state.busy, onclick: () => run(async () => show(await call('show_team_code', { code: c.id }), c.label)) }, T.showCode),
-        h('button', { onclick: () => { state.open = state.open === id ? null : id; render(); } }, T.change),
-        confirmable(id, T.revoke, T.askRevoke(c.label), null, () => call('revoke_team_code', { code: c.id }))),
-        state.code?.id === c.id && shown(),
-        state.open === id && h('div', { class: 'inside fields' }, field(T.nameOfCode, n), field(T.forPeople, p), field(T.validNew, v),
-          h('div', null, h('button', { disabled: state.busy, onclick: () => { state.open = null; run(() => call('update_team_code', { code: c.id, label: n.value, people: p.value, ...(v.value !== '' && { days: v.value }) }), T.saved); } }, T.save))));
-    }),
-    h('h2', null, T.single),
-    h('div', { class: 'row' }, h('p', { class: 'grow muted small' }, `${T.singleHint} ${T.newDevice}`), h('button', { disabled: state.busy, onclick: () => run(async () => show(await call('create_invitation'), T.single)) }, T.invite)),
-  ];
+      return [h('div', { class: 'line c-code' },
+        h('div', { class: 'cut' }, h('span', { style: 'font-weight:530' }, c.label), (over || full) && badge(over ? T.expired : T.full, true), h('div', { class: 'muted small' }, c.expires === null ? T.noEnd : T.until(date(c.expires)), !c.kept && h('div', null, T.notKept))),
+        h('div', null, h('div', { class: 'muted small num', style: 'margin-bottom:4px' }, T.usedOf(nf(c.used), nf(c.people))), meter(c.used, c.people, T.usedOf(c.used, c.people), false)),
+        h('div', { class: 'row', style: 'justify-content:end;flex-wrap:nowrap' },
+          c.kept && btn(open ? T.hideCode : T.showCode, open ? () => { state.code = null; render(); } : () => run(async () => show(await call('show_team_code', { code: c.id }), c.label))),
+          btn(T.change, () => { state.open = state.open === id ? null : id; render(); }, '', { 'aria-expanded': String(state.open === id) }),
+          btn(T.revoke, askFor(id), 'bad'))),
+        state.ask === id && question(T.askRevoke(c.label), T.askRevokeMore, T.revoke, () => call('revoke_team_code', { code: c.id })),
+        open && shown(),
+        state.open === id && h('div', { class: 'pad fields' }, field(T.nameOfCode, n), field(T.forPeople, p), field(T.validNew, v),
+          h('div', null, btn(T.save, () => { state.open = null; run(() => call('update_team_code', { code: c.id, label: n.value, people: p.value, ...(v.value !== '' && { days: v.value }) }), T.saved); }, 'main')))];
+    }))),
+    h('div', { class: 'plate' }, h('div', { class: 'line c-hint' }, h('div', null, h('div', { style: 'font-weight:530' }, T.single), h('div', { class: 'muted' }, T.singleHint)),
+      btn(T.invite, () => run(async () => show(await call('create_invitation'), T.single)))), state.code && !state.code.id && shown()));
 }
 
+// --- settings ---
 function settings() {
-  const d = state.data, names = ['storage_limit_mb', 'max_devices', 'ai_per_hour', 'team_people', 'team_days'];
-  const inputs = Object.fromEntries(names.map(n => [n, h('input', { type: 'number', min: 0, value: d.settings[n] ?? '', placeholder: T.preset(nf(d.presets[n])) })]));
+  const d = state.data, units = { storage_limit_mb: 'MB', team_days: T.uDays }, names = ['storage_limit_mb', 'max_devices', 'ai_per_hour', 'team_people', 'team_days'];
+  const inputs = Object.fromEntries(names.map(n => [n, h('input', { type: 'number', min: 0, value: d.settings[n] ?? '', placeholder: nf(d.presets[n]) })]));
   const save = () => run(() => call('update_settings', Object.fromEntries(names.map(n => [n, inputs[n].value === '' ? null : Number(inputs[n].value)]))), T.saved);
-  return [
-    h('div', { class: 'fields' }, names.map(n => { inputs[n].addEventListener('keydown', enter(save)); return field(T[`s_${n}`], inputs[n]); })),
-    h('div', { class: 'row', style: 'margin-top:14px' }, h('button', { class: 'main', disabled: state.busy, onclick: save }, T.save), h('span', { class: 'muted small' }, T.settingsHint)),
-    h('p', { class: 'muted small', style: 'margin-top:22px' }, T.aiHint),
-    h('p', { class: 'muted small' }, `${T.version} ${d.version}`),
-  ];
+  const rows = l => h('div', { class: 'plate' }, l.map(n => { inputs[n].addEventListener('keydown', enter(save)); return setting(T[`s_${n}`], T[`h_${n}`], inputs[n], units[n]); }));
+  return h('div', { class: 'stack' }, section(T.perPerson, rows(names.slice(0, 3))), section(T.newCodes, rows(names.slice(3))),
+    h('div', { class: 'row' }, h('div', { class: 'grow muted', style: 'min-width:200px' }, h('p', null, T.settingsHint), h('p', null, T.aiHint)), btn(T.save, save, 'main')));
 }
 
-const TABS = { overview, files, people, codes, settings };
+const TABS = { overview, people, devices, files, codes, settings };
 function render() {
-  const app = document.getElementById('app');
+  const app = document.getElementById('app'), had = document.activeElement?.dataset?.k;
+  const reload = btn(T.reload, () => run(async () => {}), 'quiet', { 'data-k': 'reload' });
   app.replaceChildren(
-    h('nav', { role: 'tablist' }, Object.keys(TABS).map(t => h('button', { role: 'tab', 'aria-selected': String(t === state.tab), onclick: () => go(t) }, T[t])),
-      h('button', { class: 'right', disabled: state.busy, onclick: () => run(async () => {}) }, T.reload)),
-    ...[state.error && h('p', { class: 'error', role: 'alert' }, state.error), state.note && h('p', { class: 'muted', role: 'status', style: 'margin-bottom:12px' }, state.note)].filter(Boolean),
-    h('div', { role: 'tabpanel', 'aria-busy': String(state.busy) }, state.data ? TABS[state.tab]() : !state.error && h('p', { class: 'muted' }, T.loading)));
-  // the button that asked is gone: the keyboard goes on in the question, where Enter must not delete at once
-  if (state.ask) document.querySelector('.ask[role=alertdialog] button:last-child')?.focus({ preventScroll: true });
+    h('div', { class: 'top' }, h('nav', { class: 'seg', role: 'tablist' }, Object.keys(TABS).map(t => h('button', { type: 'button', role: 'tab', 'data-k': `tab-${t}`, 'aria-selected': String(t === state.tab), onclick: () => go(t) }, T[t]))),
+      select(Object.keys(TABS).map(t => [t, T[t]]), state.tab, t => go(t), { 'aria-label': T.section, 'data-k': 'tabs' }), reload),
+    ...[state.error && h('div', { class: 'note bad', role: 'alert' }, state.error), state.note && h('div', { class: 'note', role: 'status' }, state.note)].filter(Boolean),
+    h('div', { role: 'tabpanel', 'aria-label': T[state.tab], 'aria-busy': String(state.busy) }, state.data ? TABS[state.tab]() : !state.error && h('p', { class: 'muted' }, T.loading)));
+  if (state.ask) document.querySelector('.ask .cancel')?.focus({ preventScroll: true });
+  else if (had) document.querySelector(`[data-k="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
 }
 
 (async () => {
@@ -438,9 +636,6 @@ function render() {
   post({ method: 'ui/notifications/initialized' });
   new ResizeObserver(() => post({ method: 'ui/notifications/size-changed', params: { width: document.body.scrollWidth, height: Math.ceil(document.body.getBoundingClientRect().height) } })).observe(document.body);
   await run(async () => {});
-  // asks the AI server, which may take a while when it is away
-  state.status = await call('gateway_status').then(r => r.structuredContent, () => null);
-  if (state.tab === 'overview') render();
 })();
 </script>
 </body>

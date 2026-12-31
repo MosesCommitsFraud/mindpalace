@@ -1,7 +1,9 @@
 //! Asking an OpenAI-compatible server: a language model, or a model that turns speech into text.
 
 use mindpalace_palace::llm::{self, ResponseFormatMode};
+use base64::Engine;
 use serde_json::Value;
+use std::net::IpAddr;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -12,6 +14,8 @@ pub struct AiServer {
     pub model: String,
     /// Puts the schema into the prompt right away, for servers that drop `response_format` without saying so.
     pub schema_in_prompt: bool,
+    /// Certificates (PEM) to trust besides the well-known ones, for a server with one from its own company or network.
+    pub ca_cert: String,
 }
 
 pub struct AiAnswer {
@@ -29,20 +33,31 @@ pub fn is_safe_address(base: &str) -> bool {
     let Some(rest) = base.strip_prefix("http://") else { return false };
     let host = rest.split('/').next().unwrap_or("").rsplit_once('@').map_or(rest.split('/').next().unwrap_or(""), |x| x.1);
     let host = if let Some(v6) = host.strip_prefix('[') { v6.split(']').next().unwrap_or("") } else { host.rsplit_once(':').map_or(host, |x| x.0) };
-    match host.parse::<std::net::IpAddr>() {
-        Ok(std::net::IpAddr::V4(ip)) => {
-            let [a, b, ..] = ip.octets();
-            // 100.64/10: addresses of a VPN such as Tailscale
-            ip.is_private() || ip.is_loopback() || ip.is_link_local() || (a == 100 && (64..128).contains(&b))
-        }
-        Ok(std::net::IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
+    match host.parse() {
+        Ok(ip) => is_own_network(ip),
         Err(_) => !host.is_empty() && (!host.contains('.') || [".local", ".lan", ".home", ".internal", ".home.arpa", ".ts.net"].iter().any(|s| host.ends_with(s))),
     }
 }
 
-fn client(timeout: Duration) -> Result<reqwest::Client, String> {
-    crate::net::init_tls();
-    reqwest::Client::builder().timeout(timeout).connect_timeout(Duration::from_secs(15)).redirect(reqwest::redirect::Policy::none()).build().map_err(|e| e.to_string())
+fn is_own_network(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(ip) => {
+            let [a, b, ..] = ip.octets();
+            // 100.64/10: addresses of a VPN such as Tailscale
+            ip.is_private() || ip.is_loopback() || ip.is_link_local() || (a == 100 && (64..128).contains(&b))
+        }
+        IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
+    }
+}
+
+/// The certificates in a PEM text. Forms with a single line swallow the line breaks, so they are not needed.
+fn certificates(pem: &str) -> Option<Vec<reqwest::Certificate>> {
+    let certs = pem.split("-----BEGIN CERTIFICATE-----").skip(1).map(|c| {
+        // some forms write a line break as \n
+        let text: String = c.split("-----END").next()?.replace("\\n", "").split_whitespace().collect();
+        reqwest::Certificate::from_der(&base64::engine::general_purpose::STANDARD.decode(text).ok()?).ok()
+    });
+    certs.collect::<Option<Vec<_>>>().filter(|c| !c.is_empty())
 }
 
 fn cause(e: &reqwest::Error) -> String {
@@ -57,6 +72,32 @@ impl AiServer {
     fn base(&self) -> Result<String, String> {
         let base = llm::normalize_base_url(&self.base_url);
         if base.is_empty() { Err(tr!("Keine gültige Adresse des KI-Servers eingestellt.", "No valid address of the AI server set.").into()) } else { Ok(base) }
+    }
+
+    /// Whether requests go there unencrypted.
+    pub fn is_plain(&self) -> bool {
+        self.base().is_ok_and(|b| b.starts_with("http://"))
+    }
+
+    /// Unencrypted requests stay in one's own network: what an address says is not enough, where it leads counts.
+    async fn client(&self, base: &str, timeout: Duration) -> Result<reqwest::Client, String> {
+        crate::net::init_tls();
+        let mut b = reqwest::Client::builder().timeout(timeout).connect_timeout(Duration::from_secs(15)).redirect(reqwest::redirect::Policy::none());
+        if !self.ca_cert.trim().is_empty() {
+            let own = certificates(&self.ca_cert).ok_or_else(|| tr!("Das eigene Zertifikat ist nicht lesbar. Es muss mit -----BEGIN CERTIFICATE----- beginnen.", "The certificate of your own cannot be read. It has to start with -----BEGIN CERTIFICATE-----.").to_string())?;
+            b = b.tls_certs_merge(own);
+        }
+        if !is_safe_address(base) {
+            let url = reqwest::Url::parse(base).map_err(|e| e.to_string())?;
+            let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']).to_string();
+            let addrs: Vec<_> = tokio::net::lookup_host((host.as_str(), url.port_or_known_default().unwrap_or(80))).await.map_err(|e| trf!("{base} ist nicht erreichbar ({e}).", "{base} can't be reached ({e})."))?.collect();
+            if url.scheme() != "http" || !addrs.iter().all(|a| is_own_network(a.ip())) {
+                return Err(trf!("{base} liegt außerhalb deines Netzes und wäre unverschlüsselt. Bitte eine Adresse mit https:// eintragen.", "{base} is outside of your network and would be unencrypted. Please set an address with https://."));
+            }
+            // exactly the ones just looked at
+            b = b.resolve_to_addrs(&host, &addrs);
+        }
+        b.build().map_err(|e| cause(&e))
     }
 
     async fn send(&self, req: reqwest::RequestBuilder, base: &str) -> Result<(u16, String), String> {
@@ -85,7 +126,7 @@ impl AiServer {
 
     pub async fn models(&self) -> Result<Vec<String>, String> {
         let base = self.base()?;
-        let (status, text) = self.send(client(Duration::from_secs(20))?.get(format!("{base}/models")), &base).await?;
+        let (status, text) = self.send(self.client(&base, Duration::from_secs(20)).await?.get(format!("{base}/models")), &base).await?;
         if status != 200 {
             return Err(trf!("Der KI-Server meldet HTTP {status}: {}", "The AI server reports HTTP {status}: {}", llm::error_detail(&text)));
         }
@@ -101,7 +142,7 @@ impl AiServer {
         if model.is_empty() {
             model = self.models().await?.into_iter().next().ok_or_else(|| tr!("Der KI-Server meldet keine Modelle.", "The AI server reports no models.").to_string())?;
         }
-        let http = client(timeout)?;
+        let http = self.client(&base, timeout).await?;
         let url = format!("{base}/chat/completions");
         let modes: &[ResponseFormatMode] = if self.schema_in_prompt { &[ResponseFormatMode::None] } else { &[ResponseFormatMode::JsonSchema, ResponseFormatMode::JsonObject, ResponseFormatMode::None] };
         let mut last = String::new();
@@ -146,7 +187,7 @@ impl AiServer {
     /// Sends a recording (WAV) to `/audio/transcriptions` and returns the text and the model it is from.
     pub async fn transcribe(&self, audio: &[u8], language: Option<&str>, timeout: Duration) -> Result<(String, String), String> {
         let base = self.base()?;
-        let http = client(timeout)?;
+        let http = self.client(&base, timeout).await?;
         let mut refused = None;
         for model in self.speech_models().await? {
             let mut fields = vec![("model", model.as_str()), ("response_format", "json"), ("temperature", "0")];

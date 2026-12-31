@@ -8,6 +8,7 @@ Startet das Mindpalace-Gateway in einem eigenen Container: verschlüsselter Abgl
 | `AI_MODEL` | Modell. Leer = das erste, das der Server nennt |
 | `AI_API_KEY` | Nur wenn der Server einen verlangt |
 | `AI_SCHEMA_IN_PROMPT` | `on`, wenn der Server `response_format` ignoriert |
+| `AI_CA_CERT` | Nur für `https://` mit einem Zertifikat aus dem eigenen Netz: das Zertifikat der ausstellenden Stelle als PEM-Text |
 | `DICTATION_BASE_URL` | Sprachmodell für das Diktat (`/v1/audio/transcriptions`), z. B. `http://ki-server.example:8001/v1`. Leer = kein Mikrofon-Knopf in der App |
 | `DICTATION_MODEL` | Sprachmodell. Leer = das Gateway erkennt es selbst |
 | `DICTATION_API_KEY` | Nur wenn der Server einen verlangt |

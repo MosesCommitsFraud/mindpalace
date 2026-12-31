@@ -16,6 +16,10 @@ ai_api_key = ""
 # true for servers that ignore response_format; `gateway check` tells. [AI_SCHEMA_IN_PROMPT]
 ai_schema_in_prompt = false
 
+# For https:// with a certificate from your own company or network: the certificate of the authority that issued it, as
+# PEM text (-----BEGIN CERTIFICATE-----). Also applies to dictation. [AI_CA_CERT]
+ai_ca_cert = ""
+
 # A server that turns speech into text (/v1/audio/transcriptions), for the microphone button in the app.
 # Usually a model of its own on another port. Without one the button does not appear. [DICTATION_BASE_URL]
 dictation_base_url = ""

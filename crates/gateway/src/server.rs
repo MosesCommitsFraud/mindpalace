@@ -23,6 +23,11 @@ const AI_TIMEOUT: Duration = Duration::from_secs(300);
 const DICTATION_TIMEOUT: Duration = Duration::from_secs(120);
 /// A device that is removed from another process loses its open connection after this time at the latest.
 const RECHECK: Duration = Duration::from_secs(15);
+/// Whoever knows the address can connect, paired or not. Strangers get a few places of their own, so that they cannot
+/// take the gateway away from the devices, and little time: they only have a code to say.
+const STRANGERS: usize = 64;
+const STRANGER_IDLE: Duration = Duration::from_secs(60);
+const STRANGER_REQUEST: Duration = Duration::from_secs(10);
 
 struct Usage {
     slots: Arc<Semaphore>,
@@ -34,6 +39,7 @@ pub struct Server {
     pub store: Arc<Store>,
     news: broadcast::Sender<(String, Event)>,
     ai_slots: Semaphore,
+    strangers: Arc<Semaphore>,
     usage: Mutex<HashMap<String, Usage>>,
 }
 
@@ -85,7 +91,7 @@ pub fn utc(secs: i64) -> String {
 pub async fn start(config: Config, store: Arc<Store>) -> Result<(Router, Arc<Server>)> {
     let key = secret(&config.data)?;
     let endpoint = net::bind(&key, config.reach, config.relay.as_deref(), vec![ALPN.to_vec()]).await.map_err(anyhow::Error::msg)?;
-    let server = Arc::new(Server { store, news: broadcast::channel(256).0, ai_slots: Semaphore::new(AI_AT_ONCE), usage: Mutex::default(), config });
+    let server = Arc::new(Server { store, news: broadcast::channel(256).0, ai_slots: Semaphore::new(AI_AT_ONCE), strangers: Arc::new(Semaphore::new(STRANGERS)), usage: Mutex::default(), config });
     let router = Router::builder(endpoint.clone()).accept(ALPN, Handler(server.clone())).spawn();
     if server.config.reach != net::Reach::Direct && tokio::time::timeout(Duration::from_secs(20), endpoint.online()).await.is_err() {
         log(format_args!("no relay reached yet, still trying; is outgoing HTTPS allowed?"));
@@ -270,7 +276,8 @@ impl Server {
 
     async fn stream(&self, device: &str, mut tx: SendStream, mut rx: RecvStream) -> std::io::Result<()> {
         let known = self.store.palace_of(device).is_ok();
-        let env = proto::receive_request(&mut rx, known).await?;
+        let request = proto::receive_request(&mut rx, known);
+        let env = if known { request.await? } else { tokio::time::timeout(STRANGER_REQUEST, request).await?? };
         let name = request_name(&env.req);
         let started = Instant::now();
         let err = |r: Refused| Reply::Error { code: r.0, text: r.1 };
@@ -367,7 +374,30 @@ impl ProtocolHandler for Handler {
     async fn accept(&self, conn: Connection) -> Result<(), AcceptError> {
         let device = conn.remote_id().to_string();
         let open = Arc::new(Semaphore::new(16));
-        while let Ok((tx, rx)) = conn.accept_bi().await {
+        let paired = || self.0.store.palace_of(&device).is_ok();
+        let mut place = None;
+        if !paired() {
+            let Ok(p) = self.0.strangers.clone().try_acquire_owned() else {
+                conn.close(2u32.into(), b"too many strangers");
+                return Ok(());
+            };
+            place = Some(p);
+        }
+        loop {
+            let next = if place.is_some() { tokio::time::timeout(STRANGER_IDLE, conn.accept_bi()).await } else { Ok(conn.accept_bi().await) };
+            // let in meanwhile: no stranger any more
+            if place.is_some() && paired() {
+                place = None;
+            }
+            let (tx, rx) = match next {
+                Ok(Ok(s)) => s,
+                Ok(Err(_)) => break,
+                Err(_) if place.is_none() => continue,
+                Err(_) => {
+                    conn.close(0u32.into(), b"");
+                    break;
+                }
+            };
             let Ok(slot) = open.clone().try_acquire_owned() else {
                 conn.close(1u32.into(), b"too many requests at once");
                 break;

@@ -16,7 +16,7 @@ Es muss kein Port geöffnet werden: Gateway und Geräte verbinden sich ausgehend
 Veröffentlichte Versionen liegen unter `ghcr.io/mosescommitsfraud/mindpalace-gateway:<version>`. Gibt es die Version noch nicht oder willst du einen anderen Stand testen, baust du das Image selbst, im Hauptordner des Repos:
 
 ```bash
-docker build -f crates/gateway/Dockerfile -t ghcr.io/mosescommitsfraud/mindpalace-gateway:0.5.0 .
+docker build -f crates/gateway/Dockerfile -t ghcr.io/mosescommitsfraud/mindpalace-gateway:0.6.0 .
 ```
 
 Mit genau diesem Namen finden es auch Plugin und Beispiele, solange sie auf demselben Rechner laufen.
@@ -41,6 +41,7 @@ docker compose -f compose.example.yml up -d
 | `AI_MODEL` | Modell. Leer = das erste, das der Server nennt |
 | `AI_API_KEY` | Nur wenn der Server einen verlangt |
 | `AI_SCHEMA_IN_PROMPT` | `on`, wenn der Server `response_format` ignoriert |
+| `AI_CA_CERT` | Nur für `https://` mit einem Zertifikat aus dem eigenen Netz, siehe unten. Gilt auch für das Diktat |
 | `DICTATION_BASE_URL` | Server mit einem Sprachmodell für das Diktat, z. B. `http://ki-server.example:8001/v1`. Leer = kein Diktat |
 | `DICTATION_MODEL` | Sprachmodell. Leer = das Gateway fragt den Server und nimmt das Modell, das umschreiben kann. Auch ein eingetragener Name gilt nur, solange der Server ihn kennt |
 | `DICTATION_API_KEY` | Nur wenn der Server einen verlangt |
@@ -49,6 +50,15 @@ docker compose -f compose.example.yml up -d
 | `GATEWAY_ADMIN_TOOLS` | `off` blendet Einladen, Teamcodes und Entfernen in den MCP-Werkzeugen aus |
 
 Aus dem Container heraus meint `localhost` den Container selbst. Läuft die KI auf demselben Rechner, nimm dessen Namen oder Adresse im Netz.
+
+### HTTPS zum KI-Server
+
+Zwischen Gateway und KI-Server gehen Fragen und Diktate im Klartext, solange die Adresse mit `http://` beginnt. Das Gateway lässt das nur zu, wenn sie in ein privates Netz oder VPN führt, und lehnt es sonst mit einem Hinweis ab. Der Abgleich läuft in jedem Fall weiter. Besser ist HTTPS:
+
+1. Den KI-Server über HTTPS anbieten, zum Beispiel mit einem Reverse Proxy wie Caddy davor.
+2. `AI_BASE_URL` und, falls gesetzt, `DICTATION_BASE_URL` auf `https://…` ändern.
+3. Kommt das Zertifikat aus dem eigenen Netz (Firmen-CA, Caddy mit `tls internal`), das Zertifikat dieser Stelle in `AI_CA_CERT` einfügen, von `-----BEGIN CERTIFICATE-----` bis `-----END CERTIFICATE-----`. Zeilenumbrüche dürfen dabei verloren gehen. Bei einem öffentlich anerkannten Zertifikat bleibt es leer.
+4. Neu starten und auf der Verwaltungsseite unter **Übersicht › Status** nachsehen: Dort steht, ob die Server antworten und ob die Verbindung HTTPS nutzt.
 
 ## 3. Prüfen
 
@@ -114,20 +124,23 @@ Eine neue Einladung ist für eine andere Person mit eigenen Einträgen gedacht.
 `try` löst eine Einladung ein, legt etwas ab, liest es zurück, fragt die KI und räumt wieder auf. Auf einem anderen Rechner, am besten in einem anderen Netz:
 
 ```bash
-docker run --rm ghcr.io/mosescommitsfraud/mindpalace-gateway:0.5.0 try MP1-…
+docker run --rm ghcr.io/mosescommitsfraud/mindpalace-gateway:0.6.0 try MP1-…
 ```
 
 ## Verwaltungsseite
 
 Das Plugin bringt eine Seite für den Betreiber mit, nach dem Standard [MCP Apps](https://github.com/modelcontextprotocol/ext-apps). Plattformen, die ihn unterstützen, zeigen sie im Verwaltungsbereich an. Dort gibt es:
 
-- **Übersicht:** belegter Speicher insgesamt, nach Art der Dateien und pro Person, Größe der Datenbank, Zustand von Gateway und KI
-- **Dateien:** Größe, Art, Person und Datum, mit Filter und Löschen
-- **Personen:** mit dem Namen, den jede in Mindpalace als „Das bin ich“ eingetragen hat. Geräte ansehen und entfernen, eine eigene Bezeichnung vermerken, eine eigene Speichergrenze setzen, alles löschen
+- **Übersicht:** was Aufmerksamkeit braucht (wartende Geräte, Personen ohne Namen, unvollständige Uploads, fast voller Speicher), Zustand von Gateway, KI und Diktat, Speicher pro Person und nach Art der Dateien
+- **Personen:** mit dem Namen, den jede in Mindpalace als „Das bin ich“ eingetragen hat. Geräte ansehen und entfernen, selbst einen Namen eintragen, eine eigene Speichergrenze setzen, alles löschen
+- **Geräte:** alle Geräte aller Personen, mit Suche nach Gerät oder Person. Hier entfernst du ein verlorenes Gerät
+- **Dateien:** Größe, Art, Person und Datum, mit Filter und Löschen. Dateien lädt nur die iPhone-App hoch
 - **Team-Codes:** erstellen, wieder anzeigen und kopieren, verlängern, zurückziehen
 - **Einstellungen:** Speicher und Geräte pro Person, KI-Anfragen pro Stunde, Vorgaben für neue Codes. Sie gelten sofort und gehen den Umgebungsvariablen vor.
 
 **Was das Gateway sieht:** den Namen der Person unter „Das bin ich“, Größe, Datum und Art der Dateien (zum Beispiel `pdf`), Namen der Geräte und Zeitpunkte. Der Name ist eine Angabe der Person selbst und nicht geprüft. Wer „Das bin ich“ schon früher gesetzt hat, dessen Name erscheint nach dem Update der App ohne weitere Rückfrage. Namen und Inhalte von Dateien und Einträgen sind verschlüsselt. Die Art kennt es erst, wenn die App sie mitschickt; bis dahin steht dort „Unbekannt“.
+
+**Personen ohne Namen** stehen dort als „Ohne Namen“, darunter ihre Geräte. Beim Öffnen sagt die Seite, woran es liegt: Entweder ist „Das bin ich“ nicht festgelegt, oder die App ist zu alt, um den Namen zu melden. Bis dahin kannst du selbst einen eintragen.
 
 **Dateien löschen:** Geräte laden eine gelöschte Datei nicht wieder hoch, bis du sie wieder zulässt. Hat ein iPhone seine eigene Kopie mit „Platz schaffen“ entfernt, war die Kopie am Gateway die letzte, und die Datei ist verloren. Die Seite fragt deshalb nach.
 
@@ -138,7 +151,7 @@ Das Plugin bringt eine Seite für den Betreiber mit, nach dem Standard [MCP Apps
 | Aufgabe | Weg |
 |---|---|
 | Geräte ansehen | `gateway devices` oder `list_devices` |
-| Gerät entfernen | In der App unter **Geräte**, sonst `gateway revoke <id>` oder `revoke_device` |
+| Gerät entfernen | In der App unter **Geräte** oder auf der Verwaltungsseite, sonst `gateway revoke <id>` oder `revoke_device` |
 | iPhone verloren | Gerät entfernen, danach in der App **Schlüssel erneuern** und die übrigen Geräte neu koppeln |
 | Teamcodes verwalten | `gateway team-codes` und `gateway revoke-team-code <id>`, oder `list_team_codes`, `show_team_code` und `revoke_team_code` |
 | Speicher | Jede Person sieht ihren Verbrauch in der App unter **Mehr › Speicher**. Die Grenze setzt `STORAGE_LIMIT_MB` oder die Verwaltungsseite; eine Datei darf höchstens 100 MB groß sein |
@@ -155,4 +168,6 @@ Das Plugin bringt eine Seite für den Betreiber mit, nach dem Standard [MCP Apps
 | „Kein Platz mehr für alle Dateien“ | Grenze erreicht. Dateien in der App löschen oder die Grenze erhöhen (Verwaltungsseite oder `STORAGE_LIMIT_MB`) |
 | „Diktieren ist noch nicht eingerichtet“ | Das Gateway braucht Version 0.3.0 und `DICTATION_BASE_URL`. Danach die App einmal öffnen und verbinden lassen |
 | „Das Sprachmodell meldet HTTP …“ | Der Server hat die Aufnahme abgelehnt. `check` ausführen; meist stimmen Modellname oder Port nicht, oder es ist ein reines Textmodell |
+| „… liegt außerhalb deines Netzes und wäre unverschlüsselt“ | `AI_BASE_URL` oder `DICTATION_BASE_URL` auf `https://` umstellen, siehe [HTTPS zum KI-Server](#https-zum-ki-server) |
+| „invalid peer certificate“ | Das Zertifikat kommt aus dem eigenen Netz: `AI_CA_CERT` setzen |
 | Abgleich geht, KI nicht | `check` ausführen. Meist ist `AI_BASE_URL` aus dem Container nicht erreichbar |

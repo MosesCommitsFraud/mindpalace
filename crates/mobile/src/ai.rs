@@ -48,7 +48,7 @@ impl From<LinkError> for Failed {
 const AI_KEY: &str = "ai-key";
 
 fn server_of(s: &AiSettings, key: Option<Vec<u8>>) -> AiServer {
-    AiServer { base_url: s.address.clone(), api_key: key.and_then(|k| String::from_utf8(k).ok()).unwrap_or_default(), model: s.model.clone(), schema_in_prompt: s.schema_in_prompt }
+    AiServer { base_url: s.address.clone(), api_key: key.and_then(|k| String::from_utf8(k).ok()).unwrap_or_default(), model: s.model.clone(), schema_in_prompt: s.schema_in_prompt, ..Default::default() }
 }
 
 fn checked_address(address: &str) -> Result<(), PalaceError> {

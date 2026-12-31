@@ -56,6 +56,8 @@ pub struct Person {
     pub label: String,
     /// Who the owner says to be: the person marked as "Ich" in their palace.
     pub name: String,
+    /// Whether an app has said anything about the name; without a name it then says that nobody is marked as "Ich".
+    pub asked: bool,
     /// The team code it was opened with.
     pub via: String,
     pub created: i64,
@@ -162,7 +164,7 @@ impl Store {
         let mut q = db.prepare(
             "SELECT p.id, p.created, coalesce(i.label,''), coalesce(i.via,''), i.limit_mb,
                 (SELECT count(*) FROM files WHERE palace=p.id), (SELECT coalesce(sum(length(data)),0) FROM pieces WHERE palace=p.id),
-                (SELECT count(*) FROM file_info WHERE palace=p.id AND removed>0), coalesce(n.name,'')
+                (SELECT count(*) FROM file_info WHERE palace=p.id AND removed>0), coalesce(n.name,''), n.name IS NOT NULL
              FROM palaces p LEFT JOIN palace_info i ON i.palace=p.id LEFT JOIN palace_names n ON n.palace=p.id ORDER BY p.created, p.id",
         )?;
         let mut out: Vec<Person> = q
@@ -178,6 +180,7 @@ impl Store {
                     files: r.get::<_, i64>(6)? as u64,
                     removed_count: r.get::<_, i64>(7)? as u64,
                     name: r.get(8)?,
+                    asked: r.get(9)?,
                     entries: 0,
                     seen: devices.iter().map(|d| d.seen).max().unwrap_or(0),
                     devices,
@@ -386,7 +389,8 @@ mod tests {
         s.rekey("a", N).unwrap();
         assert_eq!(s.people().unwrap().iter().find(|p| p.id == N).unwrap().name, "AnnaBerg");
         s.introduce("a", "").unwrap();
-        assert!(s.people().unwrap().iter().all(|p| p.name.is_empty()));
+        // nobody is marked there, while the other app has never said anything
+        assert!(s.people().unwrap().iter().all(|p| p.name.is_empty() && p.asked == (p.id == N)));
         assert_eq!(s.introduce("x", "X").unwrap_err().0, ErrorCode::NotPaired);
     }
 

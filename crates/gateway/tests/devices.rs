@@ -129,6 +129,48 @@ fn config(dir: &Dir, ai: &str) -> Config {
     Config { data: dir.0.clone(), ai: AiServer { base_url: ai.into(), ..Default::default() }, dictation: AiServer { base_url: ai.into(), ..Default::default() }, reach: Reach::Direct, relay: None, admin_tools: true, storage_limit: 5 * 1024 * 1024 }
 }
 
+/// Anybody can connect. That must not cost those who are paired their gateway.
+#[tokio::test(flavor = "multi_thread")]
+async fn strangers_do_not_crowd_out_devices() {
+    let dir = Dir::new("strangers");
+    let store = Arc::new(Store::open(&dir.0).unwrap());
+    let (router, _s) = server::start(config(&dir, ""), store.clone()).await.unwrap();
+    let t = server::invite(&store).unwrap().0;
+    let (a, key) = (Phone::new("a"), PalaceKey::generate());
+    let la = Link::new(&a.secret, t.gateway.clone()).await.unwrap();
+    la.redeem(&t.code, &palace_id(&key), "Telefon").await.unwrap();
+    // from its first request on it is no stranger any more
+    round(&la, &key, &a).await.unwrap();
+
+    let stranger = net::bind(&net::new_secret(), Reach::Direct, None, vec![]).await.unwrap();
+    let addr = t.gateway.addr().unwrap();
+    let mut open = vec![];
+    for _ in 0..70 {
+        open.push(stranger.connect(addr.clone(), mindpalace_link::proto::ALPN).await.unwrap());
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let refused = open.iter().filter(|c| c.close_reason().is_some()).count();
+    assert_eq!(refused, 6, "64 places for strangers");
+
+    // the paired device has not lost anything, not even with a new connection
+    a.write("Notiz");
+    round(&la, &key, &a).await.unwrap();
+    la.close().await;
+    let la = Link::new(&a.secret, t.gateway.clone()).await.unwrap();
+    round(&la, &key, &a).await.unwrap();
+
+    // when they are gone, somebody new gets in
+    open.iter().for_each(|c| c.close(0u32.into(), b""));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let t = server::invite(&store).unwrap().0;
+    let lb = Link::new(&net::new_secret(), t.gateway.clone()).await.unwrap();
+    lb.redeem(&t.code, &palace_id(&PalaceKey::generate()), "Neu").await.unwrap();
+    la.close().await;
+    lb.close().await;
+    stranger.close().await;
+    router.shutdown().await.ok();
+}
+
 /// The model behind an address may be swapped, and it may not be the only one there.
 #[tokio::test(flavor = "multi_thread")]
 async fn finds_the_model_that_can_listen() {

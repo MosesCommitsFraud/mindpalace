@@ -6,10 +6,12 @@ use crate::server::{invite, log, team_code, team_code_again, utc};
 use crate::store::Store;
 use anyhow::{Result, bail};
 use base64::Engine;
+use mindpalace_link::ai::AiServer;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -20,6 +22,8 @@ const PAGE_URI: &str = "ui://mindpalace-gateway/admin";
 const PAGE_TYPE: &str = "text/html;profile=mcp-app";
 /// More rows than anybody looks at; the totals count everything.
 const MAX_ROWS: usize = 5000;
+/// How long `gateway_status` waits for the AI and the speech model.
+const PATIENCE: Duration = Duration::from_secs(6);
 
 /// What this process has to do with answering the devices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,19 +227,25 @@ impl Tools {
         let mut out = vec![format!("Mindpalace gateway {}", env!("CARGO_PKG_VERSION"))];
         out.push(self.running.text().into());
         out.push(format!("Paired devices: {}", devices.iter().filter(|d| !d.waiting).count()));
-        if self.config.has_ai() {
-            match self.config.ai.models().await {
-                Ok(m) if self.config.ai.model.is_empty() => out.push(format!("AI: reachable, uses {}", m.first().map_or("no model", |m| m))),
-                Ok(m) if m.contains(&self.config.ai.model) => out.push(format!("AI: reachable, uses {}", self.config.ai.model)),
-                Ok(m) => out.push(format!("AI: reachable, but it does not have the model {} (AI_MODEL). Available: {}", self.config.ai.model, m.join(", "))),
-                Err(e) => out.push(format!("AI: {e}")),
+        let (a, d) = (&self.config.ai, &self.config.dictation);
+        // Platforms ask one question after the other: a server that is away must not hold up the page.
+        let ask = async |s: &AiServer, wanted: bool| match wanted {
+            true => tokio::time::timeout(PATIENCE, s.models()).await.unwrap_or_else(|_| Err(format!("no answer within {} seconds", PATIENCE.as_secs()))),
+            false => Ok(vec![]),
+        };
+        let (ai, dictation) = tokio::join!(ask(a, self.config.has_ai()), ask(d, self.config.has_dictation()));
+        out.push(if self.config.has_ai() {
+            match ai {
+                Ok(m) if a.model.is_empty() => format!("AI: reachable, uses {}", m.first().map_or("no model", |m| m)),
+                Ok(m) if m.contains(&a.model) => format!("AI: reachable, uses {}", a.model),
+                Ok(m) => format!("AI: reachable, but it does not have the model {} (AI_MODEL). Available: {}", a.model, m.join(", ")),
+                Err(e) => format!("AI: {e}"),
             }
         } else {
-            out.push("AI: not set up, only sync is available. Missing setting: AI_BASE_URL".into());
-        }
-        let d = &self.config.dictation;
+            "AI: not set up, only sync is available. Missing setting: AI_BASE_URL".into()
+        });
         out.push(if self.config.has_dictation() {
-            match d.models().await {
+            match dictation {
                 Ok(m) if m.contains(&d.model) => format!("Dictation: reachable, uses {}", d.model),
                 Ok(m) if m.is_empty() => "Dictation: reachable, but the server names no model".into(),
                 // the first of them that can listen
@@ -285,7 +295,7 @@ impl Tools {
         }));
         Ok(Answer::text(text.join("\n")).data(json!({
             "version": env!("CARGO_PKG_VERSION"), "running": self.running.word(), "now": crate::store::now(), "disk": disk,
-            "entries": entries, "files": stored, "file_count": files.iter().filter(|f| f.state != "removed").count(),
+            "entries": entries, "files": stored, "file_count": files.iter().filter(|f| f.state != "removed").count(), "partial_count": files.iter().filter(|f| f.state == "partial").count(),
             "kinds": kinds.iter().map(|(g, (size, count))| json!({ "group": g, "size": size, "count": count })).collect::<Vec<_>>(),
             "people": people, "settings": set,
             "presets": { "storage_limit_mb": preset, "max_devices": admin::MAX_DEVICES, "ai_per_hour": admin::AI_PER_HOUR, "team_days": admin::TEAM_DAYS, "team_people": admin::TEAM_PEOPLE },
@@ -299,7 +309,7 @@ impl Tools {
             "gateway_status" => {
                 let s = self.status().await?;
                 let of = |k: &str| s.lines().find_map(|l| l.strip_prefix(k)).unwrap_or("").to_string();
-                let d = json!({ "running": self.running.word(), "ai": of("AI: "), "dictation": of("Dictation: ") });
+                let d = json!({ "running": self.running.word(), "ai": of("AI: "), "dictation": of("Dictation: "), "ai_plain": self.config.ai.is_plain(), "dictation_plain": self.config.dictation.is_plain() });
                 Answer::text(s).data(d)
             }
             "list_devices" => Answer::text(self.devices()?),
@@ -389,7 +399,10 @@ impl Tools {
             "revoke_device" if self.config.admin_tools => {
                 let id = args.get("device").and_then(Value::as_str).unwrap_or("");
                 match self.store.remove(id.trim())? {
-                    Some(d) => Answer::text(format!("Removed {}.", d.name)),
+                    Some(d) => {
+                        log(format_args!("operator removed the device {}", &d.id[..d.id.len().min(10)]));
+                        Answer::text(format!("Removed {}.", d.name))
+                    }
                     None => anyhow::bail!("there is no device {id}"),
                 }
             }
